@@ -1,6 +1,6 @@
 # Windows の共通コア
 
-macOS app は Swift 6.4（[Swift 6.4 release](https://www.swift.org/blog/swift-6.4-released/)）、Windows / Linux の共通 portable targets は Swift 6.2（[Swift 6.2 release](https://www.swift.org/blog/swift-6.2-released/)）です。Windows では Swift 6.2 で共通 Core / Pipeline / EngineProtocol / EngineHost、WindowsSupport、ONNX、PortableRuntime、Windows engine process、評価 CLI 2 本、full-session file CLI `MacAmbientJevProcessRecording`、file transcription CLI `MacAmbientJevTranscribeFile`、および Core / Pipeline / EngineProtocol / EngineHost / WindowsSupport / ONNX / PortableRuntime / Engine / ProcessRecording / TranscribeFile の各 test target を build / test できます（[Swift 6.2 release](https://www.swift.org/blog/swift-6.2-released/)）。Linux でも共通 Core / Pipeline、CMiniaudio、ONNX、PortableRuntime、同じ評価 CLI 2 本と2つの file CLI を build します。共通 Core の [`RecordingFLAC`](../app/MacAmbientJev/Sources/MacAmbientJevCore/RecordingFLAC.swift) と [`FLACTimelineReader`](../app/MacAmbientJev/Sources/MacAmbientJevCore/FLACTimelineReader.swift) は、録音用の正規 `recording.flac`（16 kHz mono 16-bit）の streaming encoder / reader API と CRC / MD5 検証を提供し、Windows でも利用できます。共通の [`MacAmbientJevPipeline`](../app/MacAmbientJev/Sources/MacAmbientJevPipeline) と [`MacAmbientJevPipelineTests`](../app/MacAmbientJev/Tests/MacAmbientJevPipelineTests) は Windows / Linux の build / test 対象です。`MacAmbientJevProcessRecording` は音声ファイルを session に import して full-session finalization / recovery を実行します。`MacAmbientJevTranscribeFile` は PortableRuntime の [`PortableAudioFileImporter`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableAudioFileImporter.swift) と ONNX Qwen3-ASR engine / Silero final-transcript VAD segmenter を使う別の評価 CLI で、WindowsSupport の WAV / FLAC / MP3 / M4A / AAC streaming decoder と SRC に委譲します。Windows の engine process `MacAmbientJevEngine.exe` は WASAPI の microphone / system-audio capture を持つ headless process で、インストーラーはありません。別個の WinUI shell を用意しています（[WinUI shell](#winui-shell)）。macOS の app は Apple Silicon と macOS 15 以降で動作します。
+macOS app は Swift 6.4（[Swift 6.4 release](https://www.swift.org/blog/swift-6.4-released/)）、Windows / Linux の共通 portable targets は Swift 6.2（[Swift 6.2 release](https://www.swift.org/blog/swift-6.2-released/)）です。Windows では Swift 6.2 で共通 Core / Pipeline / EngineProtocol / EngineHost、WindowsSupport、ONNX、PortableRuntime、Windows engine process、評価 CLI 2 本、full-session file CLI `MacAmbientJevProcessRecording`、file transcription CLI `MacAmbientJevTranscribeFile`、および Core / Pipeline / EngineProtocol / EngineHost / WindowsSupport / ONNX / HaasASR / PortableRuntime / Engine / ProcessRecording / TranscribeFile の各 test target を build / test できます（[Swift 6.2 release](https://www.swift.org/blog/swift-6.2-released/)）。Linux でも共通 Core / Pipeline、CMiniaudio、ONNX、PortableRuntime、同じ評価 CLI 2 本と2つの file CLI を build します。共通 Core の [`RecordingFLAC`](../app/MacAmbientJev/Sources/MacAmbientJevCore/RecordingFLAC.swift) と [`FLACTimelineReader`](../app/MacAmbientJev/Sources/MacAmbientJevCore/FLACTimelineReader.swift) は、録音用の正規 `recording.flac`（16 kHz mono 16-bit）の streaming encoder / reader API と CRC / MD5 検証を提供し、Windows でも利用できます。共通の [`MacAmbientJevPipeline`](../app/MacAmbientJev/Sources/MacAmbientJevPipeline) と [`MacAmbientJevPipelineTests`](../app/MacAmbientJev/Tests/MacAmbientJevPipelineTests) は Windows / Linux の build / test 対象です。`MacAmbientJevProcessRecording` は音声ファイルを session に import して full-session finalization / recovery を実行します。`MacAmbientJevTranscribeFile` は PortableRuntime の [`PortableAudioFileImporter`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableAudioFileImporter.swift) と Haas-ja ONNX engine / Silero final-transcript VAD segmenter を使う別の評価 CLI で、WindowsSupport の WAV / FLAC / MP3 / M4A / AAC streaming decoder と SRC に委譲します。Windows の engine process `MacAmbientJevEngine.exe` は WASAPI の microphone / system-audio capture を持つ headless process で、インストーラーはありません。別個の WinUI shell を用意しています（[WinUI shell](#winui-shell)）。macOS の app は Apple Silicon と macOS 15 以降で動作します。
 
 ## C# portable libraries
 
@@ -351,7 +351,7 @@ wire example corpus は [canonical fixture](../app/MacAmbientJev/Tests/MacAmbien
 
 macOS arm64、Windows、Linux の ONNX 実行には Microsoft ONNX Runtime の固定版 1.31.0 を使います（[公式 NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0)、[C API](https://onnxruntime.ai/docs/get-started/with-c.html)、[OrtApi](https://onnxruntime.ai/docs/api/c/struct_ort_api.html)）。[`CONNXRuntime`](../app/MacAmbientJev/Sources/CONNXRuntime/module.modulemap) は取得した ONNX Runtime C header を読む `systemLibrary` module です。[`MacAmbientJevONNX`](../app/MacAmbientJev/Sources/MacAmbientJevONNX/ONNXSession.swift) と [`MacAmbientJevONNXTests`](../app/MacAmbientJev/Tests/MacAmbientJevONNXTests/ONNXSessionTests.swift) は macOS arm64、Linux x86_64 / aarch64、Windows x64 / arm64 で定義します。PortableRuntime と TranscribeFile は Linux / Windows、Engine は Windows のみです。
 
-公開 API は `ONNXEnvironment.shared()`、`ONNXSession(environment:modelURL:intraOpThreads:cpuMemoryArenaEnabled:)`、`ONNXTensor`、`ONNXTensorElementType`、`ONNXTensorMetadata`、`ONNXValue`、`ONNXRuntimeError` です。`ONNXEnvironment` に公開 initializer や logging ID の引数はなく、共有 instance の取得だけを提供します。`cpuMemoryArenaEnabled` は session ごとの CPU memory arena を選ぶ必須値で、`true` では EnableCpuMemArena、`false` では DisableCpuMemArena を CreateSession より前に呼びます（[ONNX Runtime 1.31.0 OrtApi](https://onnxruntime.ai/docs/api/c/struct_ort_api.html)）。native 呼び出しの失敗は検査し、日本語の `ONNXRuntimeError` にします。この設定は session の並列度を指定する `intraOpThreads` と、別設定の memory pattern optimization（EnableMemPattern / DisableMemPattern）とは独立です。session ごとの設定には既定値もプロセス全体に適用する runtime override もありません。`ONNXSession.inputMetadata()` / `outputMetadata()` は graph の順序で name・element type・shape を返し、動的次元は `-1` です。metadata と実行値で扱う要素型は float32 / int32 / int64 で、非 tensor または未対応型は `ONNXRuntimeError` になります。`runValues` に渡す全 `ONNXValue` は共有 process environment で作成し、同じ環境を使う session 間で再利用します。raw `ONNXSession` の呼び出し側は `try ONNXEnvironment.shared()` の結果を session に渡します。Silero VAD、Qwen3-ASR の encoder / decoder_init / decoder_step、clause tagger、および PortableRuntime の model preparation・engine bundle・CLI も、すべて同じプロセス共有 instance を使い、呼び出し側が作成した環境や engine 所有の別環境は作りません。`ONNXEnvironment.shared()` は Swift の thread-safe な static initialization により lazy に一度だけ初期化され、その Result を process 全体で cache します（[Swift shared resource singleton](https://developer.apple.com/documentation/swift/managing-a-shared-resource-using-a-singleton)）。初期化失敗時は同じ cached error を毎回 throw し、再試行や fallback はしません。OrtEnv の logging ID は固定 `MacAmbientJev` で、初期化時に telemetry を無効化します。ReleaseEnv は呼ばず、OrtEnv は process lifetime 保持します。各 `ONNXSession` と `ONNXValue` は自身の native resource を解放します。公開 `ONNXEnvironment.runtimeVersion` は `1.31.0` です。初期化時に読み込まれた ONNX Runtime の版との完全一致と、要求する C API version の取得を検証し、版が不一致の場合は実際に読み込まれた版を含む日本語の `ONNXRuntimeError` を throw し、API 不在の場合も同 error を throw して環境を作成しません（異なるシステム DLL は使用できません）。ORT は OrtEnv を複数 thread から共有できるとしており、wrapper は作成後に変更しないため `@unchecked Sendable` で、固定版は `ONNXEnvironment.runtimeVersion` として公開します。`ONNXSession` は environment を強参照で保持し、自身の native session だけを所有・解放します。モデル URL は明示し、モデルや SDK の path を環境変数・config から読み取る override はありません。`intraOpThreads` は各 session で選ぶ正の Int32 表現可能な Int で、全 session 共通の値ではありません。inter-op thread 数は 1 固定です。PortableRuntime の Silero VAD、Qwen3-ASR、clause tagger の全 model session は CPU provider を ONNX Runtime の暗黙の default として使います。各 `ONNXSession` は SetSessionGraphOptimizationLevel で `ORT_ENABLE_ALL` を明示設定し、`ONNXSession.graphOptimizationLevel` がその値を示します（[graph optimizations](https://onnxruntime.ai/docs/performance/model-optimizations/graph-optimizations.html)）。optimized model の disk cache は設定・利用しません。`ONNXTensor` は `.float32(shape:values:)`、`.int32(shape:values:)`、`.int64(shape:values:)` を持ち、値はそれぞれ `[Float]`、`[Int32]`、`[Int64]` です。shape `[]` は値1個の scalar、0 extent を含む shape は値0個です。負の次元、要素数の不一致、要素数または byte 数の overflow は `ONNXValue` の作成時に検証します。`run(inputs:outputNames:)` は名前付き複数入力を受け取り、指定した順序の出力テンソルを返します（入力は `ONNXValue` へコピーして `runValues` に渡し、出力は `tensor()` でコピーして返す薄い層です）。出力で読み取れる要素型は float32、int32、int64 で、ほかの型は `ONNXRuntimeError` になります。空または NUL を含む入出力名、重複する入力名、空の出力一覧も拒否します。`ONNXValue` は float32 / int32 / int64 の ORT 値（OrtValue）を所有する不透明なハンドルで、deinit で解放します。`ONNXValue(environment:tensor:)` が `ONNXTensor` から作る（コピー1回）ほか、`runValues(inputs:outputNames:)` が名前付き `ONNXValue` を受け取って出力を `ONNXValue` で返します。`runValues` は入出力のテンソルデータを Swift 側へコピーしないため、ある step の出力（例: Qwen3-ASR decoder の `present_keys` / `present_values`）を次の step の入力（`past_keys` / `past_values`）へそのまま渡せ、数百 MB の KV cache が Swift 配列を往復しません。`shape` は作成時に取得済みの値を返す安価なアクセサです。`tensor()` は全体を `ONNXTensor` にコピーし、`float32LastRow()` は rank-3 の形状 `[1, S, V]`（`S >= 1`）の float32 テンソルの最終行だけを `[Float]`（長さ `V`）にコピーします（`[1, S, 151936]` の logits 全体をコピーしないため）。`ONNXValue` は float32、int32、int64 のテンソルを表し、出力がほかの型の場合は `runValues` が `ONNXRuntimeError` を返します。`float32LastRow()` は float32 以外または形状が `[1, S, V]`（`S >= 1`）でない値を `ONNXRuntimeError` で拒否します。`ONNXValue` は作成後に変更せず ORT は入力値を読み取るだけなので thread 間で受け渡せますが、1つの値を同時に複数の session run で使いません。入出力名と ORT status のエラーは `run` と同じ `ONNXRuntimeError` です。ファイル URL の native filesystem representation を使い、Windows では native UTF-8 path を UTF-16 に変換して ORT に渡します（`URL.path` は使いません）。CPU provider のみを使い telemetry を無効にし、fallback はありません。ORT status は日本語の処理状況と ORT のメッセージを含む `ONNXRuntimeError` として返します。
+公開 API は `ONNXEnvironment.shared()`、`ONNXSession(environment:modelURL:intraOpThreads:cpuMemoryArenaEnabled:)`、`ONNXTensor`、`ONNXTensorElementType`、`ONNXTensorMetadata`、`ONNXValue`、`ONNXRuntimeError` です。`ONNXEnvironment` に公開 initializer や logging ID の引数はなく、共有 instance の取得だけを提供します。`cpuMemoryArenaEnabled` は session ごとの CPU memory arena を選ぶ必須値で、`true` では EnableCpuMemArena、`false` では DisableCpuMemArena を CreateSession より前に呼びます（[ONNX Runtime 1.31.0 OrtApi](https://onnxruntime.ai/docs/api/c/struct_ort_api.html)）。native 呼び出しの失敗は検査し、日本語の `ONNXRuntimeError` にします。この設定は session の並列度を指定する `intraOpThreads` と、別設定の memory pattern optimization（EnableMemPattern / DisableMemPattern）とは独立です。session ごとの設定には既定値もプロセス全体に適用する runtime override もありません。`ONNXSession.inputMetadata()` / `outputMetadata()` は graph の順序で name・element type・shape を返し、動的次元は `-1` です。metadata と実行値で扱う要素型は float32 / int32 / int64 で、非 tensor または未対応型は `ONNXRuntimeError` になります。`runValues` に渡す全 `ONNXValue` は共有 process environment で作成し、同じ環境を使う session 間で再利用します。raw `ONNXSession` の呼び出し側は `try ONNXEnvironment.shared()` の結果を session に渡します。Silero VAD、Haas ASR の encoder / decoder_joint、clause tagger、および PortableRuntime の model preparation・engine bundle・CLI も、すべて同じプロセス共有 instance を使い、呼び出し側が作成した環境や engine 所有の別環境は作りません。`ONNXEnvironment.shared()` は Swift の thread-safe な static initialization により lazy に一度だけ初期化され、その Result を process 全体で cache します（[Swift shared resource singleton](https://developer.apple.com/documentation/swift/managing-a-shared-resource-using-a-singleton)）。初期化失敗時は同じ cached error を毎回 throw し、再試行や fallback はしません。OrtEnv の logging ID は固定 `MacAmbientJev` で、初期化時に telemetry を無効化します。ReleaseEnv は呼ばず、OrtEnv は process lifetime 保持します。各 `ONNXSession` と `ONNXValue` は自身の native resource を解放します。公開 `ONNXEnvironment.runtimeVersion` は `1.31.0` です。初期化時に読み込まれた ONNX Runtime の版との完全一致と、要求する C API version の取得を検証し、版が不一致の場合は実際に読み込まれた版を含む日本語の `ONNXRuntimeError` を throw し、API 不在の場合も同 error を throw して環境を作成しません（異なるシステム DLL は使用できません）。ORT は OrtEnv を複数 thread から共有できるとしており、wrapper は作成後に変更しないため `@unchecked Sendable` で、固定版は `ONNXEnvironment.runtimeVersion` として公開します。`ONNXSession` は environment を強参照で保持し、自身の native session だけを所有・解放します。モデル URL は明示し、モデルや SDK の path を環境変数・config から読み取る override はありません。`intraOpThreads` は各 session で選ぶ正の Int32 表現可能な Int で、全 session 共通の値ではありません。inter-op thread 数は 1 固定です。PortableRuntime の Silero VAD、Haas ASR、clause tagger の全 model session は CPU provider を ONNX Runtime の暗黙の default として使います。各 `ONNXSession` は SetSessionGraphOptimizationLevel で `ORT_ENABLE_ALL` を明示設定し、`ONNXSession.graphOptimizationLevel` がその値を示します（[graph optimizations](https://onnxruntime.ai/docs/performance/model-optimizations/graph-optimizations.html)）。optimized model の disk cache は設定・利用しません。`ONNXTensor` は `.float32(shape:values:)`、`.int32(shape:values:)`、`.int64(shape:values:)` を持ち、値はそれぞれ `[Float]`、`[Int32]`、`[Int64]` です。shape `[]` は値1個の scalar、0 extent を含む shape は値0個です。負の次元、要素数の不一致、要素数または byte 数の overflow は `ONNXValue` の作成時に検証します。`run(inputs:outputNames:)` は名前付き複数入力を受け取り、指定した順序の出力テンソルを返します（入力は `ONNXValue` へコピーして `runValues` に渡し、出力は `tensor()` でコピーして返す薄い層です）。出力で読み取れる要素型は float32、int32、int64 で、ほかの型は `ONNXRuntimeError` になります。空または NUL を含む入出力名、重複する入力名、空の出力一覧も拒否します。`ONNXValue` は float32 / int32 / int64 の ORT 値（OrtValue）を所有する不透明なハンドルで、deinit で解放します。`ONNXValue(environment:tensor:)` が `ONNXTensor` から作る（コピー1回）ほか、`runValues(inputs:outputNames:)` が名前付き `ONNXValue` を受け取って出力を `ONNXValue` で返します。`runValues` は入出力のテンソルデータを Swift 側へコピーしないため、session の出力を `ONNXValue` のまま後続 session の入力に渡せます。`shape` は作成時に取得済みの値を返す安価なアクセサです。`tensor()` は全体を `ONNXTensor` にコピーし、`float32LastRow()` は rank-3 の形状 `[1, S, V]`（`S >= 1`）の float32 テンソルの最終行だけを `[Float]`（長さ `V`）にコピーします（`[1, S, 151936]` の logits 全体をコピーしないため）。`ONNXValue` は float32、int32、int64 のテンソルを表し、出力がほかの型の場合は `runValues` が `ONNXRuntimeError` を返します。`float32LastRow()` は float32 以外または形状が `[1, S, V]`（`S >= 1`）でない値を `ONNXRuntimeError` で拒否します。`ONNXValue` は作成後に変更せず ORT は入力値を読み取るだけなので thread 間で受け渡せますが、1つの値を同時に複数の session run で使いません。入出力名と ORT status のエラーは `run` と同じ `ONNXRuntimeError` です。ファイル URL の native filesystem representation を使い、Windows では native UTF-8 path を UTF-16 に変換して ORT に渡します（`URL.path` は使いません）。CPU provider のみを使い telemetry を無効にし、fallback はありません。ORT status は日本語の処理状況と ORT のメッセージを含む `ONNXRuntimeError` として返します。
 
 ONNX のテストは [`affine.onnx`](../app/MacAmbientJev/Tests/MacAmbientJevONNXTests/Resources/affine.onnx) を用いて、名前付き型付きテンソル推論、`ONNXValue` 作成時の検証、session 解放後も `ONNXEnvironment.shared()` が同一 instance であること、session の寿命とエラー処理、日本語・絵文字を含むパスを確認します（[テスト](../app/MacAmbientJev/Tests/MacAmbientJevONNXTests/ONNXSessionTests.swift)）。[`cache.onnx`](../app/MacAmbientJev/Tests/MacAmbientJevONNXTests/Resources/cache.onnx)（`past` に `step` を第2軸で連結した `present` と、int64 の `count` に 1 を足した `count_out`）は、出力 `ONNXValue` を次の run の入力へ渡す連鎖、最終行の読み出し、名前と形状の誤りのエラーを確認します（[テスト](../app/MacAmbientJev/Tests/MacAmbientJevONNXTests/ONNXValueTests.swift)）。両 fixture は [`generate_onnx_fixture.py`](../scripts/generate_onnx_fixture.py) が決定的に生成します。
 
@@ -488,16 +488,16 @@ Decisions は既定で無効です。`--with-decisions` のとき、認識テキ
 
 ### Portable inference environment
 
-`PortableProcessingConfiguration.resolve` は import と inference が必要な resume のときだけ portable model environment を読みます。inspect と export-only resume は model environment を読みません。decision-only retry は ASR inference を行わない場合も、base engine bundle を作るため次の基本 model 設定を必要とします。
+`PortableProcessingConfiguration.resolve` は import と inference が必要な resume のときだけ portable model environment を読みます。inspect と export-only resume は model environment を読みません。decision-only retry は ASR 推論を行わない場合も base engine bundle を作るため、次の基本設定を必要とします。
 
 | 環境変数 | 必要な値 |
 | --- | --- |
 | `MAC_AMBIENT_JEV_SILERO_MODEL` | 絶対 path の既存 Silero ONNX model file |
-| `QWEN3_ASR_ONNX_MODEL_DIRECTORY` | 絶対 path の既存 Qwen3-ASR ONNX model directory |
-| `QWEN3_ASR_ONNX_MODEL_SIZE` | `0.6b` または `1.7b` のいずれか（大文字・空白なし） |
+| `HAAS_ASR_ONNX_MODEL_DIRECTORY` | 絶対 path の既存 Haas-ja ONNX model directory |
 | `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` | `--with-decisions` の場合のみ必要な、絶対 path の既存 clause-tagger model directory |
 
-値に default はありません。model path を指定する CLI option、暗黙 download、path / model の fallback もありません。欠落・不正な設定は import session の bootstrap または resume の storage maintenance より前に失敗します。configuration の path/type 検査は model integrity 全体の preflight ではありません。Silero の pin 検証は engine bundle 構築時に行い、各 ONNX engine の model file / graph の検証・load は engine の prepare/load 時に行います。全 model の hash を session mutation 前に一括検証する契約ではありません。asset の取得方法は [Silero VAD](#silero-vad-フレーム推論)、[Qwen3-ASR](#qwen3-asr-onnx-モデルの取得)、[clause tagger](#発話文タガー-onnx-モデルの取得) を参照してください。CLI はそれらを自動実行しません。
+値に既定値はなく、CLI path option、暗黙 download、path / model fallback もありません。欠落・不正な設定は import bootstrap または resume の storage maintenance より前に失敗します。configuration は存在・file/directory type を確認しますが、全 model の hash を session mutation 前に一括検証するものではありません。各 model の pin 検証・load は engine 構築・prepare 時に行います。取得手順は [Haas ASR](#haas-asr)、[Silero VAD](#silero-vad-フレーム推論)、[clause tagger](#発話文タガー-onnx-モデルの取得) を参照してください。CLI は model を自動取得しません.
+
 
 Windows import は [音声 import API](#音声-import-api) と同じ decoder を使い、WAV / FLAC / MP3 は miniaudio、AAC / M4A は Windows Media Foundation で decode し、canonical 16 kHz mono へ SRC します。Linux import は CMiniaudio の WAV / FLAC / MP3 のみで、入力は既に 16 kHz mono である必要があります。`--threads` や model environment は下記の `MacAmbientJevTranscribeFile` の設定とは別です。
 
@@ -506,8 +506,7 @@ Windows での実行例です。次は release CLI の build / 実行例で、ON
 ```powershell
 $ErrorActionPreference = 'Stop'
 $env:MAC_AMBIENT_JEV_SILERO_MODEL = 'D:\Models\silero_vad_16k_op15.onnx'
-$env:QWEN3_ASR_ONNX_MODEL_DIRECTORY = 'D:\Models\qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4'
-$env:QWEN3_ASR_ONNX_MODEL_SIZE = '0.6b'
+$env:HAAS_ASR_ONNX_MODEL_DIRECTORY = 'D:\Models\haas-ja-onnx-int8dyn'
 $env:MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY = 'D:\Models\clause-tagger'
 swift build --package-path app/MacAmbientJev -c release --product MacAmbientJevProcessRecording
 if ($LASTEXITCODE -ne 0) { throw 'ProcessRecording build failed' }
@@ -553,7 +552,7 @@ primary JSON の exact top-level keys は `schema_version: 1`、`asr`、`vad`、
 
 `asr.configuration` と artifact の `engine.inference_config` にある `intra_op_threads`、`inter_op_threads`、`cpu_memory_arena`、`graph_optimization_level` は ASR の3 ONNX session で実際に使う設定（CLI の `--threads` 値、`1`、`false`、`ORT_ENABLE_ALL`）を表します。`inference_config` のこれらの値は ASR session のみを指します。Silero session は `--threads` の値を intra-op に使い、CPU memory arena を有効にし、`graph_optimization_level` に `ORT_ENABLE_ALL` を使います。ONNX session は graph optimization level を明示し（[ONNX Runtime graph optimizations](https://onnxruntime.ai/docs/performance/model-optimizations/graph-optimizations.html)）、VAD も同じ level です。`model_load_seconds` は `PipelineCoordinator` が計測する `ASR.prepare()` のみ、`inference_seconds` は `segmentationSeconds + asrWallSeconds - model_load_seconds` です。後者は lazy VAD model load / inference と event persistence を含み、audio import、モデル identity preflight、ONNX environment の生成、model unload / scratch cleanup、JSON 出力を含みません。`rtf = inference_seconds / audio_seconds` です。負値または非有限の計測値・算出指標はエラーになり、0 へ clamp しません。artifact schema、ONNX の engine / configuration values、runtime の詳細は [Linux 音声評価](linux.md#ファイル文字起こし-cli) に記載しています。
 
-Qwen3-ASR ONNX の品質判定（Linux は CER を実測、Windows は Linux との token parity から導出）は [2026-10-20 の記録](records/qwen3-asr-onnx-cer-2026-10-20.md) にあります。
+Haas ASR の実モデル parity と model-free tests は [testing.md](testing.md#haas-asr-テスト) に記載しています。
 
 ### Windows release build と実行
 
@@ -590,8 +589,7 @@ if ($LASTEXITCODE -ne 0) { throw 'File transcription failed' }
 ```powershell
 $ErrorActionPreference = 'Stop'
 $env:RUN_MODEL_TESTS = '1'
-$env:QWEN3_ASR_ONNX_MODEL_DIRECTORY = 'D:\Models\qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4'
-$env:QWEN3_ASR_ONNX_MODEL_SIZE = '0.6b'
+$env:HAAS_ASR_ONNX_MODEL_DIRECTORY = 'D:\Models\haas-ja-onnx-int8dyn'
 $sileroModelPathLines = @(python scripts/fetch_silero_vad.py)
 if ($LASTEXITCODE -ne 0) { throw 'Silero VAD fetch failed' }
 if ($sileroModelPathLines.Count -ne 1) { throw 'Silero VAD fetch must return exactly one output line' }
@@ -653,299 +651,28 @@ FLAC / MP3 fixture は 48 kHz stereo、375 Hz の音声です。M4A / AAC の ma
 
 FLAC 形式の仕様は [RFC 9639 (December 2024)](https://www.rfc-editor.org/rfc/rfc9639.html) を参照してください。
 
-## Qwen3-ASR の prompt と token decoder
+## 日本語音声 fixture
 
-Linux / Windows の ONNX ASR engine は、PortableRuntime の [Qwen3ASR](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Qwen3ASR) ディレクトリにある prompt 生成と token id から text への復元を使います。どちらも ONNX Runtime を呼ばない純粋な Swift で、モデルの入出力は別の層が扱います。
-
-`Qwen3ASRPrompt(audioTokenCount:)` は、encoder の出力 token 数 N（1以上）から decoder に渡す `input_ids`（Int64）を作ります。N が0以下なら `Qwen3ASRError.invalidAudioTokenCount` で失敗します。言語は日本語に固定し、引数にしません。prompt tail は `language ja`（IDs `[11528, 11937]`）です。[公式 qwen-asr 実装](https://raw.githubusercontent.com/QwenLM/Qwen3-ASR/main/qwen_asr/inference/qwen3_asr.py) の `_build_text_prompt` は完全な言語名 `language Japanese` を prefill します。
-
-```text
-[151644, 8948, 198, 151645, 198, 151644, 872, 198, 151669]
-+ [151676] * N
-+ [151670, 151645, 198, 151644, 77091, 198, 11528, 11937, 151704]
-```
-
-先頭の9個が `<|im_start|>system\n<|im_end|>\n<|im_start|>user\n<|audio_start|>`、末尾が `<|audio_end|><|im_end|>\n<|im_start|>assistant\nlanguage ja<asr_text>` です。decoder graph の `audio_offset` は `Qwen3ASRPrompt.audioOffset`（9、最初の `<|audio_pad|>` の位置）です。
-
-`Qwen3ASRTokenDecoder` は Hugging Face 形式の tokenizer.json から、復元に必要な `model.vocab` と `added_tokens`（`id`、`content`、`special`）だけを読みます。vocab の各 token は文字ごとに GPT-2 の ByteLevel の byte-unicode 表で byte に戻し、id ごとの byte 列にします。`special` の added token は text を出さず、それ以外の added token（`<think>`、`<asr_text>` など）は `content` をそのまま UTF-8 として使います。復元した byte 列全体は厳密に UTF-8 として解釈し、不正な列（1文字が複数 token に分かれた途中で終わる場合を含む）はエラーです。次の場合は明確なエラーで失敗します。
-
-- ファイルがない、または JSON として不正
-- `model.type` が BPE でない、または `decoder.type` が ByteLevel でない
-- vocab に ByteLevel の文字集合にない文字がある
-- id が vocab と added token の間、または added token 同士で重複する
-- 復元時の id が tokenizer にない
-
-`transcript(generatedIDs:endedAtTokenCap:)` は生成 id から認識結果の text を作ります。id が151704（`<asr_text>`）を含む場合は、最後の出現より後ろだけを使います。マーカーは `<asr_text>` が special ではなく text として復元されてしまうため、復元後の text ではなく id で探します。停止 token（151645 `<|im_end|>`、151643 `<|endoftext|>`）を除いて復元し、前後の空白と改行を削ります。マーカーがなければ全体を復元します。未知の id は黙って飛ばさず、明確なエラーで失敗します。
-
-[`fetch_qwen3_asr_tokenizer.py`](../scripts/fetch_qwen3_asr_tokenizer.py) は `fetch_silero_vad.py` と同じ仕様の引数なし fetcher で、[`pinned_download.py`](../scripts/pinned_download.py) を使います。取得元は [andrewleech/qwen3-asr-1.7b-onnx](https://huggingface.co/andrewleech/qwen3-asr-1.7b-onnx) の commit `df916193ac67e59347769891a21e10d81d12acdd` の tokenizer.json（11,429,377 byte、SHA-256 `bd2a97b55c8f7f9c328c73ee9b9178771037e9f566dfca8e238a063d41cbac92`）で、保存先は `.build/qwen3-asr-tokenizer/<commit>/` 配下、成功時の stdout は検証済み絶対 path 1行のみです。自己 test は `test_fetch_qwen3_asr_tokenizer.py` です。
-
-tokenizer の path は test 専用の環境変数 `MAC_AMBIENT_JEV_QWEN3_TOKENIZER` で渡します。未設定・空・欠損の場合は fetch command を示すエラーになり、test は skip しません。`verify_portable.sh`、`test-windows.ps1`、`portable-core.yml` の Linux job が fetch して設定します。
-
-[`qwen3_tokenizer_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Resources/qwen3_tokenizer_golden.json) は実際の tokenizer.json を Python の `tokenizers` 0.23.3（`skip_special_tokens=True`）で復元した期待値です。日本語、ASCII 混在、句読点、改行、絵文字、1文字が複数 token に分かれる場合、special / 非 special の added token、transcript の規則を含みます。再生成は次のとおりで、同じ入力から同じ JSON を出力します。
-
-```bash
-uv run --python 3.12 --with tokenizers==0.23.3 python scripts/generate_qwen3_tokenizer_fixture.py --tokenizer "$(python3 scripts/fetch_qwen3_asr_tokenizer.py)"
-```
-
-Swift の test は [Qwen3ASRPromptTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Qwen3ASRPromptTests.swift) と [Qwen3ASRTokenDecoderTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Qwen3ASRTokenDecoderTests.swift) にあり、上の fixture との照合と、合成した小さな tokenizer による各エラーの検査を行います。
-
-### Qwen3-ASR ONNX モデルの取得
-
-[`fetch_qwen3_asr_model.py`](../scripts/fetch_qwen3_asr_model.py) は Python 3.12 以上の標準ライブラリだけで動きます。CLI はサイズと保存先の両方を必須とし、サイズは `0.6b` または `1.7b` だけです。既定のサイズ・保存先はありません。
-
-```text
-python3 scripts/fetch_qwen3_asr_model.py <size> <destination>
-```
-
-`destination` は絶対パスで指定する、事前に存在するディレクトリです。相対パス、未作成のパス、ディレクトリでないパスは拒否されます。保存先の基底ディレクトリ（destination）は呼び出し側が事前に作成してください。fetcher は基底ディレクトリを作らず、モデルを `<destination>/qwen3-asr-<size>-int4-<commit>/` に取得します。作成するモデル保存先はこの子 directory のみです。以下は使用例であり、既定値ではありません。
-
-```bash
-# /absolute/path/to/models は事前に作成しておく
-python3 scripts/fetch_qwen3_asr_model.py 0.6b /absolute/path/to/models
-```
-
-```powershell
-# D:\Models\qwen3-asr-onnx は事前に作成しておく
-python scripts/fetch_qwen3_asr_model.py 1.7b D:\Models\qwen3-asr-onnx
-```
-
-取得元は Apache-2.0 の Hugging Face repository を commit 固定で使います: [andrewleech/qwen3-asr-0.6b-onnx (`4fc24a1402e74db89c4d2ef256875e71680128c4`)](https://huggingface.co/andrewleech/qwen3-asr-0.6b-onnx/tree/4fc24a1402e74db89c4d2ef256875e71680128c4) と [andrewleech/qwen3-asr-1.7b-onnx (`df916193ac67e59347769891a21e10d81d12acdd`)](https://huggingface.co/andrewleech/qwen3-asr-1.7b-onnx/tree/df916193ac67e59347769891a21e10d81d12acdd)。取得 URL はこれらの固定 commit を直接指定し、[Hub REST API](https://huggingface.co/docs/hub/api) を使った最新版の解決、retry、代替 URL / filename への fallback は行いません。両 repository には `encoder.onnx` と、サイズ・SHA-256 が同じ `encoder.int4.onnx` の両方がありますが、fetcher は `encoder.onnx` を取得し、別名を試しません。
-
-モデル directory には次の6ファイルを取得します: `encoder.onnx`、`decoder_init.int4.onnx`、`decoder_step.int4.onnx`、`decoder_weights.int4.data`、`embed_tokens.bin`、tokenizer.json。decoder の ONNX proto が参照する external-data の場所は厳密に `decoder_weights.int4.data` です。このファイルは同じ directory にこの名前で置く必要があります。[`pinned_download.py`](../scripts/pinned_download.py) が新規・既存ファイルの SHA-256 を検証し、fetcher はさらに各ファイルの正確な byte 数を検証します。不一致は再ダウンロードせず失敗します。 全6ファイルが存在し、サイズと SHA-256 がすべて一致する場合は、再実行してもネットワークから取得せず同じモデル directory を返します。
-
-モデル重みの保存先は `.build` cache ではなく、指定した外部 directory です。外部の永続保存先は worktree 間で共有できます。既存の [`fetch_qwen3_asr_tokenizer.py`](../scripts/fetch_qwen3_asr_tokenizer.py) は tokenizer のみを `.build/qwen3-asr-tokenizer/<commit>/` に保存します。
-
-成功時の stdout は取得したモデル directory の絶対パス1行だけです。終了コードは成功が `0`、引数・サイズ・保存先の不正が `2`、Python version、取得、integrity、OS の失敗が `1` です。[`test_fetch_qwen3_asr_model.py`](../scripts/test_fetch_qwen3_asr_model.py) はネットワーク上のモデル重みに依存しない offline self-test で、[`verify_portable.sh`](../scripts/verify_portable.sh) と [`test-windows.ps1`](../scripts/test-windows.ps1) から実行されます。両 runner は [`test_generate_qwen3_asr_token_reference.py`](../scripts/test_generate_qwen3_asr_token_reference.py) の依存 package・model weights 不要な Python self-test も実行します。full model weights は自動取得せず、full model inference は既定では実行しません。
-
-### モデルのダウンロード transport
-
-Windows engine は WinHTTP でモデルファイルをダウンロードします。C target `CWindowsHTTP`（`winhttp.lib` にリンク）が blocking な HTTPS GET を包み、Swift の [`WinHTTPModelTransport`](../app/MacAmbientJev/Sources/MacAmbientJevWindowsSupport/WinHTTPModelTransport.swift) が Core の `ModelDownloadTransport` を実装します。`models.prepare` による Qwen3-ASR のダウンロードはこの transport を使います。
-
-- https だけを受け付けます。それ以外の scheme は `WinHTTPError`（`call == "https required"`）で失敗します。
-- 開始位置を指定すると Range header（bytes=offset-）を送ります。redirect の先でも Range は維持され、`206` と `Content-Range` が返ります。
-- 本文は consumer が引く方式です。256 KiB ずつ WinHttpReadData を `BlockingIOExecutor` 上で呼び、chunk 1 つ分より多くは buffer しません。
-- timeout は resolve 無制限、connect 30 秒、send 30 秒、receive 60 秒です。proxy は自動検出（`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`）で、自動 retry と圧縮の指定はありません。
-- 失敗した WinHTTP 関数名と Win32 エラーコードは `WinHTTPError` で返ります。cancel は実行中の read が戻った時点で効きます。
-- URLSession を使わない理由: swift-corelibs-foundation（Swift 6.2、Windows ARM64）では、`dataTask.suspend()` / `resume()` で遅い consumer に back-pressure をかけると data が再配信されました。11,429,377 byte のファイルで 42 MB 超の chunk が届きました。suspend なしでは buffer が無制限に増えます。
-
-実ネットワークの test は `MAC_AMBIENT_JEV_NETWORK_TESTS=1` のときだけ動き、[`test-windows.ps1`](../scripts/test-windows.ps1) が Swift test の step で設定します。pin された Qwen3-ASR 0.6B の tokenizer.json（redirect 経由）で、全体の取得と検証、Range header による再開、遅い consumer でも byte 数が一致することを確認します。
-
-### Qwen3-ASR の embedding と greedy 生成
-
-PortableRuntime の embedding・greedy 生成・text helper は、重みなしの unit test が可能で、下記 ONNX Qwen3-ASR engine からも使われます。`Qwen3ASREmbeddingTable(contentsOf:vocabSize:hiddenSize:)` は `embed_tokens.bin` を FP16 little-endian、row-major として読み、語彙数 `151936` と hidden size を呼び出し側が指定します。寸法は正数として検証し、`vocabSize * hiddenSize * 2` を checked arithmetic で計算します。開いたファイルが通常ファイルであり、byte 数がこの値と完全一致することを mapping 前に検証します。macOS / Linux では POSIX `open(O_RDONLY | O_NOFOLLOW | O_CLOEXEC)`、`fstat`、`mmap(PROT_READ, MAP_PRIVATE)` の順で読み取り専用 mapping を作ります。Windows では既存の CWindowsSession 共通 path/reparse check を通して CreateFileW で開き、CreateFileMappingW(PAGE_READONLY)、MapViewOfFile(FILE_MAP_READ) の順で mapping します。mapping は table の最後の copy が解放されるまで POSIX file descriptor、または Windows file / mapping handle を所有し、最後に POSIX では `munmap` と `close`、Windows では UnmapViewOfFile と CloseHandle で解放します。[`row(_ id: Int64) throws -> [Float]`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Qwen3ASR/Qwen3ASREmbeddingTable.swift) は範囲を検証して要求された行だけを Float32 に変換します。Windows では native shim 経由で行を copy し、SEH で `EXCEPTION_IN_PAGE_ERROR` を捕捉した場合は Swift error を返します。寸法・offset の overflow、範囲外 token ID、open / mapping / row copy の失敗は throw し、ファイル全体を copy する代替経路はありません（[MapViewOfFile](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-mapviewoffile)、[mmap(2)](https://man7.org/linux/man-pages/man2/mmap.2.html)）。
-
-`Qwen3ASRDecoderModel` は associated type Cache と `prefill(promptIDs:audioOffset:)` / `step(tokenID:position:cache:)` を定義します。prefill は位置 `0..<S` を使う契約で、最初の step は `S`、以降は1ずつ増加します。不透明な cache は Swift 配列へ変換せず各 step に渡します。汎用の `Qwen3ASRGreedyDecoder(model:)` の `generate(promptIDs:audioOffset:maxNewTokens:noRepeatNgramSize:)` は生成 ID、終了理由 `.stopToken(id)` / `.tokenCap`、`endedAtTokenCap` を返します。全引数を明示し、token cap は正数、no-repeat n-gram は `nil` または `3` のみです。停止 ID `151645` / `151643` は結果に含め、その後の step は行いません。同点では小さい ID を選び、空または NaN を含む logits はエラーです。3-gram 抑制は prompt ではなく生成済み ID だけを対象にし、抑制対象 ID が logits の範囲外なら明確なエラーにして黙って除外しません。
-
-`transcript(generatedIDs:endedAtTokenCap:)` は marker・stop token 除外・trim 規則を適用し、`endedAtTokenCap == true` の場合に限って、有効な不完全 trailing UTF-8 byte を取り除いてから厳密に decode します。それ以外の不正 UTF-8 はエラーです。`endedAtTokenCap == false` の場合と `decode(_:)` は常に厳密です。[embedding tests](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Qwen3ASREmbeddingTableTests.swift) は合成 FP16、[greedy tests](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Qwen3ASRGreedyDecoderTests.swift) は scripted logits を使い、モデル重みは不要です。[token decoder tests](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Qwen3ASRTokenDecoderTests.swift) も参照してください。
-
-## Qwen3-ASR ONNX engine と実モデル test
-
-### ONNX Qwen3-ASR engine
-
-[`ONNXQwen3ASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/ONNXQwen3ASREngine.swift) は PortableRuntime の公開 `ASREngine` actor です。公開 initializer は `init(modelDirectory:size:intraOpThreads:)` で、モデル directory、size、各 ONNX session の intra-op thread 数をすべて明示します（default 引数はありません）。公開 `Qwen3ASRModelSize.small` の raw value は `0.6b`、hidden size は1024、`.large` の raw value は `1.7b`、hidden size は2048です。
-
-[`qwen3_asr_models.json`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json) は Swift engine と [`fetch_qwen3_asr_model.py`](../scripts/fetch_qwen3_asr_model.py) が共有する唯一のモデル情報源です。2サイズそれぞれの Hugging Face repository、pinned commit、hidden size、6ファイル名・正確な byte 数・SHA-256 を定義し、各ファイルには `encoder`、`decoder_init`、`decoder_step`、`decoder_weights`、`embed_tokens`、`tokenizer` のいずれかを必須かつ一意な `role` として割り当てます。Swift engine と fetcher は配列順ではなく `role` でファイルを参照します。`role` の欠落、重複、未対応値、必須 role の不在は不正です。同梱 manifest の不正は Swift engine が package 設定の欠陥として `fatalError` にし、fetcher はネットワーク取得前に ValueError で失敗します。fetcher は同じ resource を読んで取得・hash 検証に使います。`prepare()` は外部 model directory と6つすべての通常ファイルについて readable であることと manifest の正確な byte 数を検証しますが、起動時に SHA-256 は計算しません。モデルファイルや directory の不備は `prepare()` が throw します。
-
-`prepare()` は `try ONNXEnvironment.shared()` で取得した process-wide instance を共有し、encoder、decoder_init、decoder_step の3 session をこの順で直列に作成します。3 session すべて `cpuMemoryArenaEnabled: false` を明示します。各 session の作成 options、model path、metadata の一時値はその session の作成・検証後、次の session の作成前に解放されます。各 graph は session 作成後、次の session を作る前に、入力・出力の数と名前、float32 / int64 型、shape metadata を検証します。静的次元は完全一致し、動的次元は `-1` として扱います。dynamic batch 軸だけは metadata が `-1` または1であることを許容します。実行時の encoder `audio_features` は `[1, N, H]`、`N > 0`、`H` が選択モデルの hidden size（1024 / 2048）と一致することも検証します。model byte を application-owned staging buffer に読み込む処理はありません。3 session の作成と metadata 検証がすべて完了した後に embedding を mapping し、その後 tokenizer を読みます。そのため2番目または3番目の session 作成・metadata 検証が失敗した場合、embedding mapping はまだ取得されていません。いずれかの session 作成・metadata 検証が失敗すれば、それ以前に作成した session を解放してから error を伝播します。embedding mapping や tokenizer の作成が後から失敗した場合も、すでに作成した mapping と session は解放されます。これらの model assets はすべて初期化成功まで local に留まり、成功時に model に保持されます。共有された process-wide ONNX environment は process 内で存続し、Qwen3-ASR engine は独自の environment を作りません。
-
-推論ごとの mel 特徴量は encoder へ渡し、`audio_features` は `ONNXValue` のまま `decoder_init` に渡すため Swift 配列への出力コピーはありません。decoder の KV cache (`present_keys` / `present_values`) も ONNX Runtime 所有の `ONNXValue` として次の step の `past_keys` / `past_values` に渡し、Swift 経由で複製しません。logits は最後の sequence row だけを Swift 配列へ読み出します。各 step で置き換えられた cache は不要になり次第解放され、run の `ONNXValue` は各 transcription 内だけで使われます。sessions、embedding、tokenizer は準備後に共有されますが、音声特徴量や cache は run 間で共有されません。
-
-Actor は同時の `prepare()` 呼び出しで1つの準備 task を共有します。準備失敗は `.failed` 状態となり、後の `prepare()` で再試行できます。`unload()` は進行中 load の generation を取り消し、モデル資産を外して load task の終了を待ちます。並行する unload も同じ準備 task の終了を待ち、unload 中に呼んだ `prepare()` は cancellation error になります。
-
-`transcribe(_:)` はまず16 kHz以外の sample rate を拒否し、次に prepared 状態を確認し、その後に最小音声長を判定します。最小長は `ASRAudioInput.minimumDurationSeconds` の0.02秒（16 kHzで320 samples）で、これ未満の入力は推論せず空 text と `detectedLanguage == nil` を返します。認識言語は日本語固定で、戻り値の `detectedLanguage` は常に `nil` です。生成は最大448 token、停止 token ID `151645` / `151643` で終了し、音声が厳密に15秒を超える場合だけ生成済み token に対する3-gram抑制を有効にします。
-
-provenance は `engine = onnxruntime-qwen3-asr`、`model = <repository>@<commit>`、`version = onnxruntime-1.31.0` です。configuration は次の値です。
-
-| key | value |
-| --- | --- |
-| `language` | `ja` |
-| `minimum_input_seconds` | `0.02` |
-| `quantization` | `int4` |
-| `mel_variant` | `whisper-slaney-128-nfft400-hop160-reflect-global-log10` |
-| `max_new_tokens` | `448` |
-| `no_repeat_ngram` | `3 when input_seconds > 15; disabled otherwise` |
-
-### 実モデルを使う opt-in test
-
-[`ONNXQwen3ASRModelTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/ONNXQwen3ASRModelTests.swift) の実モデル推論は、`RUN_MODEL_TESTS` が文字列としてちょうど `1` の場合だけ有効です。それ以外の値や未設定では無効です。有効時は `QWEN3_ASR_ONNX_MODEL_DIRECTORY` と `QWEN3_ASR_ONNX_MODEL_SIZE` の両方が必須で、前者は絶対 path の既存 readable directory、後者は厳密に `0.6b` または `1.7b` でなければなりません。有効時に設定が欠落・不正なら skip せず test failure になります。以下のように各サイズで別々に実行します（release build は `-c release` を追加）。
-
-```bash
-export RUN_MODEL_TESTS=1
-export QWEN3_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4"
-export QWEN3_ASR_ONNX_MODEL_SIZE=0.6b
-swift test --package-path app/MacAmbientJev --filter ONNXQwen3ASRModelTests
-
-export QWEN3_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/qwen3-asr-1.7b-int4-df916193ac67e59347769891a21e10d81d12acdd"
-export QWEN3_ASR_ONNX_MODEL_SIZE=1.7b
-swift test --package-path app/MacAmbientJev --filter ONNXQwen3ASRModelTests
-```
-
-```powershell
-$env:RUN_MODEL_TESTS = '1'
-$env:QWEN3_ASR_ONNX_MODEL_DIRECTORY = 'D:\Models\qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4'
-$env:QWEN3_ASR_ONNX_MODEL_SIZE = '0.6b'
-swift test --package-path app/MacAmbientJev --filter ONNXQwen3ASRModelTests
-
-$env:QWEN3_ASR_ONNX_MODEL_DIRECTORY = 'D:\Models\qwen3-asr-1.7b-int4-df916193ac67e59347769891a21e10d81d12acdd'
-$env:QWEN3_ASR_ONNX_MODEL_SIZE = '1.7b'
-swift test --package-path app/MacAmbientJev --filter ONNXQwen3ASRModelTests
-```
-
-Linux Docker では model directory を read-only で mount できます。次の例は小サイズの固定 commit directory を mount し、container 内で ONNX Runtime SDK を取得して test を実行します。大サイズでは model path と size をそれぞれ `qwen3-asr-1.7b-int4-df916193ac67e59347769891a21e10d81d12acdd` と `1.7b` に置き換えます。
-
-```bash
-docker run --rm \
-  -v "$PWD:/repo" \
-  -v "$PWD/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4:/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4:ro" \
-  -w /repo swift:6.2-noble bash -lc '
-    apt-get update -qq &&
-    apt-get install -y -qq python3 curl >/dev/null &&
-    python3 scripts/fetch_onnxruntime.py &&
-    RUN_MODEL_TESTS=1 \
-    QWEN3_ASR_ONNX_MODEL_DIRECTORY=/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4 \
-    QWEN3_ASR_ONNX_MODEL_SIZE=0.6b \
-    swift test --package-path app/MacAmbientJev --filter ONNXQwen3ASRModelTests
-  '
-```
-
-### 日本語音声 fixture
-
-実モデル test は [`qwen3_asr_voicevox_short.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_short.wav) と [`qwen3_asr_voicevox_long.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_long.wav) を使います。両方とも mono PCM16、16 kHz WAV です。参照文は合成時に渡したコーパス文そのもので、短い音声は `general-001`、長い音声は `long-001`、`statistics-001`、`question-001` をこの順に連結しています。この WAV は全 OS 共通の Swift resource target [`MacAmbientJevSpeechFixtures`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/SpeechFixtures.swift) に置き、`SpeechFixtures.wavURL(named:)` から取得します。
+portable ASR / CLI acceptance test は [`voicevox_short.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_short.wav) と [`voicevox_long.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_long.wav) を共有します。どちらも mono PCM16・16 kHz の WAV で、[`MacAmbientJevSpeechFixtures`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/SpeechFixtures.swift) に resource として置き、`SpeechFixtures.wavURL(named:)` から読み込みます。短い参照文は corpus item `general-001`、長い参照文は `long-001`、`statistics-001`、`question-001` を順に連結したものです。
 
 | fixture | 参照文 | 長さ | samples | bytes | SHA-256 |
 | --- | --- | ---: | ---: | ---: | --- |
 | short | 今日は音声認識の動作を確認します。 | 3.3066875 秒 | 52,907 | 105,858 | `2dc561b78aed55815183f51ad66e1733909bdcefccd7f745e7cf0c64eecbb0e9` |
 | long | 通信相手を認証したあと、セッション鍵を共有し、その鍵を使って以降の通信内容を暗号化する流れを考えます。今日の講義ではベイズ推定について説明します。この場合、公開鍵はどこで配布されるのでしょうか。 | 18.464 秒 | 295,424 | 590,892 | `d50f7f2a1fe9665279689e53297772aeb52c43d9068c82ab21b21fa62cac78b2` |
 
-音声は VOICEVOX ENGINE の固定 image voicevox/voicevox_engine@sha256:52bfd61345fe6896a3d0014e0efd1931f6d2f91f501f3c27181e7bce05b47d68（CPU linux/arm64）で生成します。engine `/version` は 0.25.2（[0.25.2 release](https://github.com/VOICEVOX/voicevox_engine/releases/tag/0.25.2)、[README](https://raw.githubusercontent.com/VOICEVOX/voicevox_engine/0.25.2/README.md)）、speaker library version は 0.16.0、speaker UUID は `388f246b-8c41-4ac1-8e2d-5d79f3ff56d9`、話者・style は ずんだもん／ノーマル（style ID `3`）です。クレジットは `VOICEVOX:ずんだもん` です。生成器は engine version、speaker/style と `/audio_query` の値を検証し、不一致なら fallback せず失敗します。query は speed 1、pitch 0、intonation 1、volume 1、pre/post phoneme length 0.1、24 kHz、stereo false です。生成された 24 kHz mono PCM16 を整数演算の線形変換で16 kHzへ変換します。出力 frame 数は ceil、端点は clamp、丸めは ties-to-even で、padding はしません。同じ設定で2回生成した WAV は bit-identical です。
+生成元と利用条件は [`voicevox.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox.LICENSE.txt) に記載しています。音声は VOICEVOX ENGINE 0.25.2 の話者 `ずんだもん` / ノーマル（style ID `3`）で合成し、mono PCM16・24 kHz から16 kHzへ変換しました。再配布時はクレジット `VOICEVOX:ずんだもん` とこの注意書きを WAV に添えてください。音声は repository の software license で再許諾されません。[VOICEVOX 利用規約](https://voicevox.hiroshiba.jp/term/)、[音源利用規約](https://zunko.jp/con_ongen_kiyaku.html)、[音声ライブラリ利用規約](https://raw.githubusercontent.com/VOICEVOX/voicevox_vvm/main/TERMS.txt) が適用されます。
 
-[`qwen3_asr_voicevox.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox.LICENSE.txt) はこの2つの音声に適用される利用条件と生成元を記録します。[VOICEVOX 利用規約](https://voicevox.hiroshiba.jp/term/)、[東北ずん子・ずんだもんプロジェクト音源利用規約](https://zunko.jp/con_ongen_kiyaku.html) および [VOICEVOX 音声モデル・音声ライブラリ利用規約](https://raw.githubusercontent.com/VOICEVOX/voicevox_vvm/main/TERMS.txt) に従い、クレジットを表示した商用・非商用利用が認められる音声を、中立的な test fixture として規約上の制限を保って配布しています。この音声はリポジトリの software license や CC0 で再許諾されるものではありません。再配布時は WAV とともにこの注意書きと規約へのリンクを保持し、`VOICEVOX:ずんだもん` のクレジットと適用条件を受領者にも伝えてください。VOICEVOX software、音声 library、model、画像は同梱・再配布しません。
+## Haas ASR
 
-再生成には Python 3.12 以上、`curl`、Docker が必要です。repository root で固定 image を起動し、最大120回・2秒間隔で `/version` の readiness を確認してから [`generate_qwen3_asr_fixtures.py`](../scripts/generate_qwen3_asr_fixtures.py) を実行します。終了時は trap で固定 container 名を削除します。
+portable の日本語 ASR は [`MacAmbientJevHaasASR`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR) の Haas-ja ONNX engine です。製品は pinned [Sanami/haas-ja-onnx](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f) snapshot の `int8dyn` graph と tokenizer を使います。固定 file list、byte count、SHA-256 は [`haas_asr_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) が定義します。
 
-```bash
-set -eu
-docker run -d --platform linux/arm64 \
-  -p 127.0.0.1:50021:50021 \
-  --name qwen3-fixture-voicevox \
-  voicevox/voicevox_engine@sha256:52bfd61345fe6896a3d0014e0efd1931f6d2f91f501f3c27181e7bce05b47d68
-trap 'docker rm -f qwen3-fixture-voicevox >/dev/null 2>&1 || true' EXIT
-ready=0
-for attempt in {1..120}; do
-  if curl --fail --silent http://127.0.0.1:50021/version >/dev/null; then
-    ready=1
-    break
-  fi
-  if [ "$attempt" -lt 120 ]; then sleep 2; fi
-done
-test "$ready" -eq 1
-python3 -B scripts/generate_qwen3_asr_fixtures.py --base-url http://127.0.0.1:50021
-```
-
-生成器はコーパス ID の不足・重複、engine / style の不一致、query の値の不一致、入力 WAV の形式・長さを検証してから両方の出力を公開します。生成器の offline self-test は [`test_generate_qwen3_asr_fixtures.py`](../scripts/test_generate_qwen3_asr_fixtures.py) で実行します。
+Python 3.12 以上で、Linux / Windows の portable file / session CLI 用 model directory を取得できます。出力先は呼び出し側が指定し、取得時に各 file の hash と byte count を検証します。
 
 ```bash
-python3 -B scripts/test_generate_qwen3_asr_fixtures.py
+python3 scripts/fetch_haas_asr_model.py --destination /absolute/path/to/haas-ja-onnx-int8dyn
 ```
 
-### 実モデル test の音声照合
-
-opt-in test は合成時と同一の各参照文に対して short / long を別々に照合し、CER 計算前には空白と句読点だけを除去します。受け入れ上限は short `<= 0.05`、long `<= 0.15` です。両 fixture で非空の日本語 text、`detectedLanguage == nil`、WAV の正確な sample 数、および2回の認識 text の一致も検証します。long は15秒を超えるため、runtime の no-repeat 3-gram 経路を通ります。空入力と319-sample入力についても、空 text と `detectedLanguage == nil` を確認します。first / repeat RTF は `prepare()` 後の `transcribe()` だけを計測して出力し、準備時間を含めませんが、RTF の test threshold はありません。既存の first / repeat baseline measurements は[測定記録](records/qwen3-asr-token-memory-2026-10-20.md)にあります。
-
-### 独立 token reference と完全一致 test
-
-[`generate_qwen3_asr_token_reference.py`](../scripts/generate_qwen3_asr_token_reference.py) は、実モデルの生成 token ID と復元 text の独立した参照 fixture を作ります。同梱の [`qwen3_asr_token_reference.json`](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Resources/qwen3_asr_token_reference.json) は0.6b model commit `4fc24a1402e74db89c4d2ef256875e71680128c4` と `ja` で生成した固定 parity fixture です。生成器は `--model-size` に `0.6b` または `1.7b`、`--language-tag` に `ja` または `"Japanese"` を受け取ります。prompt は tokenizer の special token を `token_to_id` で引き、`system`、`user`、`assistant`、改行、`language <tag>` を `add_special_tokens=False` で encode して組み立て、tag ごとの literal ID（`ja` は `[11528, 11937]`、`"Japanese"` は `[11528, 10769]`）と照合します。不一致なら推論前に失敗します。`ja` の prompt は製品の `Qwen3ASRPrompt` と一致し、`"Japanese"` では language token だけが変わります。出力 metadata は model の hidden size（0.6b は1024、1.7b は2048）と `reference.language_tag` を記録します。同梱 fixture にはこの2つの field はありません。
-
-生成器の `--model-directory`、`--output` に加えて `--model-size`、`--audio-manifest`、`--language-tag` はすべて必須です。`--audio-manifest` は絶対 JSON path で、root object の key は厳密に `{schema_version, clips}`、`schema_version` は1です。各 `clips` entry の key も厳密に `{id, file, sample_count, sha256}` です。`id` は重複のない空でない文字列、`file` は manifest と同じ directory に置く symlink でない通常 WAV file の basename（traversal 不可）、`sample_count` は正の整数、`sha256` は小文字16進64文字でなければなりません。各 WAV は mono PCM16・16 kHz で、hash と sample count を検証します。
-
-同梱の short / long WAV を再生成入力に使う場合、Docker 外の `/absolute/path/to/short-long-inputs` に2つの WAV をコピーし、次の manifest を manifest.json として置きます。
-
-```json
-{
-  "schema_version": 1,
-  "clips": [
-    {
-      "id": "short",
-      "file": "qwen3_asr_voicevox_short.wav",
-      "sample_count": 52907,
-      "sha256": "2dc561b78aed55815183f51ad66e1733909bdcefccd7f745e7cf0c64eecbb0e9"
-    },
-    {
-      "id": "long",
-      "file": "qwen3_asr_voicevox_long.wav",
-      "sample_count": 295424,
-      "sha256": "d50f7f2a1fe9665279689e53297772aeb52c43d9068c82ab21b21fa62cac78b2"
-    }
-  ]
-}
-```
-
-fixture には model の6ファイルそれぞれの実 byte 数と SHA-256、commit、短・長 WAV の SHA-256、Python と全 installed distribution の version、参照実行の設定を記録します。同梱 fixture の reference metadata は `platform=Linux`、`architecture=aarch64`、`intra_op_threads=2`、`inter_op_threads=1` を示します。この platform / architecture は同梱 fixture の参照実行環境を表し、生成器の全出力に共通する値ではありません。各 clip には `prompt_ids`、`audio_token_count`、`no_repeat_ngram_size`、`ended_at_token_cap`、生成 ID と text が含まれます。生成器は Python 3.12、NumPy 2.2.6、Transformers 4.57.1、tokenizers 0.22.2、ONNX Runtime 1.31.0 を要求します。NumPy と Transformers は log-mel golden と同じ版です。必須 package version、選択 model size に対応する model metadata と6ファイルの byte 数・SHA-256、WAV manifest の形式・sample 数・SHA-256 が合わない場合は、推論や出力 JSON の書き込み前に失敗します。
-
-参照の mel は Transformers の公式 Whisper NumPy 経路 `_np_extract_fbank_features`（`feature_size=128`、16 kHz、`n_fft=400`、`hop_length=160`、`dither=0`）を使い、WAV 全体をそのまま渡します。30秒への padding / truncation はしません。ONNX Runtime の encoder / decoder session は intra-op 2、inter-op 1、CPU memory arena 有効で動作します。`audio_offset` は常に9です。prompt は選択した language tag に従い、`ja` だけが製品 prompt literal `language ja` と一致します。`"Japanese"` にすると language token だけが変わります（上記 [prompt と token decoder](#qwen3-asr-の-prompt-と-token-decoder)）。FP16 little-endian の embedding row を選択して Float32 に変換し、greedy 同点は最小 token ID を選びます。stop token `151645` / `151643` は生成 ID 配列に含めてその位置で停止し、最大生成数は448です。15秒を超える音声だけ生成済み ID に対する no-repeat 3-gram を使います。text は tokenizers の decode で special token を除いて復元します。
-
-`exactTokenParity` は固定 fixture の各 clip について、`Qwen3ASRPrompt(audioTokenCount:)` と `prompt_ids`、`audio_token_count`、`no_repeat_ngram_size`、`ended_at_token_cap` を照合し、実モデル実行では生成 ID と text も完全一致で検証します。prompt と decoding の診断は区別され、fixture と実行環境それぞれの platform / architecture / intra-op thread 数をログに出力します（Swift parity は intra-op 2 / inter-op 1）。独立した [metadata test](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/ONNXQwen3ASRModelTests.swift) は model なしで fixture の prompt と metadata を検証します。parity は固定 fixture と実際に実行した platform に限り、任意の platform への保証でも mel / logits の bit identity でもありません。この固定 fixture で token ID と text の完全一致を確認した platform は Linux aarch64（Swift 6.2.4 release）と Windows ARM64（Swift 6.2.0 debug）です。両者とも ONNX Runtime 1.31.0、intra-op 2 / inter-op 1 での結果であり、任意の platform への保証ではありません（[Linux parity 記録](records/qwen3-asr-token-memory-2026-10-20.md#parity)、[Windows ARM64 記録](records/qwen3-asr-token-memory-2026-10-20.md#windows-arm64-vm2026-10-20)）。
-
-[ONNXQwen3ASRModelTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/ONNXQwen3ASRModelTests.swift) の `exactTokenParity` test は `RUN_MODEL_TESTS` が文字列として `1` で、既存の必須 `QWEN3_ASR_ONNX_MODEL_DIRECTORY` / `QWEN3_ASR_ONNX_MODEL_SIZE` 設定が有効な場合に実行します。reference は0.6bだけなので、size が明示的に `1.7b` の場合は skip します。その他の欠落・不正な model 設定は skip や別 model への fallback ではなく test failure です。test は `@testable` の内部 `transcribeWithTokens` 結果から、同じ推論 run の `generatedIDs` と `text` を取得し、生成 ID の配列全体を許容差なしで比較します。この内部結果はその推論 run の比較にのみ使い、後続の推論 run へ保持しません。不一致時は最初の差の0-based index、expected / actual ID と配列長を出力して失敗します。public API の追加や token の永続保存はありません。
-
-Python 3.12 の virtual environment をコンテナ内の `/tmp` に作り、4 package を固定して fixture を再生成します。model directory は例のとおり読み取り専用 mount とし、出力は worktree 内の指定 fixture だけです。仮想環境はコンテナが削除されるまで残ります。
-
-```bash
-docker run --rm \
-  -v "$PWD:/src" \
-  -v "/absolute/path/to/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4:/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4:ro" \
-  -v "/absolute/path/to/short-long-inputs:/inputs:ro" -w /src swift:6.2-noble bash -lc '
-    apt-get update -qq &&
-    apt-get install -y -qq python3-venv >/dev/null &&
-    export TMPDIR=/tmp &&
-    TOKEN_TMP="$(mktemp -d "${TMPDIR:?}/qwen3-token.XXXXXX")" &&
-    python3 -m venv "${TOKEN_TMP:?}/venv" &&
-    "${TOKEN_TMP:?}/venv/bin/python" -m pip install \
-      numpy==2.2.6 transformers==4.57.1 tokenizers==0.22.2 onnxruntime==1.31.0 &&
-    "${TOKEN_TMP:?}/venv/bin/python" scripts/generate_qwen3_asr_token_reference.py \
-      --model-directory /models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4 \
-      --model-size 0.6b \
-      --audio-manifest /inputs/manifest.json \
-      --language-tag ja \
-      --output /src/app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Resources/qwen3_asr_token_reference.json
-  '
-```
-
-参照元は [Transformers v4.57.1 Whisper feature extractor](https://raw.githubusercontent.com/huggingface/transformers/v4.57.1/src/transformers/models/whisper/feature_extraction_whisper.py)、[Microsoft.ML.OnnxRuntime 1.31.0 NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0)、[ONNX Runtime Python API](https://onnxruntime.ai/docs/api/python/api_summary.html)、[tokenizers 0.22.2 API](https://huggingface.co/docs/tokenizers/v0.22.2/api/tokenizer) と [release](https://github.com/huggingface/tokenizers/releases/tag/v0.22.2) です。
-
-製品では Qwen3-ASR の encoder / decoder_init / decoder_step の3 session は `cpuMemoryArenaEnabled: false`、Silero は `true` を固定使用し、runtime selector はありません。Qwen の選択理由は arena disabled で warm RSS が低かった測定結果です（[2026-10-20 JST の記録](records/qwen3-asr-token-memory-2026-10-20.md)）。一般の `ONNXSession` は呼び出し側が必須の bool を指定し、default はありません。
-
-## Qwen3-ASR の log-mel 前処理
-
-PortableRuntime の [`Qwen3ASRMelFrontend`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Qwen3ASR/Qwen3ASRMelFrontend.swift) は、ONNX Runtime を使わず Qwen3-ASR encoder 用 log-mel 特徴量を計算します。公開 API は `Qwen3ASRMelFrontend.init()` と `compute(samples: [Float]) throws -> Qwen3ASRMelSpectrogram` です。入力は呼び出し側が用意する16 kHz mono 音声で、この API は resampling しません。結果の `values: [Float]` は row-major の 128×T、`frameCount: Int` は T で、encoder 入力は `[1, 128, T]` です。
-
-入力は非空・有限で、reflect padding のため最低201 sample 必要です。`T = floor(N / 160)` が120,000を超える場合は、出力確保や入力走査より前に拒否します。エラーは `Qwen3ASRMelError.emptyInput`、`inputTooShort(sampleCount:)`、`nonFiniteSample(index:)`、`tooManyFrames(Int)` で、代替処理はしません。
-
-400 sample の periodic Hann window、hop 160、中央に左右200 sample の reflect padding を使い、保持する T frame だけを計算します。各 frame は400点の非正規化 DFT から201個の power bin を作ります。Slaney scale、128 mel、0–8,000 Hz、HTK なし、area normalization の mel filter を適用します。filter は Swift で動的に計算し、大きな固定 table は持ちません。FFT は25個の長さ16の radix-2 FFT と25項の合成で構成し、twiddle と疎な filter を cache します。ONNX Runtime、Accelerate、外部 FFT library は使わず、中間計算は Double として、大きな有限 Float 入力でも power が overflow しないようにします。各 mel 値を `log10(max(mel, 1e-10))` に変換し、保持 frame 内の最大値を M として `max(x, M - 8)` に clamp した後に `(x + 4) / 4` で正規化します。出力から除外する frame は計算せず、最大値と clamp にも含めません。
-
-[`Qwen3ASRMelFrontendTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Qwen3ASRMelFrontendTests.swift) は、[`qwen3_mel_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Resources/qwen3_mel_golden.json) に対する golden 一致、入力検証、境界、正規化を検査します。6入力は、1秒の440/1,000 Hz sine mix（16,000 sample、100 frame）、180–6,200 Hz chirp（3,791、23）、0.3秒 envelope sine（4,800、30）、最後の sample（index 479）に peak を置く `last_frame_peak`（480、3）、最小 reflect 入力（201、1）、および index 558 だけに peak を置く `dropped_only_peak`（559、3）です。480-sample peak は保持 frame の window にも入るため dropped-only ではありません。559 sample では保持 window の末尾が source index 519 なので、index 558 の peak は除外 frame のみに入り、同じ長さの無音と出力が完全一致することも検査します。golden の入力は Float32 little-endian Base64、出力は row-major 全値を丸めずに JSON に保存し、Swift 照合許容差は `2e-7` です。
-
-golden は Transformers 4.57.1 の WhisperFeatureExtractor(feature_size=128, sampling_rate=16000, hop_length=160, n_fft=400, dither=0) を使い、`_np_extract_fbank_features(audio[None, :], device='cpu')[0]` を明示的に呼び出して生成します。各入力をそのまま渡すため30秒への padding / truncation はせず、Torch 実装を自動選択しません。librosa の float64 Slaney mel filter（fmax 8,000 Hz）は公式 filter と丸め誤差の範囲で一致します。NumPy DFT の実装差を別途見る openai-whisper chirp cross-check の許容差は `5e-5` で、Swift golden の `2e-7` とは別の照合です。生成元は [Transformers Whisper feature extractor v4.57.1](https://github.com/huggingface/transformers/blob/v4.57.1/src/transformers/models/whisper/feature_extraction_whisper.py) と [openai-whisper audio.py v20250625](https://github.com/openai/whisper/blob/v20250625/whisper/audio.py) です。生成環境は Python 3.12.14、NumPy 2.2.6、librosa 0.11.0、Transformers 4.57.1、torch 2.8.0、openai-whisper 20250625 で、全47 distribution の version は fixture metadata に provenance として記録します（Swift test は version を検査しません）。librosa の変更履歴と Transformers release は [librosa 0.11.0 changelog](https://librosa.org/doc/0.11.0/changelog.html) と [Transformers v4.57.1 release](https://github.com/huggingface/transformers/releases/tag/v4.57.1) を参照してください。
-
-fixture の再生成は、macOS arm64 で記録された生成環境の依存集合を fixture metadata から pin して実行します。host によって installed distribution metadata が変わる場合があります。Python 仮想環境と uv cache は `${TMPDIR}` 内に作り、削除しません（worktree 内には作成しません）。[`generate_qwen3_mel_fixture.py`](../scripts/generate_qwen3_mel_fixture.py) は引数なしで実行します。
-
-```bash
-set -eu
-MEL_TMP="$(mktemp -d "${TMPDIR:?}/qwen3-mel.XXXXXX")"
-export UV_CACHE_DIR="${MEL_TMP:?}/uv-cache"
-uv venv --python 3.12.14 "${MEL_TMP:?}/venv"
-python3 - "${MEL_TMP:?}/requirements.txt" <<'PY'
-import json,sys
-from pathlib import Path
-fixture=json.loads(Path('app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/Resources/qwen3_mel_golden.json').read_text())
-versions=fixture['metadata']['versions']['distributions']
-Path(sys.argv[1]).write_text(''.join(f'{name}=={version}\n' for name,version in sorted(versions.items())))
-PY
-uv pip install --python "${MEL_TMP:?}/venv/bin/python" -r "${MEL_TMP:?}/requirements.txt"
-"${MEL_TMP:?}/venv/bin/python" scripts/generate_qwen3_mel_fixture.py
-```
-
-Release / Debug の実測値、fixture 誤差、Linux test 結果は[2026-10-19 の計測記録](records/qwen3-mel-2026-10-19.md)を参照してください。
+`MacAmbientJevProcessRecording` は `HAAS_ASR_ONNX_MODEL_DIRECTORY` に指定された既存 directory を使い、`MacAmbientJevTranscribeFile` は `--asr-model-directory` で directory を受け取ります。環境変数や CLI option に model size selector はありません。両方とも日本語 Haas-ja ONNX Runtime CPU engine を使います。recognition 入力は canonical 16 kHz mono で、20 ms 未満は空結果、30秒を超える入力は拒否し分割しません。Haas engine の decoding・tokenizer・parity tests は [Haas ASR tests](testing.md#haas-asr-テスト) を参照してください。
 
 ## 発話文タガー ONNX モデルの取得
 
@@ -990,55 +717,30 @@ fetcher の test は単一 manifest、両形式の pin と URL、不正な manif
 
 ## ビルドと検証
 
-すべての OS で Core のみの作業を含む各 `swift build` / `swift test` より前に、リポジトリルートで ONNX Runtime SDK を取得します（macOS arm64 / Linux: `python3 scripts/fetch_onnxruntime.py`、Windows: `python scripts/fetch_onnxruntime.py`）。Python 3.12 以上を使います。SDK 不足時は SwiftPM manifest が fetch command 付きで fatal error にします。Silero model fetch は build には不要ですが、ONNX tests を含む `swift test` に必要です。macOS arm64 の ONNX suite も `MAC_AMBIENT_JEV_SILERO_MODEL` が必須で、未設定時は skip せず失敗します。Linux / Windows の portable tests では `fetch_qwen3_asr_tokenizer.py` の出力を `MAC_AMBIENT_JEV_QWEN3_TOKENIZER` に、`fetch_clause_tagger.py --format onnx` の出力（検証済み directory）を `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` に設定します。macOS の基本 build / test 手順は [testing.md](testing.md#macos-の基本検証) を参照してください。
+すべての OS で `swift build` / `swift test` より前に repository root から ONNX Runtime SDK を取得します。Windows の `scripts/test-windows.ps1` は SDK、Silero VAD、clause tagger を準備し、portable checker、doc reference check、fetcher self-tests、Swift build / tests、real-engine .NET tests、capture safety tests、deterministic engine acceptance を実行します。通常実行では Haas model weights を取得せず、実モデル inference もしません。`-FullModel` を指定した場合だけ Haas model を取得し、Silero VAD / Haas ASR / clause tagger の numerical suites、ProcessRecording acceptance、full-model engine acceptance を追加実行します。
 
-Swift 6.2 の Windows toolchain、対応する Visual Studio の C++ Build Tools と Windows SDK、Python 3.12 以上、および root `global.json` で固定した .NET SDK `10.0.402` を用意し、リポジトリルートから実行します。Windows runner の C# smoke test もこの .NET SDK を使います。.NET runtime の固定値は `10.0.13` のままです。全 check、ONNX Runtime SDK 取得、全適用 target の build、DLL 配置、全 test を行うコマンドは次のとおりです。
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-windows.ps1
-```
-
-各段階の失敗で非 0 終了します。runner は ONNX Runtime SDK / Silero model / Qwen3-ASR tokenizer / clause tagger fetch の stdout を UTF-8 として受け取り、終了コードと単一行出力を確認します。ONNX Runtime root は絶対 path の既存 directory として検証します。Silero path は fetcher が絶対 path と通常 file を検証し、runner は再検証しません。Silero path を test 専用 `MAC_AMBIENT_JEV_SILERO_MODEL` に、clause tagger の directory を test 必須の `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` に設定し、ONNX Runtime SDK root の lib/onnxruntime.dll を Swift の実行 bin directory へコピーします。Silero fetcher、Qwen3-ASR tokenizer fetcher、pinned download helper、Silero reference generator、Qwen3-ASR token reference generator の各 self-test も実行します。token reference generator の self-test は依存 package や model weights を必要としません。Qwen3-ASR tokenizer の path は test 専用 `MAC_AMBIENT_JEV_QWEN3_TOKENIZER` に設定します。full model weights は自動取得せず、full model inference は既定では実行しません。手動で同じ build / test を行う場合は、次のように取得し、build 後に Swift の実行 bin directory へ DLL を配置してから `swift test` を実行します。
+手動で通常の Windows Swift build / test を行う場合も、ONNX Runtime DLL を Swift bin directory に置き、Silero と clause tagger の environment を設定してから test します。model assets は fetcher が pin を検証します。
 
 ```powershell
-$env:PYTHONIOENCODING = 'utf-8'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $runtimeRoot = python scripts/fetch_onnxruntime.py
 if ($LASTEXITCODE -ne 0) { throw 'ONNX Runtime fetch failed' }
+$sileroLines = @(python scripts/fetch_silero_vad.py)
+if ($LASTEXITCODE -ne 0 -or $sileroLines.Count -ne 1) { throw 'Silero VAD fetch failed' }
+$env:MAC_AMBIENT_JEV_SILERO_MODEL = [string]$sileroLines[0]
+$taggerLines = @(python scripts/fetch_clause_tagger.py --format onnx)
+if ($LASTEXITCODE -ne 0 -or $taggerLines.Count -ne 1) { throw 'Clause tagger fetch failed' }
+$env:MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY = [string]$taggerLines[0]
 python -B scripts/check_portable_core.py
 python scripts/check_doc_references.py
-python -B scripts/test_fetch_onnxruntime.py
-$sileroModelPathLines = @(python scripts/fetch_silero_vad.py)
-if ($LASTEXITCODE -ne 0) { throw 'Silero VAD fetch failed' }
-if ($sileroModelPathLines.Count -ne 1) { throw 'Silero VAD fetch must return exactly one output line' }
-$env:MAC_AMBIENT_JEV_SILERO_MODEL = [string]$sileroModelPathLines[0]
-$qwen3TokenizerPathLines = @(python scripts/fetch_qwen3_asr_tokenizer.py)
-if ($LASTEXITCODE -ne 0) { throw 'Qwen3-ASR tokenizer fetch failed' }
-if ($qwen3TokenizerPathLines.Count -ne 1) { throw 'Qwen3-ASR tokenizer fetch must return exactly one output line' }
-$env:MAC_AMBIENT_JEV_QWEN3_TOKENIZER = [string]$qwen3TokenizerPathLines[0]
-$clauseTaggerPathLines = @(python scripts/fetch_clause_tagger.py --format onnx)
-if ($LASTEXITCODE -ne 0) { throw 'Clause tagger fetch failed' }
-if ($clauseTaggerPathLines.Count -ne 1) { throw 'Clause tagger fetch must return exactly one output line' }
-$env:MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY = [string]$clauseTaggerPathLines[0]
-python -B scripts/test_fetch_silero_vad.py
-if ($LASTEXITCODE -ne 0) { throw 'Silero VAD fetcher self-test failed' }
-python -B scripts/test_fetch_clause_tagger.py
-if ($LASTEXITCODE -ne 0) { throw 'Clause tagger fetcher self-test failed' }
-python -B scripts/test_fetch_qwen3_asr_tokenizer.py
-if ($LASTEXITCODE -ne 0) { throw 'Qwen3-ASR tokenizer fetcher self-test failed' }
-python -B scripts/test_pinned_download.py
-if ($LASTEXITCODE -ne 0) { throw 'Pinned download helper self-test failed' }
-python -B scripts/test_generate_silero_reference.py
-if ($LASTEXITCODE -ne 0) { throw 'Silero reference generator self-test failed' }
-python -B scripts/test_generate_qwen3_asr_token_reference.py
-if ($LASTEXITCODE -ne 0) { throw 'Qwen3-ASR token reference generator self-test failed' }
+python -B scripts/test_fetch_haas_asr_model.py
 swift build --package-path app/MacAmbientJev
 $binDir = (swift build --show-bin-path --package-path app/MacAmbientJev).Trim()
 Copy-Item -LiteralPath (Join-Path $runtimeRoot 'lib/onnxruntime.dll') -Destination (Join-Path $binDir 'onnxruntime.dll') -Force
-swift test --package-path app/MacAmbientJev
+python -B scripts/run_swift_tests.py --package-path app/MacAmbientJev
 ```
 
-`swift test` は DLL を Swift の実行 bin directory に置いた後に実行します。
+実モデル CLI integration test は [`test_transcribe_file_cli_model.py`](../tools/linux-audio/tests/test_transcribe_file_cli_model.py) です。`RUN_MODEL_TESTS=1`、`HAAS_ASR_ONNX_MODEL_DIRECTORY`、`MAC_AMBIENT_JEV_SILERO_MODEL` が必要で、手順は [Linux の opt-in test](linux.md#実モデル-cli-の-opt-in-test) と共通です.
+
 
 ARM64 の Windows 11 では、管理者の PowerShell で [setup-winvm.ps1](../scripts/setup-winvm.ps1) を 1 回実行すると、
 Visual Studio 2022 Build Tools（MSVC と Windows SDK 26100）、Swift 6.2、Python 3.12 を入れ、
@@ -1046,13 +748,13 @@ symlink の作成に必要な開発者モードを有効にします。実行後
 
 Core の FLAC テストは codec の round-trip と破損データの拒否を検証します。参照用 `flac` CLI との比較は `PATH` から実行ファイルを解決できる場合だけ実行し、見つからない場合は Swift Testing の `enabled` trait で無効になります。`flac` はテスト専用で、実行時依存ではありません。詳細は [RecordingFLACEncoderTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevCoreTests/RecordingFLACEncoderTests.swift) と [FLACTimelineReaderTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevCoreTests/FLACTimelineReaderTests.swift) を参照してください。
 
-Windows の `swift build` は Core、Pipeline、CWindowsSession、CMiniaudio、CWindowsAudio、WindowsSupport、`CONNXRuntime`、MacAmbientJevONNX、PortableRuntime と既存評価 CLI 2 本、file transcription CLI 1 本を build します。`swift test` は Core、Pipeline、WindowsSupport、ONNX、PortableRuntime、TranscribeFile の各 test target を filter 指定なしで実行します。WindowsSupport の音声 fixture と ONNX fixture（Silero speech / reference fixture を含む）も各 test target に含まれます。これは [`test-windows.ps1`](../scripts/test-windows.ps1) と [portable CI](../.github/workflows/portable-core.yml) の実行内容です。ONNX Runtime の Windows DLL はテスト実行 bin directory に配置し、Silero model を test 用に取得します。macOS 専用 framework や Mac 用モデルは取得しません。
+Windows の `swift build` は Core、Pipeline、CWindowsSession、CMiniaudio、CWindowsAudio、WindowsSupport、`CONNXRuntime`、MacAmbientJevONNX、PortableRuntime と既存評価 CLI 2 本、file transcription CLI 1 本を build します。`swift test` は Core、Pipeline、WindowsSupport、ONNX、HaasASR、PortableRuntime、TranscribeFile の各 test target を filter 指定なしで実行します。WindowsSupport の音声 fixture と ONNX fixture（Silero speech / reference fixture を含む）も各 test target に含まれます。これは [`test-windows.ps1`](../scripts/test-windows.ps1) と [portable CI](../.github/workflows/portable-core.yml) の実行内容です。ONNX Runtime の Windows DLL はテスト実行 bin directory に配置し、Silero model を test 用に取得します。macOS 専用 framework や Mac 用モデルは取得しません。
 評価 CLI の参照文・artifact の形式と file CLI の evaluation artifact / model test は [linux.md](linux.md) を参照してください。
 参照文のファイル指定は相対パスと Windows の絶対パスを扱います。
 
 [portable-core.yml](../.github/workflows/portable-core.yml) は、共通 Core / Pipeline、Windows 音声関連ソースとテスト、ONNX source / tests / fixture、file transcription CLI の source / tests、fixture 生成スクリプト、Silero fetch / fixture script の変更を含む main への push とレビュー可能な pull request で、Linux と Windows の build/test を実行します。path filter は [`stage-windows-engine.ps1`](../scripts/stage-windows-engine.ps1) と docs の変更も対象にします。
 
-Linux の portable build / test は [portable-core.yml](../.github/workflows/portable-core.yml) が実行します。ローカルの [verify_portable.sh](../scripts/verify_portable.sh) は別の手順で、ONNX Runtime SDK、Silero VAD、Qwen3-ASR tokenizer、clause tagger を取得し、各 path を設定して fetcher / reference generator の self-test、portable checker、SwiftPM manifest check、build、test を実行します。`--full-model` を指定しない場合、full-model inference は行いません。
+Linux の portable build / test は [portable-core.yml](../.github/workflows/portable-core.yml) が実行します。ローカルの [verify_portable.sh](../scripts/verify_portable.sh) は ONNX Runtime SDK、Silero VAD、clause tagger を取得し、Haas ASR fetcher を含む self-tests、portable checker、SwiftPM manifest check、build、test を実行します。`--full-model` を指定しない場合、full-model inference は行いません。
 
 Windows は共通の steps 定義を持つ job id `windows` 一つの architecture matrix として定義し、job 名は `Windows (${{ matrix.architecture }})` です。entry は `x64` / `windows-2022`（表示名 `Windows (x64)`）と `ARM64` / `windows-11-arm`（表示名 `Windows (ARM64)`）です。後者は public repository で利用できる hosted ARM64 runner です（[GitHub の public repository 向け ARM64 runner](https://github.blog/changelog/2025-08-07-arm64-hosted-runners-for-public-repositories-are-now-generally-available/)）。どちらも同じ pinned [compnerd/gha-setup-swift action](https://raw.githubusercontent.com/compnerd/gha-setup-swift/775d3f4111c5be58a0f62f2efdd353bb8fac15c7/action.yml)（commit SHA `775d3f4111c5be58a0f62f2efdd353bb8fac15c7`）で Swift 6.2 release を導入し、`build_arch` は x64 が `amd64`、ARM64 が `arm64` です（[Swift 6.2 Windows toolchain](https://raw.githubusercontent.com/swiftlang/swift/swift-6.2-RELEASE/docs/WindowsToolchain.md)）。matrix entry ごとの fingerprint は `swift --version` の標準出力・標準エラーの SHA-256 です。併せて `PROCESSOR_ARCHITECTURE` が `AMD64` / `ARM64`、`swift -print-target-info` の arch / triple が x64 は `x86_64` / `x86_64-unknown-windows-msvc`、ARM64 は `aarch64` / `aarch64-unknown-windows-msvc`、compiler version が `Swift version 6.2 (swift-6.2-RELEASE)` であることを厳密に検査します。
 
@@ -1088,14 +790,14 @@ if ($LASTEXITCODE -ne 0) { throw "ARM64 engine staging failed with exit code $LA
 
 Staged directory は flat な明示 inventory で、glob、PATH や System32 から runtime を探しません。script は Python fetcher から package 名・byte 数・SHA-256 を読み、`.build/onnxruntime/1.31.0/<package-name>` の package を検証します。検証済み package から正確な `runtimes/win-{x64|arm64}/native/onnxruntime.dll` entry を直接取り出し、`MacAmbientJevEngine.exe` とともに配置します。共通 Swift / MSVC runtime DLL は BlocksRuntime.dll、dispatch.dll、Foundation.dll、FoundationEssentials.dll、FoundationInternationalization.dll、_FoundationICU.dll、swiftCore.dll、swiftCRT.dll、swiftDispatch.dll、swiftWinSDK.dll、swift_Concurrency.dll、swift_RegexParser.dll、swift_StringProcessing.dll、msvcp140.dll、msvcp140_1.dll、vcruntime140.dll の16個で、x64 だけ vcruntime140_1.dll も含みます。engine、各 DLL、ONNX Runtime DLL はすべて指定 architecture に一致する PE machine `0x8664`（x64）または `0xaa64`（ARM64）でなければなりません（[Microsoft PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)）。同じ Swift toolchain の `llvm-readobj` で全 payload PE の transitive imports を検査し、明示 payload DLL・Windows OS DLL・API-set allowlist 以外の import、欠落・不一致は失敗します。最後に明示 inventory と staged files の完全一致を検証します。
 
-SwiftPM resource manifest は元の相対 directory を保って2つコピーします: MacAmbientJev_MacAmbientJevPortableRuntime.resources/Resources/clause_tagger_model.json と MacAmbientJev_MacAmbientJevPortableRuntime.resources/Resources/qwen3_asr_models.json。これらは model manifest であり、model weights ではありません。
+SwiftPM resource manifest は元の相対 directory を保って2つコピーします: MacAmbientJev_MacAmbientJevPortableRuntime.resources/Resources/clause_tagger_model.json と MacAmbientJev_MacAmbientJevHaasASR.resources/Resources/haas_asr_model.json。これらは model manifest であり、model weights ではありません。
 
 同梱モデルは Destination の `models` directory 以下に置きます。script は `scripts/fetch_silero_vad.py` と `scripts/fetch_clause_tagger.py --format onnx` を実行します（どちらも pin の SHA-256 を cache hit 時も検証し、検証済み path を stdout に1行だけ出します）。出力 path の directory 名が pin の commit です。
 
 - `models/silero/<commit>/silero_vad_16k_op15.onnx`
 - `models/clause-tagger/<commit>/clause-tagger-onnx/` 以下の発話文タガー5ファイル
 
-Qwen3-ASR は staging payload に含まず、`models.prepare` がダウンロードします。fetch 結果の path が1行でない、ファイルがない場合は失敗し、固定 inventory にも同梱モデルのファイルが含まれます。engine executable と DLL、2 manifest files、SwiftPM resource directory、同梱モデルが payload 全体で、destination に書かれるのは固定 inventory だけです。staging script は build と配置のみを行い、engine を起動しません。
+Haas ASR weights は staging payload に含まず、`models.prepare` がダウンロードします。fetch 結果の path が1行でない、ファイルがない場合は失敗し、固定 inventory にも同梱モデルのファイルが含まれます。engine executable と DLL、2 manifest files、SwiftPM resource directory、同梱モデルが payload 全体で、destination に書かれるのは固定 inventory だけです。staging script は build と配置のみを行い、engine を起動しません。
 
 ### Windows release workflow
 
@@ -1205,23 +907,23 @@ PCM chunk 一覧は大文字に変換した名前でも一意である必要が�
 
 ## インストール済みモデルの検証と読み込み
 
-`models.prepare` は `PortableEngineInference.prepare` が `PortableModelDownloads.fetchMissing` で Qwen3-ASR の不足ファイルを取得し、`PortableModelPreparationService.prepare(configuration:onProgress:)` が VAD、ASR、decisions 有効時の clause tagger を検証・load します。代替モデルや decisions の自動無効化はありません。
+`models.prepare` は `PortableEngineInference.prepare` が `PortableModelDownloads.fetchMissing` で Haas ASR の不足ファイルを取得し、`PortableModelPreparationService.prepare(configuration:onProgress:)` が VAD、ASR、decisions 有効時の clause tagger を検証・load します。代替モデルや decisions の自動無効化はありません。
 モデルは二つの root に分けて置きます。名前は同梱の pin とマニフェストから `PortableInstalledModelLayout` が作ります。
 
 - `bundledRoot`: アプリに同梱する読み取り専用のモデル（Silero VAD と発話文タガー）。engine は実行ファイルのある directory の `models` を使います（Win32 の GetModuleFileNameW で実行ファイルの場所を取得し、取得できなければ起動に失敗します。環境変数、フラグ、LocalAppData への代替はありません）。staging が配置します（上記）。
-- `downloadedRoot`: `models.prepare` がダウンロードするモデル（Qwen3-ASR）。アプリ root の `models`（`LocalAppData\mac-ambient-jev\models`）です。
+- `downloadedRoot`: `models.prepare` がダウンロードするモデル（Haas ASR）。アプリ root の `models`（`LocalAppData\mac-ambient-jev\models`）です。
 
 | モデル | root | 配置 |
 |---|---|---|
 | Silero VAD | `bundledRoot` | `silero/<commit>/silero_vad_16k_op15.onnx` |
-| Qwen3-ASR | `downloadedRoot` | `qwen3-asr-<0.6b\|1.7b>-int4-<commit>/`（`fetch_qwen3_asr_model.py <size> <models root>` が作るディレクトリ） |
+| Haas ASR | `downloadedRoot` | `haas-ja-onnx-int8dyn-<commit>/` |
 | 発話文タガー | `bundledRoot` | clause-tagger/5c0213592cf8d59fc0b665183ab7536ddde05d1f/clause-tagger-onnx/（`models.prepare` は decisions 有効時のみ検証・load。`models.inspect` は decisions 設定にかかわらず常に検証） |
 
-`PortableProcessingConfiguration.installed(layout:qwen3Size:threads:logicalCPUCount:withDecisions:)` は設定から型付きの configuration を作ります。threads の検証は `resolve` と同じ関数を使い、パスの存在は確認しません。configuration は同梱モデルの案内文 `sileroGuidance` と `clauseTaggerGuidance` を持ち、`installed` は両方に「アプリの zip を展開し直してください」を設定します（同梱ファイルの欠落や破損はインストールの破損です）。`resolve`（環境変数で path を渡す CLI）は fetch スクリプトを実行して環境変数の場所へ置く案内文を設定します。
+`PortableProcessingConfiguration.installed(layout:threads:logicalCPUCount:withDecisions:)` は設定から型付きの configuration を作ります。threads の検証は `resolve` と同じ関数を使い、パスの存在は確認しません。configuration は同梱モデルの案内文 `sileroGuidance` と `clauseTaggerGuidance` を持ち、`installed` は両方に「アプリの zip を展開し直してください」を設定します（同梱ファイルの欠落や破損はインストールの破損です）。`resolve`（環境変数で path を渡す CLI）は fetch スクリプトを実行して環境変数の場所へ置く案内文を設定します。
 
-engine の `models.prepare` は先に `PortableModelDownloads.fetchMissing` で、選択サイズの Qwen3-ASR のうち、ファイルが無いか pin のサイズと異なるものを取得します。ダウンロードは `ModelFetcher`（WinHTTP、`.partial` を Range で再開、SHA-256 検証）で、pin したサイズのファイルはこの時点では hash を計算せず、次の検証で確認します。ダウンロードしたファイルのサイズ・hash 不一致は、そのファイルを削除します。Silero VAD と発話文タガーはアプリに同梱されます。
+engine の `models.prepare` は先に `PortableModelDownloads.fetchMissing` で、pinned Haas ASR のうち、ファイルが無いか pin のサイズと異なるものを取得します。ダウンロードは `ModelFetcher`（WinHTTP、`.partial` を Range で再開、SHA-256 検証）で、pin したサイズのファイルはこの時点では hash を計算せず、次の検証で確認します。ダウンロードしたファイルのサイズ・hash 不一致は、そのファイルを削除します。Silero VAD と発話文タガーはアプリに同梱されます。
 
-続いて全モデルを検証してから読み込みます。順序は VAD、ASR、decisions が有効な場合の clause tagger です。検証は `ModelVerifier` で、存在、通常ファイル、サイズ、streaming SHA-256 を確認します。ファイルが無いときの `missing` は最初に無かったファイルの path（`<ディレクトリ>/<ファイル名>`）を返します。ASR のサイズ・hash 不一致は、そのファイルを削除してから `invalid` にします（VAD と tagger は削除しません）。読み込みでは Silero ONNX session、`ONNXQwen3ASREngine.prepare()`、`ONNXClauseTagger` の生成を行い、認識や decisions の request は作りません。読み込んだ model は次の model の前に解放するため、`prepare` は後続処理の engine を温めず、model を読み込めることを確認します。
+続いて全モデルを検証してから読み込みます。順序は VAD、ASR、decisions が有効な場合の clause tagger です。検証は `ModelVerifier` で、存在、通常ファイル、サイズ、streaming SHA-256 を確認します。ファイルが無いときの `missing` は最初に無かったファイルの path（`<ディレクトリ>/<ファイル名>`）を返します。ASR のサイズ・hash 不一致は、そのファイルを削除してから `invalid` にします（VAD と tagger は削除しません）。読み込みでは Silero ONNX session、`HaasASREngine.prepare()`、`ONNXClauseTagger` の生成を行い、認識や decisions の request は作りません。読み込んだ model は次の model の前に解放するため、`prepare` は後続処理の engine を温めず、model を読み込めることを確認します。
 進捗は `PortableModelPreparationProgress`（`stage` は `validating` / `loading`、`model`、`completed`、`total`）です。各モデルの開始時に `completed` = 完了済みの数で通知し、各 stage の最後に `model == nil`、`completed == total` を通知します。単位はモデル数で、1 ファイル内の byte 進捗はありません。
 失敗は `PortableModelPreparationError` です。`missing` と `invalid` は対象ファイルの path と案内（ASR は「設定画面の「モデルを準備」を押すと、もう一度ダウンロードします」、VAD と tagger は configuration の `sileroGuidance` / `clauseTaggerGuidance`）を含み、`loadFailed` は model と path を含みます。host は `missing` を `model_missing`、`invalid` を `model_corrupt`、`loadFailed` を `model_failure` に対応させ、復旧は `prepare_models` です。`ModelDownloadError` は `network` / `httpStatus` を `model_download`、`sizeMismatch` / `hashMismatch` を `model_corrupt`、`diskWrite` を `filesystem` に対応させ、復旧は `prepare_models` です。
 
@@ -1377,7 +1079,7 @@ Windows engine adapter は `didOverflow` を ring overflow だけでなく check
 
 録音 compaction は pause signal と interrupt callback で取り消します。通常の `closeStorage` から起動する detached compaction は cancellation handler で親 task の shutdown cancellation を detached task に転送し、startup storage maintenance も shutdown cancellation を compactor / encoder まで伝えます。録音用 FLAC encoder は最大4096 sample frames の block で符号化し、validation は各 FLAC frame を decode・検査します。これは他の FLAC reader が block size を4096 sample frames に固定する保証ではありません。encode / validation 中は cancellation を確認するため、detached encode が uninterruptible になることはありません。cancel は filesystem failure として報告せず、残る PCM と partial FLAC は次回起動の recovery / compaction が回復可能な状態として扱います。process はこれらの処理完了を待ってから root lock を解放します。
 
-共通 Core の [`BlockingIOExecutor.swift`](../app/MacAmbientJev/Sources/MacAmbientJevCore/BlockingIOExecutor.swift) が公開する `BlockingIOExecutor.shared` は Swift の TaskExecutor で、enqueue された各 job を専用の Foundation Thread で実行します。単一の serial global bottleneck は作りません。Swift 6.2 の [Executor.swift](https://raw.githubusercontent.com/swiftlang/swift/swift-6.2-RELEASE/stdlib/public/Concurrency/Executor.swift) は task executor preference と default actor の実行場所を説明します。[SE-0417](https://raw.githubusercontent.com/swiftlang/swift-evolution/main/proposals/0417-task-executor-preference.md) が示す unstructured Task.detached の非継承は Swift 6.0 でも当てはまります。ここで述べる配置は各 helper が明示する範囲です。Engine の retained `session.import` / `session.export`、Pipeline の [`SessionProcessingAudio`](../app/MacAmbientJev/Sources/MacAmbientJevPipeline/SessionProcessingAudio.swift) の `convergeStorage`（storage maintenance の判定と同期 `compactRecording`）、Engine の [`EngineApplication+Transcript.swift`](../app/MacAmbientJev/Sources/MacAmbientJevEngineHost/EngineApplication+Transcript.swift) の saved-session catalog refresh、saved transcript load、durable generation lookup は `Task.detached(executorPreference: BlockingIOExecutor.shared)` で event log を読みます。cache 構築は await 後に live / pending 状態と generation 選択 revision を再検証し、変化した場合は再構築します。`transcript.read` と row-details は await 後に retained revision と durable generation を再検証し、古くなった snapshot を `stale_revision` で拒否します。PortableRuntime の [`PortableModelPreparationService`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableModelPreparationService.swift) による同期 asset hash 検証と Silero / clause tagger 構築は、必要な同期 blocking closure に `BlockingIOExecutor.shared` を明示します。PortableRuntime の既定 [`ONNXQwen3ASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/ONNXQwen3ASREngine.swift) loader は同期 `Qwen3ASRONNXModel` constructor を Task.detached(executorPreference: BlockingIOExecutor.shared) で実行して結果を待ちます。注入された async loader はそのまま呼びます。`task.value` の読み取り・待機は async wait であり、timeout の延長や retry で blocking I/O を補うものではありません。
+共通 Core の [`BlockingIOExecutor.swift`](../app/MacAmbientJev/Sources/MacAmbientJevCore/BlockingIOExecutor.swift) が公開する `BlockingIOExecutor.shared` は Swift の TaskExecutor で、enqueue された各 job を専用の Foundation Thread で実行します。単一の serial global bottleneck は作りません。Swift 6.2 の [Executor.swift](https://raw.githubusercontent.com/swiftlang/swift/swift-6.2-RELEASE/stdlib/public/Concurrency/Executor.swift) は task executor preference と default actor の実行場所を説明します。[SE-0417](https://raw.githubusercontent.com/swiftlang/swift-evolution/main/proposals/0417-task-executor-preference.md) が示す unstructured Task.detached の非継承は Swift 6.0 でも当てはまります。ここで述べる配置は各 helper が明示する範囲です。Engine の retained `session.import` / `session.export`、Pipeline の [`SessionProcessingAudio`](../app/MacAmbientJev/Sources/MacAmbientJevPipeline/SessionProcessingAudio.swift) の `convergeStorage`（storage maintenance の判定と同期 `compactRecording`）、Engine の [`EngineApplication+Transcript.swift`](../app/MacAmbientJev/Sources/MacAmbientJevEngineHost/EngineApplication+Transcript.swift) の saved-session catalog refresh、saved transcript load、durable generation lookup は `Task.detached(executorPreference: BlockingIOExecutor.shared)` で event log を読みます。cache 構築は await 後に live / pending 状態と generation 選択 revision を再検証し、変化した場合は再構築します。`transcript.read` と row-details は await 後に retained revision と durable generation を再検証し、古くなった snapshot を `stale_revision` で拒否します。PortableRuntime の [`PortableModelPreparationService`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableModelPreparationService.swift) による同期 asset hash 検証と Silero / clause tagger 構築は、必要な同期 blocking closure に `BlockingIOExecutor.shared` を明示します。PortableRuntime の [`PortableModelPreparationService`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableModelPreparationService.swift) は ASR 用に `HaasASREngine(intraOpThreads:locateModel:)` を生成して `prepare()` を待ち、その後 `unload()` します。Haas ASR engine は ONNX Runtime CPU session を使います。`task.value` の読み取り・待機は async wait であり、timeout の延長や retry で blocking I/O を補うものではありません。
 
 マイクの権限が拒否されると、WASAPI の `IMMDevice::Activate` または `IAudioClient::Initialize` が `E_ACCESSDENIED`（`0x80070005`）で失敗します。vendored miniaudio はこれを `MA_ACCESS_DENIED` に変換して `mja_capture_open` から返すため、`mja_capture_is_access_denied_error` がその値だけを判定します。`WindowsWASAPICaptureFactory.open` は、source が microphone で open が単独で失敗したときに `WindowsCaptureAdapterError.microphoneAccessDenied` を投げます（system audio の loopback は従来どおり `native` エラーです）。`WindowsCaptureSource` は開始失敗の cleanup が成功したとき、この型付きエラーをそのまま再送出し、`WindowsEngineCapture.startCapture` が `recording.start` の `capture_failure`（stage `capture`、recovery `retry`）に変換します。message は「マイクへのアクセスが許可されていません。Windows の［設定］→［プライバシーとセキュリティ］→［マイク］で「マイク アクセス」と「デスクトップ アプリにマイクへのアクセスを許可する」をオンにしてから、もう一度録音を開始してください。」です。再試行や代替 device へのフォールバックは行いません。WinUI shell はこの message を録音状態の文言とエラー表示にそのまま出し、設定画面の「マイクのプライバシー設定を開く」から `ms-settings:privacy-microphone` を開けます。
 
@@ -1423,7 +1125,13 @@ Deterministic acceptance は実際の [EngineApplication](../app/MacAmbientJev/S
 
 `engine_acceptance.py full-model` は Linux / Windows の test-only harness で実 PortableRuntime inference と decisions を実行し、同じ音声を使う ProcessRecording CLI baseline と host 出力を比較します。macOS では PortableRuntime が build されないため、この mode は明示的なエラーで終了します。必須 CLI 引数は `--executable PATH`、`--process-recording PATH`、`--fixture PATH`、`--threads N` です。thread 数に既定値はなく、Linux / Windows runners は `2` を渡します。Linux の no-build invocation は次のとおりです。
 
-<pre><code>python3 -B scripts/engine_acceptance.py full-model &#45;&#45;executable /absolute/path/to/MacAmbientJevEngineHarness &#45;&#45;process-recording /absolute/path/to/MacAmbientJevProcessRecording &#45;&#45;fixture app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_long.wav &#45;&#45;threads 2</code></pre>
+```bash
+python3 -B scripts/engine_acceptance.py full-model \
+  --executable /absolute/path/to/MacAmbientJevEngineHarness \
+  --process-recording /absolute/path/to/MacAmbientJevProcessRecording \
+  --fixture app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_long.wav \
+  --threads 2
+```
 
 fixture は上記 `日本語音声 fixture` の `long` row（18.464 秒）を使います。既存の [`process_recording_acceptance.py`](../tools/linux-audio/process_recording_acceptance.py) helper が使う reference SHA-256 と sample count はこの row から読み、full-model driver はその pin に対する非圧縮 PCM16 / 16 kHz mono WAV を再検証します。PCM16 値は `/32768` で Float32 に変換し、同じ PCM16 source WAV も保持して baseline と比較します。Linux は16 kHz mono identity のみです。Windows は加えて各 sample を3回繰り返し、両 channel に出力する48 kHz stereo WAV / Float32 fixture を生成します。この入力は engine host の Windows `CanonicalAudioResampler` に渡り、実 SRC を通ります。fixture の3倍反復は入力生成だけの規則で、推論 fallback はありません。
 
@@ -1443,9 +1151,15 @@ Swift 6.2 の build と、build 済み executable path を必須入力する no-
 swift build --package-path app/MacAmbientJev --product MacAmbientJevEngineHarness
 ```
 
-<pre><code>python3 -B scripts/engine_acceptance.py deterministic &#45;&#45;executable /absolute/path/to/MacAmbientJevEngineHarness</code></pre>
+```bash
+python3 -B scripts/engine_acceptance.py deterministic \
+  --executable /absolute/path/to/MacAmbientJevEngineHarness
+```
 
-<pre><code>python -B scripts/engine_acceptance.py deterministic &#45;&#45;executable "C:\absolute\path\to\MacAmbientJevEngineHarness.exe"</code></pre>
+```powershell
+python -B scripts/engine_acceptance.py deterministic `
+  --executable 'C:\absolute\path\to\MacAmbientJevEngineHarness.exe'
+```
 
 [engine_acceptance.py](../scripts/engine_acceptance.py) は child を binary stdin/stdout/stderr pipes で起動し、stdout を strict NDJSON として検査しながら stdout/stderr を drain し、I/O と scenario の deadline を適用します（[Python 3.12 `subprocess`](https://docs.python.org/3.12/library/subprocess.html)）。native profile 専用の [engine_acceptance_flac.py](../scripts/engine_acceptance_flac.py) は全 frame を decode し、constant / verbatim / fixed-predictor 4-bit Rice subframe、CRC-8 / CRC-16、STREAMINFO PCM MD5、正確な frame/sample count と canonical PCM を検証します。これは限定した `RecordingFLAC` profile validator であり、一般 FLAC decoder の実装を主張しません（[RFC 9639, December 2024](https://www.rfc-editor.org/rfc/rfc9639.html)）。driver と validator の self-test は `python3 -B scripts/test_engine_acceptance.py` と `python3 -B scripts/test_engine_acceptance_flac.py` です。
 

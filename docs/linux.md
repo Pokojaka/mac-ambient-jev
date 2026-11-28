@@ -6,9 +6,9 @@ portable 評価 CLI は `Package.swift` にある `MacAmbientJevEvaluateSession`
 
 ## 環境と実行範囲
 
-- Python 3.12 以上。ASR の依存は `tools/linux-audio/asr/pyproject.toml` にあり、`qwen-asr==0.0.6` を使う。
+- Python 3.12 以上。Linux 音声評価の Python unit test は pytest を使い、実モデル ASR は portable Swift の Haas-ja ONNX engine を使う。
 - Python unit test には pytest が必要。音声変換には ffmpeg、Swift 評価器には Swift 6 系が必要。
-- runner の device は `cpu`、`cuda`、`cuda:N` のいずれか。CUDA を指定して利用できない場合は失敗し、CPU へ切り替えない。
+- 実モデル CLI と `--full` runner は CPU 専用です。device 選択 option や CUDA fallback はありません。
 
 以下はリポジトリルートから実行する。音声・参照文・出力先は、自分の実在するファイルや保存先を指す環境変数に設定する。
 
@@ -17,7 +17,7 @@ export PYTHONPATH="$PWD/tools/linux-audio${PYTHONPATH:+:$PYTHONPATH}"
 bash scripts/verify_linux_audio.sh --smoke
 ```
 
-`tools/linux-audio/run_suite.py` は smoke/full のどちらでも portable Core 検証、Python unit test、ffmpeg の有無、qwen_asr の有無を確認する。smoke はモデル推論を実行しない。
+`tools/linux-audio/run_suite.py` は smoke/full のどちらでも portable package 検証、Python unit test、ffmpeg と Swift の有無を確認する。smoke はモデル推論を実行しない。
 
 | 全体状態 | 終了コード | 意味 |
 | --- | --- | --- |
@@ -27,38 +27,26 @@ bash scripts/verify_linux_audio.sh --smoke
 
 FAIL は SKIP より優先する。標準出力は `overall`、`exit_code`、`checks` の JSON。各 check は `name`、`status`、必要に応じて `detail` を持つ。`--json` で同じ summary の保存先を指定できる。SKIP は推論や精度の合格を意味しない。
 
-## 全量評価
+## 全量評価と ASR / CER
 
-ASR の必須引数は `--full-audio`、`--full-asr-reference`、`--work-root`、`--device`。参照文は UTF-8 で、通常の文字は必須、`(F x)`（フィラー）/`(D x)`（言い直し断片）の非入れ子 ASCII 範囲だけを任意とする。
+`--full` の必須引数は `--full-audio`、`--full-asr-reference`、`--work-root`、`--threads` です。参照文は UTF-8 で、通常の文字は必須、`(F x)`（フィラー）/`(D x)`（言い直し断片）の非入れ子 ASCII 範囲だけを任意とします。`--threads` は正の整数で、ASR の ONNX intra-op thread 数です。
 
 ```bash
 bash scripts/verify_linux_audio.sh --full \
   --full-audio "$AUDIO_WAV" \
   --full-asr-reference "$REFERENCE" \
   --work-root "$WORK_ROOT" \
-  --device cpu \
+  --threads 2 \
   --json "$SUMMARY_JSON"
 ```
 
-summary だけ省略できる。full 用の引数を smoke に渡すことはできない。full は Qwen3-ASR の既定 1.7B モデルを実行し、単一 CER 評価と baseline 作成まで行う。PASS は CER 閾値判定や baseline 比較を含まない。`run_suite.py` は `--full-asr-reference` の参照文を読み（`reference.txt` は生成しない）、`work_root` に `qwen3-asr.json`（ASR artifact）、`asr-evaluation.json`、`qwen3-asr-current.json` を出力する。
+full には `MAC_AMBIENT_JEV_SILERO_MODEL`（readable な既存 model file）と `HAAS_ASR_ONNX_MODEL_DIRECTORY`（readable な既存 directory）も必要です。これらに既定値や代替モデルはありません。smoke に full 用引数を渡すことはできず、summary の保存先 `--json` だけ省略できます。full は音声文字起こしと CER 評価を実行し、`work-root` に `haas-segments.json`、`haas-asr.json`（ASR artifact）、`asr-evaluation.json`、`haas-asr-current.json`（現在の baseline record）を出力します。参照文は指定した `--full-asr-reference` から読み、suite は `reference.txt` を生成しません。baseline record の作成は artifact / evaluation と入力 hash の検証であり、CER 閾値判定や既存 baseline との比較をしません。
 
-## ASR 実行と CER
+`MacAmbientJevTranscribeFile` は pinned Haas-ja ONNX model で日本語を認識します。固定 repository / revision と取得手順は [Haas ASR](windows.md#haas-asr) を参照してください。full runner は CPU backend を使い、CUDA へ切り替えません。
 
-`tools/linux-audio/asr/qwen3_asr.py` は公式 qwen-asr の Transformers backend を使う。既定モデル ID は Qwen/Qwen3-ASR-1.7B（Hugging Face の ID であり、リポジトリ内のパスではない）、revision は `7278e1e70fe206f11671096ffdd38061171dd6e5`。モデルを変える場合は `--revision` が必要。
+`MacAmbientJevEvaluateASR` は参照文を先に parse し、mark の構文を本文に含めず、必須片と任意片それぞれに normalizer version 1（NFKC、空白・句読点除去）を適用します。ASCII 括弧は `(F x)` / `(D x)` 以外、未知 tag、閉じていない・入れ子の mark を拒否し、エラー位置は1始まりの Swift 文字位置で示します。hypothesis には同じ normalizer だけを適用し、注釈 parse や任意文字の除去はしません。
 
-```bash
-python3 -m asr.qwen3_asr "$AUDIO_WAV" \
-  --output "$ASR_ARTIFACT" \
-  --device cpu \
-  --language Japanese
-
-swift run --package-path app/MacAmbientJev MacAmbientJevEvaluateASR \
-  "$REFERENCE" "$ASR_ARTIFACT" --output "$ASR_EVALUATION"
-```
-
-推論設定は dtype `bfloat16`、batch size 1、max new tokens 4096、context は空文字。指定 device と language も来歴に保存する。参照文を先に parse し、mark の構文を本文に含めず、必須片と任意片それぞれに既存 normalizer version 1（NFKC、空白・句読点除去）を適用する。ASCII 括弧は `(F x)` / `(D x)` 以外、未知 tag、閉じていない・入れ子の mark を拒否し、エラー位置は1始まりの Swift 文字位置で示す。
-
-hypothesis には同じ normalizer だけを適用し、注釈 parse や任意文字の除去はしない。編集距離は任意文字の削除を0、必須文字の削除を1、置換と挿入を各1とし、CER rate は必須参照文字数を分母にする。必須参照が空なら距離0の rate は0、それ以外は1。報告は top-level `cer` object と `normalizer_version` を持ち、`cer` は `rate`、`substitutions`、`deletions`（必須文字のみ）、`insertions`、`required_reference_characters`、`optional_reference_characters`、`hypothesis_characters` を持つ。文字数・編集操作数は Swift の文字単位（Character）。
+編集距離は任意文字の削除を0、必須文字の削除を1、置換と挿入を各1とし、CER rate は必須参照文字数を分母にします。必須参照が空なら距離0の rate は0、それ以外は1。報告は top-level `cer` object と `normalizer_version` を持ち、`cer` は `rate`、`substitutions`、`deletions`（必須文字のみ）、`insertions`、`required_reference_characters`、`optional_reference_characters`、`hypothesis_characters` を持ちます。文字数・編集操作数は Swift の文字単位（Character）。
 
 ## セッション全体のファイル処理 CLI
 
@@ -84,16 +72,16 @@ Decisions は既定で無効です。`--with-decisions` のとき、認識テキ
 
 ### Portable inference environment
 
-`PortableProcessingConfiguration.resolve` は import と inference が必要な resume のときだけ portable model environment を読みます。inspect と export-only resume は model environment を読みません。decision-only retry は ASR 推論を行わない場合も、base engine bundle を作るため次の基本 model 設定を必要とします。
+`PortableProcessingConfiguration.resolve` は import と inference が必要な resume のときだけ portable model environment を読みます。inspect と export-only resume は model environment を読みません。decision-only retry は ASR 推論を行わない場合も base engine bundle を作るため、次の基本 model 設定を必要とします。
 
 | 環境変数 | 必要な値 |
 | --- | --- |
 | `MAC_AMBIENT_JEV_SILERO_MODEL` | 絶対 path の既存 Silero ONNX model file |
-| `QWEN3_ASR_ONNX_MODEL_DIRECTORY` | 絶対 path の既存 Qwen3-ASR ONNX model directory |
-| `QWEN3_ASR_ONNX_MODEL_SIZE` | `0.6b` または `1.7b` のいずれか（大文字・空白なし） |
+| `HAAS_ASR_ONNX_MODEL_DIRECTORY` | 絶対 path の既存 Haas-ja ONNX model directory |
 | `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` | `--with-decisions` の場合のみ必要な、絶対 path の既存 clause-tagger model directory |
 
-値に default はありません。model path を指定する CLI option、暗黙 download、path / model の fallback もありません。欠落・不正な設定は import session の bootstrap または resume の storage maintenance より前に失敗します。configuration の path/type 検査は model integrity 全体の preflight ではありません。Silero の pin 検証は engine bundle 構築時に行い、各 ONNX engine の model file / graph の検証・load は engine の prepare/load 時に行います。全 model の hash を session mutation 前に一括検証する契約ではありません。asset の取得方法は [Silero VAD](windows.md#silero-vad-フレーム推論)、[Qwen3-ASR](windows.md#qwen3-asr-onnx-モデルの取得)、[clause tagger](windows.md#発話文タガー-onnx-モデルの取得) を参照してください。CLI はそれらを自動実行しません。
+値に default はありません。model path を指定する CLI option、暗黙 download、path / model の fallback もありません。欠落・不正な設定は import session の bootstrap または resume の storage maintenance より前に失敗します。configuration の path/type 検査は model integrity 全体の preflight ではありません。model の pin 検証・load は engine bundle 構築・prepare 時に行い、全 model の hash を session mutation 前に一括検証する契約ではありません。asset の取得方法は [Haas ASR](windows.md#haas-asr)、[Silero VAD](windows.md#silero-vad-フレーム推論)、[clause tagger](windows.md#発話文タガー-onnx-モデルの取得) を参照してください。CLI はそれらを自動実行しません.
+
 
 Linux import は既存の CMiniaudio decoder を使い、WAV / FLAC / MP3 のみを受け付け、入力は既に 16 kHz mono である必要があります。channel mixing や sample-rate conversion はしません。`--threads` や model environment は下記の `MacAmbientJevTranscribeFile` の設定とは別です。
 
@@ -101,8 +89,7 @@ Linux での実行例です。path と `N` は実在する環境に合わせて�
 
 ```bash
 export MAC_AMBIENT_JEV_SILERO_MODEL="/absolute/path/to/silero_vad_16k_op15.onnx"
-export QWEN3_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4"
-export QWEN3_ASR_ONNX_MODEL_SIZE="0.6b"
+export HAAS_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/haas-ja-onnx-int8dyn"
 export MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY="/absolute/path/to/models/clause-tagger"
 swift run --package-path app/MacAmbientJev MacAmbientJevProcessRecording \
   --sessions-root "/absolute/path/to/sessions" \
@@ -196,14 +183,13 @@ swift run --package-path app/MacAmbientJev MacAmbientJevEvaluateASR \
 
 ### 実モデル CLI の opt-in test
 
-[`test_transcribe_file_cli_model.py`](../tools/linux-audio/tests/test_transcribe_file_cli_model.py) は release CLI と evaluator を build し、両方の出力、artifact validator、長い fixture に対する CER `<= 0.15` を検査します。既定では skip です。`RUN_MODEL_TESTS=1` のときは `QWEN3_ASR_ONNX_MODEL_DIRECTORY`（絶対 path の既存 readable directory）、`QWEN3_ASR_ONNX_MODEL_SIZE`（`0.6b` または `1.7b`）、`MAC_AMBIENT_JEV_SILERO_MODEL`（readable model file）が必須で、設定欠落時は test failure です。repository root から実行します。
+[`test_transcribe_file_cli_model.py`](../tools/linux-audio/tests/test_transcribe_file_cli_model.py) は release CLI と evaluator を build し、primary JSON、artifact validator、実音声 fixture に対する CER `<= 0.15` を検査します。既定では skip です。`RUN_MODEL_TESTS=1` のときは `HAAS_ASR_ONNX_MODEL_DIRECTORY`（絶対 path の既存 readable directory）と `MAC_AMBIENT_JEV_SILERO_MODEL`（readable model file）が必須で、設定欠落時は test failure です。repository root から実行します。
 
 ```bash
 set -eu
 cd tools/linux-audio
 export RUN_MODEL_TESTS=1
-export QWEN3_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4"
-export QWEN3_ASR_ONNX_MODEL_SIZE=0.6b
+export HAAS_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/haas-ja-onnx-int8dyn"
 SILERO_MODEL="$(python3.12 ../../scripts/fetch_silero_vad.py)"
 export MAC_AMBIENT_JEV_SILERO_MODEL="$SILERO_MODEL"
 uv run --python 3.12 --with pytest python -m pytest -q tests/test_transcribe_file_cli_model.py
@@ -213,57 +199,20 @@ CLI の unit tests は引数・path・import decode に加え、モデル不要�
 
 ## 評価 artifact のスキーマ v2
 
-厳密な Python validator は `tools/linux-audio/common/artifact.py` にあり、固定キー以外を拒否します。ASR artifact の `engine` は7 key で、`name` は `qwen3-asr`、backend は `transformers` または CPU 専用 `onnxruntime` です。`model`、`revision`、`device`、`package_versions`、`inference_config` も持ち、設定辞書と package map は空にできません。来歴を含む形式確認には Python validator を使います。
+厳密な Python validator は `tools/linux-audio/common/artifact.py` にあり、固定キー以外を拒否します。artifact は pinned Haas-ja CPU engine（`name: onnxruntime-haas-tdt`、model ID [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn)、`backend: onnxruntime`、`device: cpu`、ONNX Runtime 1.31.0）だけを受け付けます。`revision` は Haas-ja model revision と runtime version の識別子です。
 
-`runtime` は `audio_seconds`、`model_load_seconds`、`inference_seconds`、`rtf`。有限の非負数で、audio の長さは正、RTF は inference/audio に一致する。Python Transformers runner では cold model load とロード後の warm 推論を分けます。file CLI の同じフィールドは [CLI の計測定義](#ファイル文字起こし-cli) に従い、ASR-only warm RTF を示しません。CUDA では `resident_vram_mb` と `peak_vram_mb` がさらに必須で、CPU ではこの二つのキーを持たない。単位は 1024² bytes。resident はモデルロード直後の PyTorch allocated memory、peak は推論中の allocated memory の最大値であり、GPU 全体の使用量ではない。
+`engine.inference_config` は `language: ja`、20 ms 以上・30 秒以下の入力、`tdt-greedy` decoding、frame ごとの最大10 symbol、正の `intra_op_threads`、`silero-final-transcript` segmentation を記録します。`runtime` は `audio_seconds`、`model_load_seconds`、`inference_seconds`、`rtf` のみです。有限の非負値で、audio length は正、`rtf` は `inference_seconds / audio_seconds` と一致します。CUDA / VRAM の値や Transformers backend はありません。
 
 ### ASR の artifact
 
-トップレベルは `schema_version: 2`、`engine`、`segments`、`runtime` のみ。`segments` は全音声を包む一つの区間で、発話時刻の精度を表すものではなく CER の hypothesis 用である。区間は次の四キーを持つ。
-
-- `start_ms`: 整数 0。
-- `end_ms`: audio_seconds × 1000 を round した整数。
-- `text`: 認識文。空文字も形式上は許可する。
-- `language`: Transformers backend ではエンジンが返した言語。file CLI の ONNX backend では設定済みの `ja` であり、検出言語ではない。
-
-file CLI の評価 artifact も厳密な schema v2 です。ONNX artifact のトップレベルは `schema_version`、`engine`、`segments`、`runtime`、各 segment は4キーです。Python validator は `runtime` のキー集合・型・非負値・RTF 整合条件を含めて検証します。primary JSON にある VAD segment の開始・終了時刻が実際の区間境界です。v2 の単一 segment は CER 用全音声 envelope です。
-
-#### file CLI の ONNX ASR engine
-
-`engine` は `name: qwen3-asr`、`backend: onnxruntime`、`device: cpu` です。`package_versions` はロード中の runtime が返す実際の version を記録し、`onnxruntime` は固定版 `1.31.0` です。`model` と `revision` はサイズに対応する pinned repository と commit です。
-
-| size | `model` | `revision` |
-| --- | --- | --- |
-| `0.6b` | [andrewleech/qwen3-asr-0.6b-onnx](https://huggingface.co/andrewleech/qwen3-asr-0.6b-onnx/tree/4fc24a1402e74db89c4d2ef256875e71680128c4) | `4fc24a1402e74db89c4d2ef256875e71680128c4` |
-| `1.7b` | [andrewleech/qwen3-asr-1.7b-onnx](https://huggingface.co/andrewleech/qwen3-asr-1.7b-onnx/tree/df916193ac67e59347769891a21e10d81d12acdd) | `df916193ac67e59347769891a21e10d81d12acdd` |
-
-`inference_config` は次の11キーのみです。validator は余分なキーを拒否します。
-
-| key | fixed value |
-| --- | --- |
-| `language` | `ja` |
-| `quantization` | `int4` |
-| `minimum_input_seconds` | `0.02` |
-| `mel_variant` | `whisper-slaney-128-nfft400-hop160-reflect-global-log10` |
-| `max_new_tokens` | `448` |
-| `no_repeat_ngram` | `3 when input_seconds > 15; disabled otherwise` |
-| `intra_op_threads` | CLI の `--threads` 値（正の Int32） |
-| `inter_op_threads` | `1` |
-| `cpu_memory_arena` | `false` |
-| `graph_optimization_level` | `ORT_ENABLE_ALL` ([ONNX Runtime graph optimizations](https://onnxruntime.ai/docs/performance/model-optimizations/graph-optimizations.html)) |
-| `segmentation` | `silero-final-transcript` |
-
-`asr.configuration` と `engine.inference_config` の `intra_op_threads`、`inter_op_threads`、`cpu_memory_arena`、`graph_optimization_level` は ASR の3 ONNX session で実際に使う設定です（CLI の `--threads` 値、`1`、`false`、`ORT_ENABLE_ALL`）。`engine.inference_config` のこれらの値は ASR session のみを表します。Silero session は `--threads` の値を intra-op に使い、CPU memory arena を有効にし、graph optimization level は `ORT_ENABLE_ALL` です。
-
-`segments` は一要素だけです。`start_ms` は整数 `0`、`end_ms` は `round(audio_seconds * 1000)`、`text` は VAD 区間の認識 text を順に改行文字 `\n` で結合した文字列、`language` は設定された `ja` です。結合規則は Mac の `ASRSessionEvaluator` と同じです。これは CER の全音声 envelope であり、区間ごとの実時刻は表しません。`MacAmbientJevEvaluateASR` はこの artifact を参照文と別途評価します。
+トップレベルは `schema_version: 2`、`engine`、`segments`、`runtime` のみです。`segments` は全音声を包む一つの CER 用 envelope で、発話時刻の精度を表すものではありません。segment は `start_ms: 0`、`end_ms: round(audio_seconds * 1000)`、認識 `text`、`language: ja` の四 key を持ちます。primary JSON にある VAD segment の開始・終了時刻が実際の区間境界です。Python validator は固定キー、engine identity、configuration、segment、runtime の型と整合条件を検証します。
 
 ## baseline のスキーマ v2
 
-`tools/linux-audio/common/baseline.py` の record は `schema_version: 2`、`engine`、`conditions`、`corpus`、`metrics` のちょうど5 key です。`engine` は `qwen3-asr` / `transformers` の artifact 来歴、`conditions` は `normalizer_version` だけ、`corpus` は小文字 SHA-256 の `audio` と `reference` です。
+`tools/linux-audio/common/baseline.py` の record は `schema_version: 2`、`engine`、`conditions`、`corpus`、`metrics` のちょうど5 key です。`engine` は validated Haas-ja artifact の来歴、`conditions` は `normalizer_version` だけ、`corpus` は小文字 SHA-256 の `audio` と `reference` です。`metrics` は有限値の `cer`、`rtf`、`model_load_seconds` のみです。
 
-`metrics` は有限値の `cer`、`rtf`、`model_load_seconds` で、CUDA では実測 `resident_vram_mb` と `peak_vram_mb` も含みます。suite は `reference_path` で渡された参照文を読み、work root に `qwen3-asr.json`（ASR artifact）、`asr-evaluation.json`、`qwen3-asr-current.json` を作ります。
+`compare_baseline` は engine、conditions、corpus が完全一致した場合だけ各 metric の baseline/current/delta を返します。比較関数は suite に自動接続されません。suite は `haas-asr.json`、`haas-segments.json`、`asr-evaluation.json`、`haas-asr-current.json` を作成し、current record は保存済み baseline と比較しません。
 
-`compare_baseline` は engine、conditions、corpus の完全一致時だけ各 metric の baseline/current/delta を返します。record は有限の数値 metrics のみを持ちます。比較関数は suite に自動接続されていません。
 
 ## VOICEVOX の評価 corpus
 
@@ -297,9 +246,6 @@ python3 tools/linux-audio/prepare_fixture.py "$CORPUS_MANIFEST" \
 
 ## CI の実推論
 
-`.github/workflows/linux-asr-real-inference.yml` は workflow_dispatch と指定 branch 上の path filter に合致する push を入口にします。Ubuntu / Python 3.12 / CPU PyTorch 2.10.0 / qwen-asr 0.0.6 で実行し、二モデルを独立した matrix job で判定します。fail-fast は無効です。
+[portable-core.yml](../.github/workflows/portable-core.yml) の `linux-model-e2e` は通常の Linux build / test job と並ぶ実モデル検証 job です。`swift:6.2-noble` 上で45分以内に ProcessRecording acceptance driver の self-test を行い、続けて `bash scripts/verify_portable.sh --full-model` を実行します。Silero VAD、Haas ASR、clause tagger の数値 suite と ProcessRecording / fake-capture engine acceptance を実行します。
 
-- 1.7B: モデル ID Qwen/Qwen3-ASR-1.7B、revision `7278e1e70fe206f11671096ffdd38061171dd6e5`。
-- 0.6B: モデル ID Qwen/Qwen3-ASR-0.6B、revision `5eb144179a02acc5e5ba31e748d22b0cf3e303b0`。
-
-各 job は Python unit test、VOICEVOX による日本語音声の生成、16 kHz mono 化、指定モデルの CPU 推論、artifact validator、portable Swift CER 評価を行います。平文参照文は全て必須文字として、非空の認識文・revision 一致・CER 10% 以下を確認します。1.7B の失敗を 0.6B の成功で代替しません。Docker image ID/digest、VOICEVOX engine version・人物一覧・query、音声 hash、推論結果、評価、runner 情報を artifact として保存し、保持期間は 3 日です。
+job は `.build/haas-asr-model`、`.build/silero-vad`、`.build/clause-tagger-onnx` を OS・architecture と pinned manifest / fetcher / `pinned_download.py` の hash を含む key で cache します。cache hit でも verification を行い、ONNX Runtime は毎回取得します。明示 cache save は main への push で restore miss の場合だけです。

@@ -37,15 +37,13 @@ CLI_SOURCES.update({
     ),
     "tools/linux-audio/run_suite.py": ("tools/linux-audio/run_suite.py",),
     "tools/linux-audio/prepare_fixture.py": ("tools/linux-audio/prepare_fixture.py",),
-    "asr.qwen3_asr": ("tools/linux-audio/asr/qwen3_asr.py",),
     "common.voicevox_cli": ("tools/linux-audio/common/voicevox_cli.py",),
     "scripts/verify_linux_audio.sh": ("tools/linux-audio/run_suite.py",),
     "scripts/measure_live_latency.sh": (
         f"{SWIFT_SOURCES}/MacAmbientJevMeasureLiveLatency/MeasureLiveLatencyCommand.swift",
     ),
 })
-for module in ("asr.qwen3_asr", "common.voicevox_cli"):
-    CLI_SOURCES[CLI_SOURCES[module][0]] = CLI_SOURCES[module]
+CLI_SOURCES[CLI_SOURCES["common.voicevox_cli"][0]] = CLI_SOURCES["common.voicevox_cli"]
 
 # SessionLayout / DurableAudioWriter / SessionExport / ProcessRecording、
 # measure_v1_run.sh、prepare_fixture / run_suite の出力。
@@ -54,9 +52,8 @@ RUNTIME_BASENAMES = frozenset({
     "audio-chunks.jsonl", "audio-gaps.jsonl", "transcript.txt", "segments.json",
     "audio.wav", "audio.m4a", "audio.flac", "storage.json", "recording.flac", "run.json", "engine-metrics.json",
     "memory.jsonl", "thermal.jsonl", "reference.txt",
-    "fixture.json", "qwen3-asr.json",
+    "fixture.json", "haas-asr.json", "haas-segments.json", "haas-asr-current.json",
     "asr-evaluation.json",
-    "qwen3-asr-current.json",
     "stdout.log", "stderr.log", "source-snapshot.tar.gz", "disk-usage.json",
 })
 # Apple SDK の型・property wrapper・framework。repo 型は追加しない。

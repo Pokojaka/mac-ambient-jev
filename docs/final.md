@@ -6,9 +6,9 @@
 
 ```text
 保存音声の処理タイムライン
-  → VAD
+  → VAD（macOS: FluidAudio、Linux / Windows: Silero）
   → speech range 群を外側 span 30 秒以内にまとめ、segment.created を保存
-  → segment ごとの ASR（Mac: Haas-ja-v1.0 / ONNX Runtime CPU）。成功行は直ちに保存・表示
+  → segment ごとの ASR（全 OS: Haas-ja-v1.0 / ONNX Runtime CPU）。成功行は直ちに保存・表示
   → 同じ選択 run pair の任意な境界判定・BTSJ 発話文の組み立て
   → 閉じた発話文を最大 40 件ずつ任意に優先度判定
   → sealed source の segmentation / ASR 完了を確認し generation を complete

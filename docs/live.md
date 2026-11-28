@@ -1,6 +1,6 @@
 # ライブ文字起こし
 
-録音中のライブ表示は、最新の durable `pipeline.started` generation が選択する区間・ASR 成功行を保存直後に表示します。停止・確定処理は同じ generation を sealed source まで完了します。録音保存、発話検出（VAD）、音声認識（ASR）は別々に進み、ASR が遅れても録音保存を止めません。ASR 結果は保存直後に、フィラー・相槌や LOW を除かず、RAW ASR とイベントを変更せずに表示用の数字表記変換だけを適用して表示し、区間ごとの境界 assessment が保存された後にだけ、その assessment の F・B除去範囲を表示から除きます。同梱の Core ML 発話文モデルが BTSJ 発話文単位の境界・継続・F・B除去範囲・優先度を任意に判定します。保存 key や内部名の `clause` / `節` はこの発話文単位を識別し、別の節分割器はありません。[停止と確定処理](final.md)
+録音中のライブ表示は、最新の durable `pipeline.started` generation が選択する区間・ASR 成功行を保存直後に表示します。停止・確定処理は同じ generation を sealed source まで完了します。録音保存、発話検出（VAD）、音声認識（ASR）は別々に進み、ASR が遅れても録音保存を止めません。ASR 結果は保存直後に、フィラー・相槌や LOW を除かず、RAW ASR とイベントを変更せずに表示用の数字表記変換だけを適用して表示し、区間ごとの境界 assessment が保存された後にだけ、その assessment の F・B除去範囲を表示から除きます。macOS は app bundle 同梱の Core ML 発話文モデル、Windows は同じ重みの ONNX モデルで、BTSJ 発話文単位の境界・継続・F・B除去範囲・優先度を任意に判定します。保存 key や内部名の `clause` / `節` はこの発話文単位を識別し、別の節分割器はありません。[停止と確定処理](final.md)
 
 ## VAD と ASR の区切り
 

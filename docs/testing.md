@@ -302,11 +302,11 @@ cache hit は dependency resolution、build、test、app build を省略しま�
 
 [`MacAmbientJevHaasASR`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASRModel.swift) とその tests は macOS / Windows / Linux で定義され、Core / ONNX に依存します。app は [`SessionProcessingEngines.production(models:)`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/SessionProcessingEngines.swift) から [`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) を使い、[`MacModelStore`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/MacModelStore.swift) が検証した pinned model directory を渡します。app の model 取得・検証は `ModelPreparer` と `MacModelProvisioning` を通ります。
 
-[`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) は ONNX Runtime の CPU 実行、`ORT_ENABLE_ALL`、intra-op 4 / inter-op 1 で動く actor です。encoder の channel-major 出力は frame-major に転置し、TDT greedy decoding 中の recurrent state は ONNX Runtime value のまま次 step に渡します。`unload()` は prepare generation を無効化して pending prepare を cancel し、読み込み済み graph を解放します。
+[`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) は ONNX Runtime の CPU 実行、`ORT_ENABLE_ALL`、inter-op 1 で動く actor です。macOS production engine は intra-op 4 を使い、portable processing は CLI の `--threads` 値を使います。encoder の channel-major 出力は frame-major に転置し、TDT greedy decoding 中の recurrent state は ONNX Runtime value のまま次 step に渡します。`unload()` は prepare generation を無効化して pending prepare を cancel し、読み込み済み graph を解放します。
 
 入力は canonical 16,000 Hz mono float32 のみです。30秒超は `inputTooLong` で拒否し分割せず、20 ms 未満は prepare 前でも空結果を返します。モデル不要の [`HaasASREngineTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasASREngineTests.swift) はこれらの境界、準備前の20 ms入力の `notPrepared`、非canonical sample rate の拒否、pending prepare 中の unload による cancellation を検証します。認識言語は日本語で、返却する `detectedLanguage` は `nil` です。
 
-共有 short WAV と利用条件は [`qwen3_asr_voicevox_short.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_short.wav) と [`qwen3_asr_voicevox.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox.LICENSE.txt) にあります（[日本語音声 fixture の参照文・hash 表](windows.md#日本語音声-fixture)）。
+共有 short WAV と利用条件は [`voicevox_short.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_short.wav) と [`voicevox.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox.LICENSE.txt) にあります（[日本語音声 fixture の参照文・hash 表](windows.md#日本語音声-fixture)）。
 
 [`haas_mel_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_mel_golden.json) は共有 short WAV の先頭1秒から作った log-mel golden です。shape は `1×128×112`、`validLength` は100で、Float32 の数値を丸めず全112 frameを保持します（約257 KB）。[HaasMelFrontendTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasMelFrontendTests.swift) は最大絶対誤差 `1e-4` 以内を検証し、standalone 測定値は `6.2286854e-6` です。差は Float32 reduction / log rounding と NumPy の演算差によります。この test に model は不要です。
 
@@ -335,7 +335,7 @@ python3 -B scripts/fetch_haas_asr_model.py --destination /absolute/path/to/haas-
 
 [`fetch_haas_asr_model.py`](../scripts/fetch_haas_asr_model.py) は Hugging Face の pinned commit から取得し、manifest の byte 数と SHA-256 を検証します。検証済みの既存 file は再利用し、破損時は失敗します。
 
-実モデル parity は `RUN_MODEL_TESTS=1` gate を使います。`HAAS_ASR_ONNX_MODEL_DIRECTORY` は HaasParityTests 専用で、production app / runtime の model directory を上書きしません。gate 有効時はここに fetcher で取得・検証済みの既存 model directory の絶対 path を明示してください。未設定・不正なら test は失敗し、既定値や別 directory への fallback はありません。ONNX Runtime SDK を先に `python3 -B scripts/fetch_onnxruntime.py` で取得するか、既存 SDK を用意してから実行します。実モデル検査の順序は後述の fetch → ASR smoke → Haas parity です。
+実モデル parity は `RUN_MODEL_TESTS=1` gate を使います。`HAAS_ASR_ONNX_MODEL_DIRECTORY` は Portable `MacAmbientJevProcessRecording` configuration と HaasParityTests が読む model directory です。`MacAmbientJevTranscribeFile` は `--asr-model-directory` を使い、この環境変数を読みません。macOS production app は `MacModelStore` が provision した model path を使い、この環境変数で上書きしません。gate 有効時は fetcher で取得・検証済みの既存 model directory の絶対 path を明示してください。未設定・不正なら test は失敗し、既定値や別 directory への fallback はありません。ONNX Runtime SDK を先に `python3 -B scripts/fetch_onnxruntime.py` で取得するか、既存 SDK を用意してから実行します。実モデル検査の順序は後述の fetch → ASR smoke → Haas parity です。
 
 [`HaasParityTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasParityTests.swift) は各 clip の `tokenIDs` 配列と decode `text` の完全一致を検証し、結果の `detectedLanguage` が `nil` であることも確認します。別の graph を encoder path に置く検査は `HaasASRError.unexpectedGraph` を期待します。
 
@@ -345,17 +345,10 @@ Windows runner は `RUNNER_TEMP` が空でない絶対 path であり、既存 d
 
 Windows job の x64 matrix entry（`windows-2022`）では `RUNNER_TEMP` は通常 D: 上、user temp は通常 C: 上ですが、drive letter は固定せず workflow が検証した `RUNNER_TEMP` だけを使います。temp file I/O が D: に移ることで fsync / flush に利点がある可能性は仮説であり、GitHub Actions 上で測定するまでは性能改善と断定しません。両 Windows matrix entry は SwiftPM の `app/MacAmbientJev/.build` を workspace drive に残し、モデル directory の `.build` 配下の配置も変更しません。Windows CI は workspace 上の SwiftPM package / executable builds と test run をそのまま実行します。
 
-Windows job の x64 / ARM64 matrix entries と Linux `linux-model-e2e` は同じ4つの model directory（`.build/qwen3-asr-models`、`.build/qwen3-asr-tokenizer`、`.build/silero-vad`、`.build/clause-tagger-onnx`）と同じ cache key inputs を使います。model cache key には runner OS / architecture と次の `hashFiles` inputs が含まれます。
+Windows job の x64 / ARM64 matrix entries は `.build/silero-vad` と `.build/clause-tagger-onnx` を model cache に保存します。key には runner OS / architecture、clause tagger manifest、Silero / tagger fetcher と `pinned_download.py` の hash が含まれます。通常の Windows job は Haas model weights を取得しません。
 
-- `app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json`
-- `app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/clause_tagger_model.json`
-- `scripts/fetch_qwen3_asr_model.py`
-- `scripts/fetch_qwen3_asr_tokenizer.py`
-- `scripts/fetch_silero_vad.py`
-- `scripts/fetch_clause_tagger.py`
-- `scripts/pinned_download.py`
+Linux `linux-model-e2e` は `.build/haas-asr-model`、`.build/silero-vad`、`.build/clause-tagger-onnx` を cache します。key には runner OS / architecture と Haas / clause tagger manifest、各 fetcher、`pinned_download.py` の hash が含まれ、broad restore key はありません。各 fetcher は cache hit の file も検証し、破損は error です。Linux job は ONNX Runtime SDK を毎回取得します.
 
-各 fetcher は cache hit のファイルも SHA-256 で検証し、破損は error として失敗し、別の取得経路へ切り替えません。
 
 Windows job の各 matrix entry は SwiftPM package の `.build` 全体を cache します。key は runner OS / architecture、Swift toolchain version fingerprint、`Package.resolved` / `Package.swift` の hash と `hashFiles` による [`scripts/fetch_onnxruntime.py`](../scripts/fetch_onnxruntime.py) の hash を含み、restore prefix も同じ fetcher hash・OS / architecture / toolchain に限定されます。fetcher pin が変わると旧 pin の full build artifacts は restore されません。この cache は Windows matrix entries のみで使い、Mac CI は前述の SwiftPM dependency state だけを cache します。cache hit でも dependency resolution、build、test を省略しません。
 
@@ -652,7 +645,7 @@ swift run --package-path app/MacAmbientJev MacAmbientJevProcessRecording \
 
 Portable の import / resume は `--threads N` が必須です（export-only resume を含む）。`N` は `1...min(4, logicalCPUCount)` で、ASR と tagger の ONNX session は N、VAD は常に1 thread です。Mac は `--threads` を拒否し、本番 Haas ASR は intra-op 4 threads 固定です。`--low-heat` は Portable では ASR 区間間の pacing のみを行い、thermal monitor / start gate / pause はありません。Mac では推論が必要な import / resume の各 ASR 区間の直前に、アプリと同じ共有 gate を適用します（`serious` は 750 ms 待機して判定し直し、`critical` または状態不明は pause）。Mac の `--low-heat` も ASR 区間間の pacing だけを行い、thermal gate は変更しません。計測ツール（`--run-id`、`--metrics-output`、`--thermal-output`、`--memory-output` を指定した ProcessRecording の RunMonitor、`MacAmbientJevCaptureSystemAudio`、`MacAmbientJevMeasureLiveLatency`）は計測結果を変えないよう独自の判定を使い、この gate の対象外です。measurement option と thermal / memory sampling は Mac 専用です。これらは短い fixture の成功から長時間のメモリ条件やライブ遅延を推定するものではありません。
 
-`--with-decisions` の実行時に Mac は `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` に実在する絶対 directory を要求し、その直下の ClauseTagger.mlpackage と tokenizer.json を Core ML provider が使います。Portable の処理資源解決には `MAC_AMBIENT_JEV_SILERO_MODEL`（既存 absolute file）、`QWEN3_ASR_ONNX_MODEL_DIRECTORY`（既存 absolute directory）、`QWEN3_ASR_ONNX_MODEL_SIZE`（`0.6b` または `1.7b`）が必要です。`--with-decisions` を指定する場合だけ、4つ目の `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY`（既存 absolute directory）も必要です。設定に既定値や暗黙 download はありません。inspect と推論不要の export-only resume は model environment を読みません。decision-only retry は ASR / VAD 推論を再実行しませんが、Portable の処理資源解決時には基本3項目も必要です。
+`--with-decisions` の実行時に Mac は `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` に実在する絶対 directory を要求し、その直下の ClauseTagger.mlpackage と tokenizer.json を Core ML provider が使います。Portable の処理資源解決には `MAC_AMBIENT_JEV_SILERO_MODEL`（既存 absolute file）、`HAAS_ASR_ONNX_MODEL_DIRECTORY`（既存 absolute directory）が必要です。`--with-decisions` を指定する場合だけ、3つ目の `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY`（既存 absolute directory）も必要です。設定に既定値や暗黙 download はありません。inspect と推論不要の export-only resume は model environment を読みません。decision-only retry は ASR / VAD 推論を再実行しませんが、Portable の処理資源解決時には基本2項目も必要です。
 
 ### inspect と resume
 
@@ -707,7 +700,7 @@ parser policy の simulation は portable runtime / CLI composition を macOS �
 
 ## ポータブル full-model の受入
 
-Linux / Windows の `MacAmbientJevProcessRecording` は、実モデルで音声ファイルから最終 transcript までを通す受入 driver [`process_recording_acceptance.py`](../tools/linux-audio/process_recording_acceptance.py) で検査します。入力は公開 fixture `qwen3_asr_voicevox_long.wav`（18.464 秒）だけで、参照文と WAV の SHA-256・sample 数は [windows.md](windows.md#日本語音声-fixture) の表から読みます。fixture が表と一致しなければ失敗します。
+Linux / Windows の `MacAmbientJevProcessRecording` は、実モデルで音声ファイルから最終 transcript までを通す受入 driver [`process_recording_acceptance.py`](../tools/linux-audio/process_recording_acceptance.py) で検査します。入力は公開 fixture `voicevox_long.wav`（18.464 秒）だけで、参照文と WAV の SHA-256・sample 数は [windows.md](windows.md#日本語音声-fixture) の表から読みます。fixture が表と一致しなければ失敗します。
 
 driver は release の CLI と `MacAmbientJevEvaluateASR` の絶対 path、fixture を引数で受け取り（既定値なし）、次を実行します。
 
@@ -715,7 +708,7 @@ driver は release の CLI と `MacAmbientJevEvaluateASR` の絶対 path、fixtu
 2. 全モデル環境変数を除いた環境で `--inspect-session` を実行する。
 3. 完了済みセッションを `--resume-session --with-decisions --threads 2` で再開し、出力を import と比較する。
 
-必須の環境変数は `MAC_AMBIENT_JEV_SILERO_MODEL`（ファイル）、`QWEN3_ASR_ONNX_MODEL_DIRECTORY`、`QWEN3_ASR_ONNX_MODEL_SIZE`（`0.6b` か `1.7b`）、`MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY`（decision model directory）です。未設定・空・相対 path・不正な path は失敗し、skip しません。各コマンドには timeout があり、import と resume は 300 秒です。
+必須の環境変数は `MAC_AMBIENT_JEV_SILERO_MODEL`（file）、`HAAS_ASR_ONNX_MODEL_DIRECTORY`（model directory）、`MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY`（decision model directory）です。未設定・空・相対 path・不正な path は失敗し、skip しません。各コマンドには timeout があり、import と resume は 300 秒です。
 
 検査内容は次のとおりです。
 
@@ -723,7 +716,7 @@ driver は release の CLI と `MacAmbientJevEvaluateASR` の絶対 path、fixtu
 - 出力 JSON は 1 件以上の segment を時系列・重なりなし・音声長以内で持ち、各 `text` は日本語を含む。`clause_state` は `classified` で、clause slice は priority を持ち再試行待ちがない。
 - `text` を時刻順に連結した raw 文を `MacAmbientJevEvaluateASR` で参照文と比較し、単一 CER の `cer.rate` が 0.15 以下。
 - セッション folder に `session.json`、末尾まで完結した `events.jsonl`、`processing_metadata.json`、`storage.json`（imported original と import 時のフレーム数）があり、`audio/original.*` が入力と byte 単位で同一である。audio directory 以下に `.caf` がなく、`recording.flac` と `.recording.flac.partial` もない。
-- 最新の `pipeline.started` と後続の `pipeline.decisions.replaced` が選ぶ segmentation・asr・clause_boundary・content_priority の run があり、それぞれ `processing.run.started` / `processing.run.completed`（成功、失敗数 0）が1組ずつある。segmentation provenance の engine は `onnxruntime-silero-vad`、ASR provenance の engine は `onnxruntime-qwen3-asr` で、ASR model は [qwen3_asr_models.json](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json) の `repository@commit`、`intra_op_threads` は2です。decision run の engine は ONNX で、Core ML を名乗りません。境界・優先度の判定 event が選択 run にあり、保留中の判定対象がありません。processing_metadata.json は `schema_version: 4`・`generation_id`（最新 `pipeline.started` の `id` と一致）・`state: complete` だけを持ちます。
+- 最新の `pipeline.started` と後続の `pipeline.decisions.replaced` が選ぶ segmentation・asr・clause_boundary・content_priority の run があり、それぞれ `processing.run.started` / `processing.run.completed`（成功、失敗数 0）が1組ずつある。segmentation provenance の engine は `onnxruntime-silero-vad`、ASR provenance の engine は `onnxruntime-haas-tdt` で、ASR model は [`haas_asr_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の pinned commit、`intra_op_threads` は2です。decision run の engine は ONNX で、Core ML を名乗りません。境界・優先度の判定 event が選択 run にあり、保留中の判定対象がありません。processing_metadata.json は `schema_version: 4`・`generation_id`（最新 `pipeline.started` の `id` と一致）・`state: complete` だけを持ちます。
 - 出力 segment と選択 ASR run の認識済み `asr.completed` event が segment ID と本文で一致する。
 - inspect は `action` が `none`、`maintenance` が `null` で、resume は `events.jsonl` を変えず、出力が import と同一である。
 
@@ -738,18 +731,18 @@ uv run --python 3.12 --with pytest python -m pytest -q tests/test_process_record
 
 `bash scripts/verify_portable.sh --full-model` は Linux の opt-in 実行です。指定しない通常の Linux 検証は portable package build / test と self-tests で終わり、Python の ProcessRecording acceptance driver や engine process acceptance は実行しません。full-model は次を順に行います。
 
-1. ONNX Runtime、Silero、Qwen3-ASR tokenizer、clause tagger、Qwen3-ASR 0.6B（int4、`.build/qwen3-asr-models`）を fetch し、PortableRuntime の実モデル検証に必要な環境変数を設定する。
-2. `RUN_MODEL_TESTS=1` で3つの数値 suite（[SileroVADParityTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/SileroVADParityTests.swift)、Qwen3-ASR model / token-reference tests、[ONNXClauseTaggerTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/ONNXClauseTaggerTests.swift)）を1つずつ実行する。実行・skip した test 名を出力し、suite で test が1件も実行されなければ失敗とする。
+1. ONNX Runtime、Silero VAD、Haas ASR (`.build/haas-asr-model`)、clause tagger を準備し、PortableRuntime の実モデル検証に必要な environment を設定する。
+2. `RUN_MODEL_TESTS=1` で Silero VAD parity、[HaasParityTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasParityTests.swift)、[ONNXClauseTaggerTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevPortableRuntimeTests/ONNXClauseTaggerTests.swift) を別々に実行する。各 suite は実行・skip した test 名を出力し、test が1件も実行されなければ失敗とする。
 3. `MacAmbientJevProcessRecording`、`MacAmbientJevEvaluateASR`、`MacAmbientJevEngineHarness` を release で build し、既存の `tools/linux-audio/process_recording_acceptance.py` を実行する。
 4. 続けて `scripts/engine_acceptance.py full-model` を `--threads 2` で実行し、実モデルを使う canonical 16 kHz mono の fake-capture host scenario と ProcessRecording baseline / resume の一致を検証する。full-model acceptance の契約は [偽キャプチャ engine テストハーネス](windows.md#偽キャプチャ-engine-テストハーネス) を参照する。
 
-fixture 入力の Qwen3-ASR は 0.6B で、full-model acceptance はこの固定 profile による処理経路を比較します。1.7B の CER は別の記録で扱います。
+fixture は pinned Haas-ja `int8dyn` model を使い、full-model acceptance はその固定 engine profile の処理経路を検証します。
 
-Windows の `./scripts/test-windows.ps1 -FullModel` は通常の build / test、driver self-tests、deterministic fake-capture acceptance の後に pinned model fetch と同じ3つの数値 suite を実行します。release の ProcessRecording / EvaluateASR / EngineHarness を build して ONNX Runtime DLL を配置し、既存 ProcessRecording acceptance driver の後に新しい `full-model` engine acceptance を実行します。Linux と異なり、Windows は canonical 16 kHz mono に加えて、fixture の各 PCM16 sample を3回繰り返して両 channel に置いた 48 kHz stereo scenario を実行します。Windows full-model run は手動 opt-in であり、通常の Windows CI は deterministic acceptance のみで、実モデル acceptance を主張しません。
+Windows の `./scripts/test-windows.ps1 -FullModel` は通常の build / test、driver self-tests、deterministic fake-capture acceptance の後に pinned model fetch と同じ3つの数値 suite を実行します。release の ProcessRecording / EvaluateASR / EngineHarness を build して ONNX Runtime DLL を配置し、既存 ProcessRecording acceptance driver の後に `full-model` engine acceptance を実行します。Linux と異なり、Windows は canonical 16 kHz mono に加えて、fixture の各 PCM16 sample を3回繰り返して両 channel に置いた 48 kHz stereo scenario を実行します。Windows full-model run は手動 opt-in であり、通常の Windows CI は deterministic acceptance のみで、実モデル acceptance を主張しません。
 
 ### CI の `linux-model-e2e`
 
-[portable-core.yml](../.github/workflows/portable-core.yml) の `linux-model-e2e` は `linux` と同じ trigger と draft の扱いで動く必須 job です（`swift:6.2-noble`、timeout 45 分）。まず ProcessRecording acceptance driver の self-test を実行し、続けて `verify_portable.sh --full-model` を実行します。この job は数値 suite と ProcessRecording acceptance に加え、EngineHost の fake-capture から実 PortableRuntime inference / decisions を通る canonical 16 kHz scenario を行います。モデル directory（`.build/qwen3-asr-models`、`.build/qwen3-asr-tokenizer`、`.build/silero-vad`、`.build/clause-tagger-onnx`）は OS・arch と各 manifest、fetcher、`pinned_download.py` の hash を key に GitHub Actions の cache action へ保存します。broad な restore key はありません。cache が hit しても fetcher が全ファイルの SHA-256 を再検証し、破損した cache は別モデルで代替せず失敗します。ONNX Runtime は毎回取得します。
+[portable-core.yml](../.github/workflows/portable-core.yml) の `linux-model-e2e` は `linux` と同じ trigger と draft の扱いで動く必須 job です（`swift:6.2-noble`、timeout 45 分）。まず ProcessRecording acceptance driver の self-test を実行し、続けて `verify_portable.sh --full-model` を実行します。この job は数値 suite と ProcessRecording acceptance に加え、EngineHost の fake-capture から実 PortableRuntime inference / decisions を通る canonical 16 kHz scenario を行います。モデル directory（`.build/haas-asr-model`、`.build/silero-vad`、`.build/clause-tagger-onnx`）は OS・arch と各 manifest、fetcher、`pinned_download.py` の hash を key に GitHub Actions の cache action へ保存します。broad な restore key はありません。cache が hit しても fetcher が全ファイルの SHA-256 を再検証し、破損した cache は別モデルで代替せず失敗します。ONNX Runtime は毎回取得します。
 
 ## セッションの CER
 
