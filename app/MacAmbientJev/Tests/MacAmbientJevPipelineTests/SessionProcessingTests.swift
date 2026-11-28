@@ -320,8 +320,9 @@ private func eventObjects(_ sessionURL: URL) throws -> [[String: Any]] {
         .lines.compactMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] }
 }
 
-@Test(arguments: [InferenceHoldReason.thermal, .resourcePressure, .monitorFailed])
-func nativeProcessorPauseReasonForSessionProcessingCoordinator(reason: InferenceHoldReason) async throws {
+@Test
+func nativeProcessorPauseReasonForSessionProcessingCoordinator() async throws {
+    let reason = InferenceHoldReason.thermal
     let sessionID = UUID()
     let (paths, sessionURL, _) = try await finalizationFixture(frames: 16_000, sessionID: sessionID)
     let temporaryDirectory = FileManager.default.temporaryDirectory.standardizedFileURL
@@ -360,11 +361,6 @@ func nativeProcessorPauseReasonForSessionProcessingCoordinator(reason: Inference
     #expect(message.contains(reason.finalizationExplanation))
     let statusTexts = await statuses.snapshot()
     #expect(statusTexts.contains { $0.contains(reason.finalizationExplanation) })
-    for otherReason in [InferenceHoldReason.thermal, .resourcePressure, .monitorFailed]
-    where otherReason != reason {
-        #expect(!message.contains(otherReason.finalizationExplanation))
-        #expect(statusTexts.allSatisfy { !$0.contains(otherReason.finalizationExplanation) })
-    }
     #expect(await typedStatusLog.snapshot() == ["selected-pause-reason"])
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .paused)
     #expect(!(await log.snapshot()).contains { $0.hasPrefix("asr:") })

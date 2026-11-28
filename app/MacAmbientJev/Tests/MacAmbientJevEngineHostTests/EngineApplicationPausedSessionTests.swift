@@ -137,7 +137,7 @@ private final class PausedSessionFinalizationHarness {
         app = EngineApplication(
             configuration: EngineApplicationConfiguration(
                 paths: paths,
-                logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) },
                 shutdownPauseTimeout: .seconds(30), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,

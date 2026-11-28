@@ -154,15 +154,13 @@ final class AppState: ObservableObject {
     lazy var processingCoordinator = SessionProcessingCoordinator(
         effects: self,
         processor: sessionProcessor,
-        thermalMonitor: thermalMonitor,
-        resourceHolds: nil
+        thermalMonitor: thermalMonitor
     )
     lazy var liveCoordinator: LiveTranscriptionCoordinator = LiveTranscriptionCoordinator(
         state: liveTranscription,
         effects: self,
         processor: sessionProcessor,
         thermalMonitor: thermalMonitor,
-        resourceMonitor: nil,
         sleep: liveTranscriptionSleep
     )
     let modelPreparer: ModelPreparer

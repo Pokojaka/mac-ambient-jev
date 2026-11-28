@@ -173,7 +173,7 @@ final class DiagnosticsApplicationHarness {
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
                 paths: paths,
-                logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                logicalCPUCount: 4,
                 sleep: { _ in },
                 shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,
@@ -333,10 +333,9 @@ func withDiagnosticsHarness<T>(
     return result
 }
 
-func diagnosticsEngineSettings(decisions: Bool = true, asrSize: EngineASRSize = .small) throws -> EngineSettings {
+func diagnosticsEngineSettings(decisions: Bool = true, threads: Int = 1) throws -> EngineSettings {
     try EngineSettings(
-        schemaVersion: 1, source: .microphone, device: .default, asrSize: asrSize,
-        executionProvider: .cpu, threads: 1, lowHeat: false,
+        schemaVersion: 1, source: .microphone, device: .default, threads: threads, lowHeat: false,
         decisionsEnabled: decisions, automaticExport: false, exportDestinationPath: nil
     )
 }

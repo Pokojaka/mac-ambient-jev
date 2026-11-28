@@ -24,8 +24,6 @@ public sealed record EngineSettings(
     [property: WireMember("schema_version")] long SchemaVersion,
     [property: WireMember("source")] EngineSource Source,
     [property: WireMember("device")] EngineDevice Device,
-    [property: WireMember("asr_size")] EngineASRSize AsrSize,
-    [property: WireMember("execution_provider")] EngineExecutionProvider ExecutionProvider,
     [property: WireMember("threads")] long Threads,
     [property: WireMember("low_heat")] bool LowHeat,
     [property: WireMember("decisions_enabled")] bool DecisionsEnabled,

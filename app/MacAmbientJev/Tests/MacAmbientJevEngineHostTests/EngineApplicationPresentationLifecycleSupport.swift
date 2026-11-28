@@ -273,7 +273,7 @@ final class EngineApplicationPresentationLifecycleFixture {
         app = EngineApplication(
             configuration: EngineApplicationConfiguration(
                 paths: paths,
-                logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                logicalCPUCount: 4,
                 sleep: { duration in try await pollingSleep.sleep(duration) },
                 shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,

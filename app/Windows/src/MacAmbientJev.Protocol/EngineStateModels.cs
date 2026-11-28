@@ -43,8 +43,6 @@ public sealed record EngineFailure(
 [WireObject]
 public sealed record EngineCapabilities(
     [property: WireMember("sources")] EngineSource[] Sources,
-    [property: WireMember("asr_sizes")] EngineASRSize[] AsrSizes,
-    [property: WireMember("execution_providers")] EngineExecutionProvider[] ExecutionProviders,
     [property: WireMember("maximum_threads")] long MaximumThreads,
     [property: WireMember("automatic_input_volume")] EngineUnavailableCapability AutomaticInputVolume,
     [property: WireMember("thermal_monitoring")] EngineUnavailableCapability ThermalMonitoring) : IWireValidatable
@@ -57,17 +55,6 @@ public sealed record EngineCapabilities(
             WireCheck.Unique(Sources, path + ".sources");
         }
 
-        if (AsrSizes is not null)
-        {
-            WireCheck.Require(AsrSizes.Length > 0, path + ".asr_sizes", "asr_sizes must not be empty.");
-            WireCheck.Unique(AsrSizes, path + ".asr_sizes");
-        }
-
-        if (ExecutionProviders is not null)
-        {
-            WireCheck.Require(ExecutionProviders.Length > 0, path + ".execution_providers", "execution_providers must not be empty.");
-            WireCheck.Unique(ExecutionProviders, path + ".execution_providers");
-        }
         WireCheck.Range(MaximumThreads, 1, 4, path + ".maximum_threads");
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 import MacAmbientJevCore
 import MacAmbientJevEngineHost
-import MacAmbientJevPortableRuntime
 import MacAmbientJevPipeline
+import MacAmbientJevPortableRuntime
 import MacAmbientJevWindowsSupport
 
 enum EngineLaunchError: Error, LocalizedError {
@@ -111,7 +111,6 @@ enum EngineProcess {
                 configuration: EngineApplicationConfiguration(
                     paths: paths,
                     logicalCPUCount: logicalCPUCount,
-                    resourceMonitor: WindowsInferenceResourceMonitor(),
                     sleep: { try await Task.sleep(for: $0) },
                     shutdownPauseTimeout: shutdownPauseTimeout,
                     timeZone: timeZone

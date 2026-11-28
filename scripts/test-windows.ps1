@@ -32,13 +32,6 @@ if ($sileroModelPathExitCode -ne 0) { throw "Silero VAD model fetch failed with 
 if ($sileroModelPathLines.Count -ne 1) { throw "Silero VAD model fetch returned $($sileroModelPathLines.Count) paths; expected exactly one" }
 $env:MAC_AMBIENT_JEV_SILERO_MODEL = [string]$sileroModelPathLines[0]
 
-Write-Host '==> fetch Qwen3-ASR tokenizer'
-$qwen3TokenizerPathLines = @(& python scripts/fetch_qwen3_asr_tokenizer.py)
-$qwen3TokenizerExitCode = $LASTEXITCODE
-if ($qwen3TokenizerExitCode -ne 0) { throw "Qwen3-ASR tokenizer fetch failed with exit code $qwen3TokenizerExitCode" }
-if ($qwen3TokenizerPathLines.Count -ne 1) { throw "Qwen3-ASR tokenizer fetch returned $($qwen3TokenizerPathLines.Count) paths; expected exactly one" }
-$env:MAC_AMBIENT_JEV_QWEN3_TOKENIZER = [string]$qwen3TokenizerPathLines[0]
-
 Write-Host '==> fetch clause tagger model'
 $clauseTaggerPathLines = @(& python scripts/fetch_clause_tagger.py --format onnx)
 $clauseTaggerExitCode = $LASTEXITCODE
@@ -52,11 +45,9 @@ Invoke-Step 'test time limits check' { python -B scripts/check_test_time_limits.
 Invoke-Step 'ONNX Runtime fetcher self-test' { python -B scripts/test_fetch_onnxruntime.py }
 Invoke-Step 'Silero VAD fetcher self-test' { python -B scripts/test_fetch_silero_vad.py }
 Invoke-Step 'clause tagger fetcher self-test' { python -B scripts/test_fetch_clause_tagger.py }
-Invoke-Step 'Qwen3-ASR tokenizer fetcher self-test' { python -B scripts/test_fetch_qwen3_asr_tokenizer.py }
-Invoke-Step 'Qwen3-ASR model fetcher self-test' { python -B scripts/test_fetch_qwen3_asr_model.py }
+Invoke-Step 'Haas ASR model fetcher self-test' { python -B scripts/test_fetch_haas_asr_model.py }
 Invoke-Step 'pinned download self-test' { python -B scripts/test_pinned_download.py }
 Invoke-Step 'Silero reference generator self-test' { python -B scripts/test_generate_silero_reference.py }
-Invoke-Step 'Qwen3-ASR token reference generator self-test' { python -B scripts/test_generate_qwen3_asr_token_reference.py }
 Invoke-Step 'Swift build EngineProtocol/EngineHost/WindowsSupport/PortableRuntime/Core/Pipeline/ONNX targets' { swift build --package-path app/MacAmbientJev }
 Invoke-Step 'Swift build Windows MacAmbientJevEngine executable' { swift build --package-path app/MacAmbientJev --product MacAmbientJevEngine }
 
@@ -166,15 +157,13 @@ if ($FullModel) {
         if ($skipped.Count -eq 0) { Write-Host '(none)' } else { $skipped | ForEach-Object { Write-Host $_ } }
     }
 
-    $modelsDirectory = [System.IO.Path]::GetFullPath((Join-Path (Get-Location) '.build\qwen3-asr-models'))
-    New-Item -ItemType Directory -Force -Path $modelsDirectory | Out-Null
-    Write-Host '==> fetch Qwen3-ASR 0.6B model'
-    $qwen3Lines = @(& python scripts/fetch_qwen3_asr_model.py 0.6b $modelsDirectory)
-    $env:QWEN3_ASR_ONNX_MODEL_DIRECTORY = Get-SinglePath 'Qwen3-ASR model fetch' $qwen3Lines
-    $env:QWEN3_ASR_ONNX_MODEL_SIZE = '0.6b'
+    $haasModelDirectory = [System.IO.Path]::GetFullPath((Join-Path (Get-Location) '.build\haas-asr-model'))
+    Write-Host '==> fetch Haas ASR model'
+    $haasLines = @(& python scripts/fetch_haas_asr_model.py --destination $haasModelDirectory)
+    $env:HAAS_ASR_ONNX_MODEL_DIRECTORY = Get-SinglePath 'Haas ASR model fetch' $haasLines
 
     Invoke-ModelSuite 'Silero VAD' 'SileroVADParityTests'
-    Invoke-ModelSuite 'Qwen3-ASR' 'ONNXQwen3ASRModelTests|Qwen3ASRTokenReferenceTests'
+    Invoke-ModelSuite 'Haas ASR' 'HaasParityTests'
     Invoke-ModelSuite 'clause tagger' 'ONNXClauseTaggerTests'
 
     Invoke-Step 'Swift build release ProcessRecording' { swift build --package-path app/MacAmbientJev -c release --product MacAmbientJevProcessRecording }
@@ -187,7 +176,7 @@ if ($FullModel) {
     Copy-Item -LiteralPath $runtimeDll -Destination $releaseDll -Force -ErrorAction Stop
     if (-not (Test-Path -LiteralPath $releaseDll -PathType Leaf)) { throw "ONNX Runtime DLL was not copied beside the release CLI: $releaseDll" }
 
-    $fixture = [System.IO.Path]::GetFullPath((Join-Path (Get-Location) 'app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_long.wav'))
+    $fixture = [System.IO.Path]::GetFullPath((Join-Path (Get-Location) 'app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_long.wav'))
     Invoke-Step 'process recording acceptance driver' {
         python tools/linux-audio/process_recording_acceptance.py `
             --executable (Join-Path $releaseBinDir 'MacAmbientJevProcessRecording.exe') `

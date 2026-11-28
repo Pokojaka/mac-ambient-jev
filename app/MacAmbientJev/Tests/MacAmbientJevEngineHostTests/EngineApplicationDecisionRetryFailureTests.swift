@@ -255,7 +255,7 @@ private final class DecisionRetryFailureApplicationHarness {
         let generationGate = transcriptGenerationLookupGate
         app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: paths, logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(), sleep: { try await Task.sleep(for: $0) },
+                paths: paths, logicalCPUCount: 4, sleep: { try await Task.sleep(for: $0) },
                 shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,
             inference: inference,

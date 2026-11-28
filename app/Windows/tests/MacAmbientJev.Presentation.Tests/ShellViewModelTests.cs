@@ -81,8 +81,8 @@ public sealed partial class ShellStoreTests
         Assert.Equal("既定のデバイス", Assert.Single(live.Devices).Label);
         var initialSources = live.Sources;
 
-        var capabilities = new EngineCapabilities([EngineSource.Microphone, EngineSource.SystemAudio], [EngineASRSize.Small],
-            [EngineExecutionProvider.Cpu], 4, EngineUnavailableCapability.None, EngineUnavailableCapability.None);
+        var capabilities = new EngineCapabilities([EngineSource.Microphone, EngineSource.SystemAudio],
+            4, EngineUnavailableCapability.None, EngineUnavailableCapability.None);
         var capabilitiesChanged = ChangedAfter(store, state => ReferenceEquals(state.Capabilities, capabilities));
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null,
             new EngineEvent.Ready(new EngineReadyPayload(capabilities, State(EngineSetupStatus.Ready, 2)))));
@@ -291,17 +291,16 @@ public sealed partial class ShellStoreTests
     [Fact]
     public async Task CreateDraftRequiresEveryExplicitChoice()
     {
-        var complete = SettingsViewModel.CreateDraft(1, EngineSource.Microphone, new EngineDevice.Default(), EngineASRSize.Large,
-            EngineExecutionProvider.Cpu, 1, false, false, false, true, null);
-        Assert.Equal(new EngineSettings(1, EngineSource.Microphone, new EngineDevice.Default(), EngineASRSize.Large,
-            EngineExecutionProvider.Cpu, 1, false, false, false, null), complete);
+        var complete = SettingsViewModel.CreateDraft(1, EngineSource.Microphone, new EngineDevice.Default(),
+            1, false, false, false, true, null);
+        Assert.Equal(new EngineSettings(1, EngineSource.Microphone, new EngineDevice.Default(),
+            1, false, false, false, null), complete);
         EngineSettings? Draft(int missing) => SettingsViewModel.CreateDraft(
             missing == 0 ? null : 1, missing == 1 ? null : EngineSource.Microphone,
-            missing == 2 ? null : new EngineDevice.Default(), missing == 3 ? null : EngineASRSize.Large,
-            missing == 4 ? null : EngineExecutionProvider.Cpu, missing == 5 ? null : 1,
-            missing == 6 ? null : false, missing == 7 ? null : false, missing == 8 ? null : false,
-            missing != 9, null);
-        for (var missing = 0; missing < 10; missing++) Assert.Null(Draft(missing));
+            missing == 2 ? null : new EngineDevice.Default(), missing == 3 ? null : 1,
+            missing == 4 ? null : false, missing == 5 ? null : false, missing == 6 ? null : false,
+            missing != 7, null);
+        for (var missing = 0; missing < 8; missing++) Assert.Null(Draft(missing));
 
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
@@ -391,16 +390,16 @@ public sealed partial class ShellStoreTests
         Assert.Equal("01:05, こんにちは🌸\n次の行", live.Rows[1].AccessibleName);
         Assert.Equal("00:02, 追加", live.Rows[2].AccessibleName);
         Assert.Same(stable, live.Rows[1]); Assert.NotSame(oldD, live.Rows[0]);
-        async Task RenderScreen(EngineScreen screen, ulong revision, string expected)
+        async Task RenderScreen(EngineScreen screen, ulong revision, string? expected)
         {
             engine.EmitBatch(new EngineOutput(1, new EngineID(revision), null,
                 new EngineEvent.State(State(EngineSetupStatus.Ready, revision) with { Screen = screen })));
             await ChangedTo(store, state => state.Engine?.Revision == new EngineID(revision));
             await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run(); Assert.Equal(expected, live.BadgeText);
         }
-        await RenderScreen(EngineScreen.Live, 2, "ライブ（暫定）");
-        await RenderScreen(EngineScreen.Finalizing, 3, "確定処理中");
-        await RenderScreen(EngineScreen.Finalized, 4, "確定済み");
+        await RenderScreen(EngineScreen.Live, 2, null);
+        await RenderScreen(EngineScreen.Finalizing, 3, "残りを処理中");
+        await RenderScreen(EngineScreen.Finalized, 4, null);
         var failure = new EngineClientFailure("process exited", 7, Failure(EngineErrorCode.DeviceFailure, "final engine error", EngineRecoveryAction.Retry),
             new StderrSnapshot(System.Text.Encoding.UTF8.GetBytes("stderr details"), 0));
         engine.SignalFailure(failure); engine.CompleteFailure(failure);

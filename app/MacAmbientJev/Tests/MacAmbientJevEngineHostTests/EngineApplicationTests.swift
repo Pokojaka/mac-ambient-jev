@@ -161,66 +161,6 @@ import MacAmbientJevTestSupport
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
-    @Test func sessionExportRefusesBusyReprocessWithoutWritingBundle() async throws {
-        let root = try ApplicationHarness.makeRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let h = try await prepared(root)
-        let input = root.appending(path: "busy-reprocess.wav")
-        try Data("fake wav".utf8).write(to: input)
-        guard case let .sessionImport(imported) = try await h.call(
-            "session.import", payload: "{\"input_path\":\(jsonString(input.path))}"
-        ) else {
-            Issue.record("session.import did not return a session")
-            return
-        }
-        _ = try await h.waitForSession(status: .finalized)
-
-        let sessionID = try #require(UUID(uuidString: imported.sessionID))
-        let sessionURL = try SessionDirectoryLocator(fileManager: .default).resolve(
-            sessionsRoot: h.paths.sessionsRoot, sessionID: sessionID
-        )
-        let metadata = ProcessingMetadataStore(sessionURL: sessionURL)
-        let previousGeneration = try #require(try metadata.load()?.generationID)
-        h.resources.setSignal(.pressure)
-
-        let reprocess = Task {
-            try await h.call("session.reprocess", payload: "{\"session_id\":\"\(imported.sessionID)\"}")
-        }
-        try await h.sink.changes.wait("reprocess held before opening its replacement generation") {
-            h.app.core.processingQueue.summaries.contains {
-                $0.sessionID == sessionID && $0.kind == .replacement
-                    && $0.holdReason == .inference(.resourcePressure)
-            }
-        }
-        #expect(try metadata.load()?.generationID == previousGeneration)
-
-        let destination = root.appending(path: "busy-export", directoryHint: .isDirectory)
-        do {
-            _ = try await h.call(
-                "session.export",
-                payload: "{\"session_id\":\"\(imported.sessionID)\",\"destination_path\":\(jsonString(destination.path))}"
-            )
-            Issue.record("session.export must refuse a session with held reprocess work")
-        } catch let error as CommandFailure {
-            #expect(error.failure.code == .busy)
-            #expect(error.failure.message == "このセッションは処理中のため書き出せません")
-            #expect(error.failure.stage == .exporting)
-            #expect(error.failure.sessionID == imported.sessionID)
-            #expect(error.failure.recoveryAction == .retry)
-        } catch {
-            Issue.record("expected busy, got \(error)")
-        }
-        #expect(!FileManager.default.fileExists(atPath: destination.path))
-
-        h.resources.setSignal(.healthy)
-        guard case .sessionReprocess = try await reprocess.value else {
-            Issue.record("session.reprocess did not return its terminal reply")
-            return
-        }
-        #expect(try metadata.load()?.generationID != previousGeneration)
-        #expect(try await h.shutdown() == .shutdownRequested)
-    }
-
     @Test func aDeviceFailureAtStartIsReportedAndLeavesNoSession() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -268,11 +208,11 @@ import MacAmbientJevTestSupport
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
         try await h.call("recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}")
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        let payload = String(decoding: try JSONEncoder().encode(EngineSettingsReplacePayload(expectedRevision: try EngineID(1), settings: larger)), as: UTF8.self)
+        let payload = String(decoding: try JSONEncoder().encode(EngineSettingsReplacePayload(expectedRevision: try EngineID(1), settings: changedSettings)), as: UTF8.self)
         #expect(try await h.failureCode(of: "settings.replace", payload: payload) == .busy)
         // A change that does not touch the model profile applies while recording.
         let exporting = try engineTestSettings(automaticExport: true, exportPath: root.path)
@@ -282,7 +222,7 @@ import MacAmbientJevTestSupport
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(session.sessionID)\"}")
         _ = try await h.waitForSession(status: .finalized)
 
-        try await h.replaceSettings(larger, expectedRevision: 2)
+        try await h.replaceSettings(changedSettings, expectedRevision: 2)
         await h.awaitModels()
         #expect(h.app.core.modelsPrepared)
         #expect(try await h.shutdown() == .shutdownRequested)
@@ -662,7 +602,7 @@ private final class FinalizationShutdownHarness {
         self.transport = transport
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: paths, logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(), sleep: { try await Task.sleep(for: $0) },
+                paths: paths, logicalCPUCount: 4, sleep: { try await Task.sleep(for: $0) },
                 shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,
             inference: GatedFinalizationInferenceProvider(gate: gate),

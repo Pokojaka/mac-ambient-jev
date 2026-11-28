@@ -38,7 +38,7 @@ extension EngineApplicationCore {
         // The unstarted queue isolates MainActor producer scheduling; live writer backpressure/deadlines are covered by EngineTransportOutputTests and EngineDiagnosticWriterTests.
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: engineTestPaths(root: root), logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                paths: engineTestPaths(root: root), logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(5), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: FakeCapture(), inference: FakeInferenceProvider(),
             events: EngineEventEmitter(transport: transport)

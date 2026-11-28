@@ -99,8 +99,6 @@ private struct DroppedConnectionTransport: ModelDownloadTransport {
             schemaVersion: 1,
             source: .microphone,
             device: .default,
-            asrSize: .small,
-            executionProvider: .cpu,
             threads: 1,
             lowHeat: false,
             decisionsEnabled: true,

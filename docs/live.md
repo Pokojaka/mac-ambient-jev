@@ -1,6 +1,6 @@
 # ライブ文字起こし
 
-録音中のライブ表示は、最新の durable `pipeline.started` generation が選択する区間・ASR 成功行を保存直後に表示します。停止・確定処理は同じ generation を sealed source まで完了します。録音保存、発話検出（VAD）、音声認識（ASR）は別々に進み、ASR が遅れても録音保存を止めません。ASR 結果は保存直後に、フィラー・相槌や LOW を除かず、RAW ASR とイベントを変更せずに表示用の数字表記変換だけを適用して表示し、区間ごとの境界 assessment が保存された後にだけ、その assessment の F・B除去範囲を表示から除きます。同梱の Core ML 発話文モデルが BTSJ 発話文単位の境界・継続・F・B除去範囲・優先度を任意に判定します。保存 key や内部名の `clause` / `節` はこの発話文単位を識別し、別の節分割器はありません。[停止と確定処理](final.md)
+録音中のライブ表示は、最新の durable `pipeline.started` generation が選択する区間・ASR 成功行を保存直後に表示します。停止・確定処理は同じ generation を sealed source まで完了します。録音保存、発話検出（VAD）、音声認識（ASR）は別々に進み、ASR が遅れても録音保存を止めません。ASR 結果は保存直後に、フィラー・相槌や LOW を除かず、RAW ASR とイベントを変更せずに表示用の数字表記変換だけを適用して表示し、区間ごとの境界 assessment が保存された後にだけ、その assessment の F・B除去範囲を表示から除きます。macOS は app bundle 同梱の Core ML 発話文モデル、Windows は同じ重みの ONNX モデルで、BTSJ 発話文単位の境界・継続・F・B除去範囲・優先度を任意に判定します。保存 key や内部名の `clause` / `節` はこの発話文単位を識別し、別の節分割器はありません。[停止と確定処理](final.md)
 
 ## VAD と ASR の区切り
 
@@ -98,13 +98,9 @@ ASR drain は判定に関係なく動作します。CLI の `ContentPriorityAcce
 
 このライブ熱判定は録音停止の前後で同じです。停止は入力を封印するだけで、`critical` の待機を飛ばさず、新しい generation も run ID も作りません。停止後の残存ライブキューも `critical` の間は認識せず、冷却後に最古の区間から同じ generation の続きを処理します。続く確定処理も同じ判定（`serious` は 750 ms 待機、`critical` または状態不明は一時停止）に従います。一時停止中は同 generation の durable rows を保持し、冷却後は未完了 segmentation / 未成功 ASR だけを再開します。CLI は明示的な再開操作を必要とします。[確定処理](final.md#発熱による一時停止と再開)
 
-## リソース保護によるライブ認識の停止
+## メモリ・CPU 圧力によるライブ認識停止
 
-`LiveTranscriptionCoordinator` は初期化時に `resourceMonitor` を optional に受け取る portable seam です。`nil` は monitor 未設定であり、`.healthy` を観測した意味ではありません。Mac の [`AppState`](../app/MacAmbientJev/Sources/MacAmbientJev/AppState.swift) は明示的に `resourceMonitor: nil` を渡します。Windows Engine は [`WindowsInferenceResourceMonitor`](../app/MacAmbientJev/Sources/MacAmbientJevWindowsSupport/WindowsInferenceResourceMonitor.swift) を注入します（[Windows の推論リソース監視](windows.md#windows-の推論リソース監視)）。
-resource 状態の変化を観測したとき、VAD 開始時、VAD が checkpoint を処理する直前、ASR batch を dequeue する直前に gate を確認します。`healthy`・`pressure`・`monitorFailed` を受け、pressure / monitorFailed はこの録音のライブ認識停止を failure としてラッチします（「メモリ不足のためライブ認識を停止しました。録音は継続しています」「リソース監視に失敗したためライブ認識を停止しました。録音は継続しています」）。
-VAD の新規処理と ASR の新規登録・認識を止め、破棄するのは未処理のライブ待ち行列だけです。進行中の native call は完了することがあり、capture・audio drain・durable writer は継続し、保存済み events と audio は保持します。
-同じ録音中に healthy へ戻ってもライブ認識を再開しません。failure は cleanup までその録音にラッチされます。停止時は放棄した live drain を省き、保存済み generation の finalization へ進みます。その処理も monitor 設定時は resource gate の対象で、再開時は segmentation 未完了なら sealed source から prefix 照合し、ASR の成功済み行を保持して不足区間だけを処理します。
-熱制御の backlog 保持と冷却後の再開は別動作で、変更ありません。詳細は [monitoring protocol](../app/MacAmbientJev/Sources/MacAmbientJevPipeline/InferenceResourceMonitoring.swift) と [ライブ coordinator](../app/MacAmbientJev/Sources/MacAmbientJevPipeline/LiveTranscriptionCoordinator.swift) を参照してください。
+Mac と Windows はメモリ圧力や CPU stall を監視せず、これらを理由にライブ認識を停止・保留・再開しません。Windows のライブ認識は通常の処理結果に従い、熱状態も測定しません。Mac の熱状態による待機・再開は上記の規則どおりです。
 
 ## ライブ処理の失敗
 

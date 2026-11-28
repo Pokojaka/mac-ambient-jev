@@ -90,30 +90,6 @@ final class LockedBox<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-final class FakeResourceMonitor: InferenceResourceMonitoring, Sendable {
-    private let signalStorage = Mutex<InferenceResourceSignal>(.healthy)
-    private let callbacks = Mutex<[UUID: @MainActor @Sendable () -> Void]>([:])
-    var signal: InferenceResourceSignal { signalStorage.withLock { $0 } }
-
-    @MainActor func setSignal(_ signal: InferenceResourceSignal) {
-        signalStorage.withLock { $0 = signal }
-        callbacks.withLock { Array($0.values) }.forEach { $0() }
-    }
-
-    @MainActor
-    func observeChanges(_ onChange: @escaping @MainActor @Sendable () -> Void) -> any InferenceResourceObservation {
-        let id = UUID()
-        callbacks.withLock { $0[id] = onChange }
-        return FakeResourceObservation { [weak self] in _ = self?.callbacks.withLock { $0.removeValue(forKey: id) } }
-    }
-}
-
-private final class FakeResourceObservation: InferenceResourceObservation {
-    private let cancel: @Sendable () -> Void
-    init(cancel: @escaping @Sendable () -> Void) { self.cancel = cancel }
-    deinit { cancel() }
-}
-
 struct FakeASR: ASREngine {
     let provenance = RunProvenance(engine: "host-test-asr", model: nil, version: "test", configuration: [:])
     let calls: CallCounter
@@ -391,7 +367,7 @@ func engineTestPaths(root: URL) -> AppPaths {
 
 func engineTestSettings(decisions: Bool = false, automaticExport: Bool = false, exportPath: String? = nil) throws -> EngineSettings {
     try EngineSettings(
-        schemaVersion: 1, source: .microphone, device: .default, asrSize: .small, executionProvider: .cpu,
+        schemaVersion: 1, source: .microphone, device: .default,
         threads: 1, lowHeat: false, decisionsEnabled: decisions, automaticExport: automaticExport, exportDestinationPath: exportPath
     )
 }
@@ -405,7 +381,6 @@ final class ApplicationHarness {
     let sink = ScriptedSink()
     let capture = FakeCapture()
     let inference = FakeInferenceProvider()
-    let resources = FakeResourceMonitor()
     let sessionCatalogLookupGate = EngineApplicationTestGate()
     let transcriptGenerationLookupGate = EngineApplicationTestGate()
     let sessionBundleExportGate = EngineApplicationTestGate()
@@ -426,7 +401,7 @@ final class ApplicationHarness {
         paths = engineTestPaths(root: root)
         transport = EngineTransport(source: source, sink: sink, limits: testLimits())
         let configuration = EngineApplicationConfiguration(
-            paths: paths, logicalCPUCount: 4, resourceMonitor: resources, sleep: { try await Task.sleep(for: $0) },
+            paths: paths, logicalCPUCount: 4, sleep: { try await Task.sleep(for: $0) },
             shutdownPauseTimeout: shutdownPauseTimeout, timeZone: TimeZone(identifier: "Asia/Tokyo")!
         )
         let events = EngineEventEmitter(transport: transport)

@@ -43,22 +43,20 @@ run_model_suite() {
 }
 
 run_full_model() {
-  local models_directory qwen_model bin_path
-  models_directory="$ROOT/.build/qwen3-asr-models"
-  mkdir -p "$models_directory"
-  qwen_model="$(python3 "$ROOT/scripts/fetch_qwen3_asr_model.py" 0.6b "$models_directory")"
-  export QWEN3_ASR_ONNX_MODEL_DIRECTORY="$qwen_model"
-  export QWEN3_ASR_ONNX_MODEL_SIZE=0.6b
-  printf 'Qwen3-ASR 0.6B model: %s\n' "$QWEN3_ASR_ONNX_MODEL_DIRECTORY"
+  local haas_model_directory haas_model bin_path
+  haas_model_directory="$ROOT/.build/haas-asr-model"
+  haas_model="$(python3 "$ROOT/scripts/fetch_haas_asr_model.py" --destination "$haas_model_directory")"
+  export HAAS_ASR_ONNX_MODEL_DIRECTORY="$haas_model"
+  printf 'Haas ASR model: %s\n' "$HAAS_ASR_ONNX_MODEL_DIRECTORY"
   run_model_suite "Silero VAD" 'SileroVADParityTests'
-  run_model_suite "Qwen3-ASR" 'ONNXQwen3ASRModelTests|Qwen3ASRTokenReferenceTests'
+  run_model_suite "Haas ASR" 'HaasParityTests'
   run_model_suite "clause tagger" 'ONNXClauseTaggerTests'
 
   swift build --package-path "$PACKAGE" -c release --product MacAmbientJevProcessRecording
   swift build --package-path "$PACKAGE" -c release --product MacAmbientJevEvaluateASR
   swift build --package-path "$PACKAGE" -c release --product MacAmbientJevEngineHarness
   bin_path="$(swift build --package-path "$PACKAGE" -c release --show-bin-path)"
-  fixture="$PACKAGE/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_long.wav"
+  fixture="$PACKAGE/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_long.wav"
   python3 "$ROOT/tools/linux-audio/process_recording_acceptance.py" \
     --executable "$bin_path/MacAmbientJevProcessRecording" \
     --evaluator "$bin_path/MacAmbientJevEvaluateASR" \
@@ -75,9 +73,6 @@ python3 "$ROOT/scripts/fetch_onnxruntime.py"
 model="$(python3 "$ROOT/scripts/fetch_silero_vad.py")"
 export MAC_AMBIENT_JEV_SILERO_MODEL="$model"
 printf 'Silero VAD model: %s\n' "$MAC_AMBIENT_JEV_SILERO_MODEL"
-tokenizer="$(python3 "$ROOT/scripts/fetch_qwen3_asr_tokenizer.py")"
-export MAC_AMBIENT_JEV_QWEN3_TOKENIZER="$tokenizer"
-printf 'Qwen3-ASR tokenizer: %s\n' "$MAC_AMBIENT_JEV_QWEN3_TOKENIZER"
 clause_tagger="$(python3 "$ROOT/scripts/fetch_clause_tagger.py" --format onnx)"
 export MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY="$clause_tagger"
 printf 'Clause tagger model: %s\n' "$MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY"
@@ -88,11 +83,9 @@ if [ "$FULL_MODEL" = 1 ]; then
 fi
 python3 -B scripts/test_fetch_silero_vad.py
 python3 -B scripts/test_fetch_clause_tagger.py
-python3 -B scripts/test_fetch_qwen3_asr_tokenizer.py
-python3 -B scripts/test_fetch_qwen3_asr_model.py
+python3 -B scripts/test_fetch_haas_asr_model.py
 python3 -B scripts/test_pinned_download.py
 python3 -B scripts/test_generate_silero_reference.py
-python3 -B scripts/test_generate_qwen3_asr_token_reference.py
 python3 -B scripts/check_portable_core.py
 
 swift package --package-path "$PACKAGE" dump-package >/dev/null

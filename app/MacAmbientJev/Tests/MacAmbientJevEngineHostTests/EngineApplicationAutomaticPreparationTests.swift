@@ -111,11 +111,11 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         try await waitForProcessingIdle(h)
 
         h.inference.holdPrepare()
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         try await h.sink.changes.wait("replacement-profile preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
@@ -224,11 +224,11 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         )
         h.inference.holdPrepare()
         h.inference.failPrepare(with: failure)
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         try await h.sink.changes.wait("model profile preparation started") {
             h.inference.calls.count("prepare") == 2
         }
@@ -290,11 +290,11 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
 
         h.inference.holdPrepare()
         h.inference.cancelNextPreparation()
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         try await h.sink.changes.wait("cancelled model profile preparation started") {
             h.inference.calls.count("prepare") == 2
         }
@@ -329,19 +329,19 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         _ = try await h.shutdown()
     }
 
-    @Test func changingTheModelProfilePreparesTheNewSizeByItself() async throws {
+    @Test func changingTheModelProfilePreparesTheNewSettingsByItself() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await started(root)
         await h.awaitModels()
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         await h.awaitModels()
 
-        #expect(h.inference.preparedSettings.get().map(\.asrSize) == [.small, .large])
+        #expect(h.inference.preparedSettings.get().map(\.threads) == [1, 2])
         #expect(h.app.core.modelsPrepared)
         #expect(try await h.shutdown() == .shutdownRequested)
     }

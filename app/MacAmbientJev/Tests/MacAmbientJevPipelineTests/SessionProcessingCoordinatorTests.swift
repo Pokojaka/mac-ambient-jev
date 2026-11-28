@@ -410,7 +410,6 @@ func criticalThermalHoldResumesInFIFOOrder() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermalMonitor,
-        resourceHolds: nil
     )
     let firstSessionID = UUID()
     let secondSessionID = UUID()
@@ -467,7 +466,6 @@ func pauseRetainsClaimAndCompletionReleasesIt() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermalMonitor,
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -506,7 +504,7 @@ func aCancelledDrainStaysHeldUntilTheExplicitResume() async {
     let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
     let processor = ScriptedSessionProcessingExecutor(
         scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()], eventLog: eventLog)
-    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal, resourceHolds: nil)
+    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal)
     let first = UUID(), second = UUID()
     effects.onLiveASRDrainWait = { coordinator.requestPause(); effects.onLiveASRDrainWait = nil }
 
@@ -544,7 +542,7 @@ func aPauseDuringTheCriticalDequeueProbeHoldsAsPaused() async {
     let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
     let processor = ScriptedSessionProcessingExecutor(
         scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()], eventLog: eventLog)
-    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal, resourceHolds: nil)
+    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal)
     let first = UUID(), second = UUID()
     // Only the first probe pauses; the second request's post-drain probe at fair must not.
     await processor.setBeforeProbeResult { coordinator.requestPause() }
@@ -583,7 +581,7 @@ func coolingDuringAnotherRequestRunsTheHeldFinalizationBeforeTheBacklog() async 
         ],
         eventLog: eventLog
     )
-    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal, resourceHolds: nil)
+    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal)
     let held = UUID(), current = UUID(), later = UUID()
 
     coordinator.enqueue(.finalize(sessionID: held, metadataPolicy: .reject))
@@ -615,7 +613,7 @@ func aPauseDuringTheDispatchGateHoldsAsPausedWithoutAResult() async {
     let eventLog = CoordinatorTestEventLog()
     let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
     let processor = ScriptedSessionProcessingExecutor(scriptedResults: [makeCoordinatorTestCompletedResult()], eventLog: eventLog)
-    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal, resourceHolds: nil)
+    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal)
     let sessionID = UUID()
     await processor.setBeforeGate { coordinator.requestPause() }
 
@@ -649,7 +647,6 @@ func failedFinalizationReleasesClaimWithoutExport() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermalMonitor,
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -678,7 +675,6 @@ func completedFinishLiveRefreshesSavedSessions() async {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     coordinator.enqueue(.finalize(sessionID: UUID(), metadataPolicy: .reject))
     await coordinator.waitUntilIdle()
@@ -705,7 +701,6 @@ func pausedFinishLiveResumesAsStoredFinalization() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermalMonitor,
-        resourceHolds: nil
     )
     let sessionID = UUID()
     coordinator.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
@@ -753,7 +748,6 @@ func cancelledRetryIsHeldAndFollowingRequestIsNotDequeued() async {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let firstSessionID = UUID()
     let nextSessionID = UUID()
@@ -786,7 +780,6 @@ func pausedRetryIsHeldWithoutCallingExecutor() async {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
     effects.onEvent = { event in
@@ -822,7 +815,6 @@ func retryFailureIsForwardedUnchangedWithoutExport() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     var finishedResult: SessionProcessingResult?
     effects.onEvent = { event in
@@ -864,7 +856,6 @@ func postRetryPauseDoesNotHoldOrReplaceFailure() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     effects.onRefreshSavedSessions = { effects.pausesProcessing = true }
     var finishedResult: SessionProcessingResult?
@@ -916,7 +907,6 @@ private func terminalRetryOutcomeWinsOverLatePause(
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
     var finishedEventObserved = false
@@ -986,7 +976,6 @@ func pauseOnFinishedNotificationSkipsAutoExport() async {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
     effects.onEvent = { event in
@@ -1078,7 +1067,6 @@ func processingCompletionPublishesBeforeTaskReleaseThenAllowsIdleRelease() async
         effects: effects,
         processor: processor,
         thermalMonitor: thermalMonitor,
-        resourceHolds: nil
     )
     var drainingObservations: [Bool] = []
     effects.onEvent = { event in
@@ -1111,7 +1099,6 @@ func retainedFinalizeRequestRunsExactlyOneFinalization() async {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -1120,94 +1107,6 @@ func retainedFinalizeRequestRunsExactlyOneFinalization() async {
 
     #expect(await processor.operations() == ["processSession:\(sessionID.uuidString)"])
     #expect(effects.exportedSessionIDs == [sessionID])
-}
-
-@MainActor
-@Test
-func inferenceResourcePressureWhileStoppingHoldsTheFinalizationAndReplaysIt() async throws {
-    let monitor = TestInferenceResourceMonitor(.healthy), eventLog = CoordinatorTestEventLog()
-    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
-    effects.onLiveASRDrainWait = { monitor.setSignal(.pressure); effects.onLiveASRDrainWait = nil }
-    let processor = ScriptedSessionProcessingExecutor(
-        scriptedResults: [makeCoordinatorTestCompletedResult()], eventLog: eventLog)
-    let coordinator = SessionProcessingCoordinator(
-        effects: effects,
-        processor: processor,
-        thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: InferenceResourceHolds(
-            monitor: monitor, release: { eventLog.append("resourceRelease") })
-    )
-    let sessionID = UUID()
-    coordinator.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
-    await coordinator.waitUntilIdle()
-
-    #expect(await processor.operations() == ["cancelLiveTranscription:\(sessionID.uuidString)"])
-    let held = try #require(effects.processingQueue.held.first)
-    #expect(held.holdReason == .inference(.resourcePressure))
-    #expect(held.sessionID == sessionID && held.kind == .finalization)
-    #expect(effects.liveASRCleanupCount == 1 && effects.exportCount == 0)
-
-    monitor.setSignal(.healthy)
-    await coordinator.waitUntilIdle()
-
-    #expect(await processor.operations() == [
-        "cancelLiveTranscription:\(sessionID.uuidString)", "processSession:\(sessionID.uuidString)"
-    ])
-    #expect(effects.exportCount == 1)
-}
-
-@MainActor
-@Test(arguments: [InferenceResourceSignal.pressure, .monitorFailed("QueryMemoryResourceNotification failed (Win32 1234)")], [false, true])
-func inferenceResourceFinalizationPausesAndReplaysWholeAttempt(
-    _ signal: InferenceResourceSignal, _ recoverBeforeReturn: Bool
-) async throws {
-    let monitor = TestInferenceResourceMonitor(.healthy), eventLog = CoordinatorTestEventLog()
-    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
-    let processor = ScriptedSessionProcessingExecutor(
-        scriptedResults: [makeCoordinatorTestCompletedResult()], eventLog: eventLog)
-    let coordinator = SessionProcessingCoordinator(
-        effects: effects,
-        processor: processor,
-        thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: InferenceResourceHolds(
-            monitor: monitor, release: { eventLog.append("resourceRelease") })
-    )
-    let sessionID = UUID()
-    try coordinator.enqueueReprocess(sessionID: sessionID)
-    let operation = "processSession:\(sessionID.uuidString)"
-    var beganCount = 0
-    var heldReason: ProcessingRequestHold?
-    var pausedMessage: String?
-    effects.onEvent = { event in
-        switch event {
-        case .began: beganCount += 1
-            if beganCount == 1 { monitor.setSignal(signal) }
-        case .held(let item):
-            heldReason = item.holdReason
-            if recoverBeforeReturn { monitor.setSignal(.healthy) }
-        case .finished(_, let result) where result?.disposition == .paused: pausedMessage = result?.message
-        default: break
-        }
-    }
-
-    await coordinator.waitUntilIdle()
-    #expect(heldReason == signal.holdReason.map(ProcessingRequestHold.inference) && pausedMessage == signal.holdReason?.finalizationExplanation)
-    if !recoverBeforeReturn {
-        #expect(effects.processingQueue.claimedSessionIDs == Set([sessionID]) && effects.exportCount == 0)
-        monitor.setSignal(.healthy)
-        await coordinator.waitUntilIdle()
-    }
-
-    // The pressure that arrived before processing started holds the request without processing it.
-    #expect(await processor.operations() == ["cancelLiveTranscription:\(sessionID.uuidString)", operation])
-    #expect(await processor.shouldPauseValues() == [false])
-    #expect(effects.processingQueue.held.isEmpty && effects.processingQueue.claimedSessionIDs.isEmpty)
-    #expect(effects.exportCount == 1 && effects.exportedSessionIDs == [sessionID])
-    #expect(eventLog.events.filter { $0 == "resourceRelease" }.count == 1)
-    let releaseIndex = try #require(eventLog.events.firstIndex(of: "resourceRelease"))
-    let secondBeganIndex = try #require(eventLog.events.enumerated()
-        .filter { $0.element == "began:\(sessionID.uuidString)" }.dropFirst().first?.offset)
-    #expect(releaseIndex < secondBeganIndex)
 }
 
 @MainActor
@@ -1224,7 +1123,6 @@ func modelHoldKeepsFIFOOrderAndClaimsUntilTheModelsAreReady() async throws {
     )
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .nominal),
-        resourceHolds: nil
     )
     let first = UUID(), second = UUID(), retry = UUID()
     try coordinator.enqueueReprocess(sessionID: first)
@@ -1265,7 +1163,6 @@ func liveFinalizationHeldForModelsReleasesTheLiveWorker() async {
     )
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .nominal),
-        resourceHolds: nil
     )
     let sessionID = UUID()
     var sessionIDsDuringWait: [Set<UUID>] = []
@@ -1305,7 +1202,6 @@ func modelsReadyDuringLiveWorkerCleanupRunTheHeldFinalization() async {
     )
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .nominal),
-        resourceHolds: nil
     )
     await processor.setDuringLiveCancellation {
         effects.modelsReady = true
@@ -1332,7 +1228,6 @@ func pauseDuringLiveDrainSkipsProcessingAndHoldsTheFinalization() async {
     let processor = ScriptedSessionProcessingExecutor(scriptedResults: [], eventLog: eventLog)
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -1357,7 +1252,6 @@ func durableASRFailureIsProcessedInsteadOfHeldForModels() async {
     processor.probeOutcome.withLock { $0 = .failure }
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -1381,7 +1275,6 @@ private func criticalThermalHoldsOnlyWhenNoDurableFailureIsKnown(probe: Coordina
     processor.probeOutcome.withLock { $0 = probe }
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .critical),
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -1412,7 +1305,7 @@ func aLiveWorkerWaitingForCoolingParksTheFinalizationAndFreesTheQueue() async {
         scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()],
         eventLog: eventLog
     )
-    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal, resourceHolds: nil)
+    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal)
     let first = UUID(), second = UUID()
     effects.liveASRDrainOutcome = .suspendedForCooling
     var heatsOnce = true
@@ -1454,7 +1347,6 @@ func aPauseThatCooledBeforeTheHoldResumesAtOnce() async {
     )
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     let sessionID = UUID()
 
@@ -1476,7 +1368,6 @@ func aDurableFailureWhileThermallyHeldEndsTheRequestFailed() async {
     let processor = ScriptedSessionProcessingExecutor(scriptedResults: [makeCoordinatorTestFailedResult()], eventLog: eventLog)
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .critical),
-        resourceHolds: nil
     )
     let sessionID = UUID()
     coordinator.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
@@ -1503,7 +1394,6 @@ func aLiveFailureBetweenTheProbeReadAndTheHoldIsNotLost() async {
     let processor = ScriptedSessionProcessingExecutor(scriptedResults: [makeCoordinatorTestFailedResult()], eventLog: eventLog)
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .critical),
-        resourceHolds: nil
     )
     let sessionID = UUID()
     await processor.setBeforeProbeResult {
@@ -1533,7 +1423,6 @@ func seriousThermalPacesTheStoredDrain() async {
     )
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .serious),
-        resourceHolds: nil
     )
     let clock = ContinuousClock()
 
@@ -1546,22 +1435,17 @@ func seriousThermalPacesTheStoredDrain() async {
     #expect(await processor.shouldPauseValues() == [false])
 }
 
-/// Memory pressure is active at admission or arrives during the drain; the live call fails durably meanwhile.
+/// A failed durable-failure probe does not prevent finalization from running.
 @MainActor
-@Test(arguments: [true, false])
-func aLiveASRFailureDuringTheWaitBeatsAResourceHold(pressureAtAdmission: Bool) async {
-    let monitor = TestInferenceResourceMonitor(pressureAtAdmission ? .pressure : .healthy)
+@Test
+func aProbeReadErrorDoesNotPreventFinalization() async {
     let eventLog = CoordinatorTestEventLog()
     let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
     let processor = ScriptedSessionProcessingExecutor(
         scriptedResults: [makeCoordinatorTestFailedResult()], eventLog: eventLog)
-    effects.onLiveASRDrainWait = {
-        monitor.setSignal(.pressure)
-        processor.probeOutcome.withLock { $0 = .failure }
-    }
+    processor.probeOutcome.withLock { $0 = .readError }
     let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: InferenceResourceHolds(monitor: monitor, release: { eventLog.append("resourceRelease") })
+        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
     )
     let sessionID = UUID()
 
@@ -1571,57 +1455,6 @@ func aLiveASRFailureDuringTheWaitBeatsAResourceHold(pressureAtAdmission: Bool) a
     #expect(await processor.operations() == ["processSession:\(sessionID.uuidString)"])
     #expect(effects.processingQueue.held.isEmpty)
     #expect(effects.eventOrder.contains("finished:\(sessionID.uuidString):failed"))
-}
-
-/// A probe read error is not a failure: holds apply, and with none processing runs once and reports it.
-@MainActor
-@Test(arguments: [true, false])
-func aProbeReadErrorLeavesTheDecisionToTheHolds(underPressure: Bool) async {
-    let monitor = TestInferenceResourceMonitor(underPressure ? .pressure : .healthy)
-    let eventLog = CoordinatorTestEventLog()
-    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
-    let processor = ScriptedSessionProcessingExecutor(
-        scriptedResults: [makeCoordinatorTestFailedResult()], eventLog: eventLog)
-    processor.probeOutcome.withLock { $0 = .readError }
-    let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: InferenceResourceHolds(monitor: monitor, release: { eventLog.append("resourceRelease") })
-    )
-    let sessionID = UUID()
-
-    coordinator.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
-    await coordinator.waitUntilIdle()
-
-    if underPressure {
-        #expect(await processor.operations() == ["cancelLiveTranscription:\(sessionID.uuidString)"])
-        #expect(effects.processingQueue.held.map(\.holdReason) == [.inference(.resourcePressure)])
-        #expect(effects.queueSnapshots.allSatisfy { $0.countsEachRequestOnce })
-    } else {
-        #expect(await processor.operations() == ["processSession:\(sessionID.uuidString)"])
-        #expect(effects.processingQueue.held.isEmpty)
-        #expect(effects.eventOrder.contains("finished:\(sessionID.uuidString):failed"))
-    }
-}
-
-@MainActor
-@Test
-func pressureArrivingDuringTheProbeHoldsTheFinalization() async {
-    let monitor = TestInferenceResourceMonitor(.healthy), eventLog = CoordinatorTestEventLog()
-    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
-    let processor = ScriptedSessionProcessingExecutor(scriptedResults: [], eventLog: eventLog)
-    await processor.setBeforeProbeResult { monitor.setSignal(.pressure) }
-    let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: InferenceResourceHolds(monitor: monitor, release: { eventLog.append("resourceRelease") })
-    )
-    let sessionID = UUID()
-
-    coordinator.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
-    await coordinator.waitUntilIdle()
-
-    #expect(await processor.operations() == ["cancelLiveTranscription:\(sessionID.uuidString)"])
-    #expect(effects.processingQueue.held.map(\.holdReason) == [.inference(.resourcePressure)])
-    #expect(effects.eventOrder.contains("finished:\(sessionID.uuidString):paused"))
 }
 
 @MainActor
@@ -1635,7 +1468,7 @@ func modelHoldAndThermalHoldResumeOnlyWhenBothAllow() async {
         scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()],
         eventLog: eventLog
     )
-    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal, resourceHolds: nil)
+    let coordinator = SessionProcessingCoordinator(effects: effects, processor: processor, thermalMonitor: thermal)
     let first = UUID(), second = UUID()
 
     coordinator.enqueue(.finalize(sessionID: first, metadataPolicy: .reject))
@@ -1698,7 +1531,6 @@ private func reprocessRefusesEveryOccupiedSession(_ work: ReprocessBusyWork) asy
     )
     let coordinator = SessionProcessingCoordinator(
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair),
-        resourceHolds: nil
     )
     var admissionResult: Result<UUID, SessionProcessingAdmissionError>?
     var countDuringAdmission: (Int, Int)?

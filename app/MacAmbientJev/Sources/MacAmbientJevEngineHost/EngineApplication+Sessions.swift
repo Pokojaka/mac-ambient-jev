@@ -137,7 +137,6 @@ extension EngineApplicationCore: EngineSessionHandling {
                 && inference != nil
                 && processingCount < Self.queueLimit
             let canReprocess = processingAdmissible && !busySession && session.audioSource != nil
-                && monitorFailureError(sessionID: sessionID) == nil
                 && modelPreparationError(sessionID: sessionID) == nil
             let canRetryDecisions = processingAdmissible
                 && !busySession
@@ -441,7 +440,6 @@ extension EngineApplicationCore: EngineSessionHandling {
                 recoveryAction: .inspectSession
             )
         }
-        if let error = monitorFailureError(sessionID: sessionID) { throw error }
         if let error = modelPreparationError(sessionID: sessionID) { throw error }
         _ = try requireConfiguredInference(stage: .finalization)
 

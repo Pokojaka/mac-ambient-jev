@@ -87,8 +87,8 @@ func heldRequestsResumeAtTheFrontInOriginalOrder() throws {
     let firstHeldSessionID = UUID()
     let secondHeldSessionID = UUID()
     try queue.enqueue(request(pendingSessionID))
-    queue.hold(request(firstHeldSessionID), reason: .inference(.resourcePressure))
-    queue.hold(request(secondHeldSessionID), reason: .inference(.resourcePressure))
+    queue.hold(request(firstHeldSessionID), reason: .inference(.thermal))
+    queue.hold(request(secondHeldSessionID), reason: .inference(.thermal))
 
     let resumed = queue.resumeHeld(activeInferenceHold: nil, releasesPauses: false, pausesProcessing: false)
     #expect(resumed)

@@ -1,5 +1,6 @@
 import Foundation
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 import MacAmbientJevONNX
 
 public enum PortableModelKind: String, CaseIterable, Sendable, Equatable {
@@ -89,8 +90,7 @@ public struct PortableModelPreparationService: Sendable {
         let silero = configuration.sileroModelURL
         let sileroGuidance = configuration.sileroGuidance
         let clauseTaggerGuidance = configuration.clauseTaggerGuidance
-        let qwen = configuration.qwen3ModelDirectory
-        let qwenSize = configuration.qwen3Size
+        let haas = configuration.haasModelDirectory
 
         var steps = [
             Step(
@@ -113,11 +113,13 @@ public struct PortableModelPreparationService: Sendable {
             Step(
                 model: .asr,
                 validate: {
-                    try Self.verify(.asr, directory: qwen, files: qwenSize.manifestEntry.files, guidance: Self.downloadGuidance)
+                    try Self.verify(.asr, directory: haas, files: try HaasASRModel.manifest().files, guidance: Self.downloadGuidance)
                 },
                 load: {
-                    try await Self.load(.asr, path: qwen.path) {
-                        let engine = ONNXQwen3ASREngine(modelDirectory: qwen, size: qwenSize, intraOpThreads: threads)
+                    try await Self.load(.asr, path: haas.path) {
+                        let engine = HaasASREngine(intraOpThreads: threads) {
+                            HaasASRModelFiles(verifiedDirectory: haas)
+                        }
                         try await engine.prepare()
                         await engine.unload()
                     }

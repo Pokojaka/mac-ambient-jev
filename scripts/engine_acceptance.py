@@ -38,8 +38,6 @@ EXPECTED_SETTINGS: dict[str, Any] = {
     "schema_version": 1,
     "source": "microphone",
     "device": {"kind": "default"},
-    "asr_size": "0.6b",
-    "execution_provider": "cpu",
     "threads": 1,
     "low_heat": False,
     "decisions_enabled": False,
@@ -1781,13 +1779,11 @@ def _resolve_executable(candidate: Path) -> Path:
     return executable
 
 
-def _full_model_settings(asr_size: str, threads: int) -> dict[str, Any]:
+def _full_model_settings(threads: int) -> dict[str, Any]:
     return {
         "schema_version": 1,
         "source": "microphone",
         "device": {"kind": "default"},
-        "asr_size": asr_size,
-        "execution_provider": "cpu",
         "threads": threads,
         "low_heat": False,
         "decisions_enabled": True,
@@ -1941,12 +1937,11 @@ def run_full_model_scenario(
     helper: Any,
     environment: dict[str, str],
     expected_model: str,
-    asr_size: str,
     label: str,
     owner: Path,
 ) -> dict[str, Any]:
     root = _make_root(owner, f"{label}-engine-root")
-    settings = _full_model_settings(asr_size, threads)
+    settings = _full_model_settings(threads)
     engine_session_dir: Path
     session_id: str
     transcript_rows: list[dict[str, Any]]
@@ -2088,16 +2083,15 @@ def run_full_model(
     helper = _load_process_recording_acceptance()
     try:
         environment = os.environ.copy()
-        models = helper.require_model_environment(environment)
+        helper.require_model_environment(environment)
         fixture_frames, duration_ms, _ = _validate_speech_fixture(helper, fixture)
         executable = _resolve_executable(executable)
         process_recording = helper.require_executable(process_recording.resolve(strict=True), "ProcessRecording executable")
-        expected_model = helper.expected_asr_model(models[helper.QWEN3_SIZE_VARIABLE])
+        expected_model = helper.expected_asr_model()
     except helper.AcceptanceFailure as error:
         raise AcceptanceError(str(error)) from error
     if threads <= 0:
         raise AcceptanceError("--threads must be a positive integer")
-    asr_size = models[helper.QWEN3_SIZE_VARIABLE]
     temporary_parent: str | None = None
     if os.name == "nt":
         temporary_parent = str(_resolve_path(Path(tempfile.gettempdir()), strict=True))
@@ -2124,7 +2118,7 @@ def run_full_model(
             run_full_model_scenario(
                 executable, process_recording, f32_path, source_wav, source_frames,
                 rate, channels, duration_ms, threads, helper,
-                environment, expected_model, asr_size, label, owner,
+                environment, expected_model, label, owner,
             )
     print("acceptance=passed")
 

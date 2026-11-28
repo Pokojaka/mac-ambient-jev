@@ -255,7 +255,7 @@ struct MeasureLiveLatencyCommand {
         liveState.begin(sessionID: sessionID)
         let coordinator = LiveTranscriptionCoordinator(
             state: liveState, effects: effects, processor: processor,
-            thermalMonitor: MacThermalMonitor(), resourceMonitor: nil,
+            thermalMonitor: MacThermalMonitor(),
             sleep: { try await Task.sleep(for: $0) }
         )
         try await coordinator.startVAD(sessionID: sessionID, checkpoint: checkpoint) { segmentationRunID in

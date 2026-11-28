@@ -6,17 +6,6 @@ public enum EngineSource
     [WireValue("system_audio")] SystemAudio,
 }
 
-public enum EngineASRSize
-{
-    [WireValue("0.6b")] Small,
-    [WireValue("1.7b")] Large,
-}
-
-public enum EngineExecutionProvider
-{
-    [WireValue("cpu")] Cpu,
-}
-
 public enum EngineDeviceKind
 {
     [WireValue("default")] Default,

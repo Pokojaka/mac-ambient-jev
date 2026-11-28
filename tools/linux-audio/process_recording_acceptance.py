@@ -23,21 +23,23 @@ from typing import Any
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 WINDOWS_DOC = REPOSITORY_ROOT / "docs" / "windows.md"
-QWEN3_MANIFEST = (
+HAAS_MANIFEST = (
     REPOSITORY_ROOT
-    / "app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json"
+    / "app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
 )
 
 SILERO_VARIABLE = "MAC_AMBIENT_JEV_SILERO_MODEL"
-QWEN3_DIRECTORY_VARIABLE = "QWEN3_ASR_ONNX_MODEL_DIRECTORY"
-QWEN3_SIZE_VARIABLE = "QWEN3_ASR_ONNX_MODEL_SIZE"
+HAAS_DIRECTORY_VARIABLE = "HAAS_ASR_ONNX_MODEL_DIRECTORY"
 CLAUSE_TAGGER_VARIABLE = "MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY"
 MODEL_VARIABLES = (
     SILERO_VARIABLE,
-    QWEN3_DIRECTORY_VARIABLE,
-    QWEN3_SIZE_VARIABLE,
+    HAAS_DIRECTORY_VARIABLE,
     CLAUSE_TAGGER_VARIABLE,
 )
+ASR_ENGINE = "onnxruntime-haas-tdt"
+ASR_MODEL = "Sanami/haas-ja-onnx/int8dyn"
+ASR_VERSION_PREFIX = "haas-ja-v1.0@"
+ONNX_RUNTIME_VERSION = "1.31.0"
 
 THREADS = 2
 MAX_CER = 0.15
@@ -51,7 +53,7 @@ SAMPLE_RATE = 16_000
 # pipeline.started runs key -> (stage name in processing.run.* payloads, expected provenance engine)
 STAGES = {
     "segmentation": ("segmentation", "onnxruntime-silero-vad"),
-    "asr": ("asr", "onnxruntime-qwen3-asr"),
+    "asr": ("asr", ASR_ENGINE),
     "clause_boundary": ("clauseBoundary", None),
     "content_priority": ("contentPriority", None),
 }
@@ -99,13 +101,7 @@ def require_model_environment(environment: dict[str, str]) -> dict[str, str]:
         value = environment.get(name)
         require(value is not None and value != "", f"{name} is required")
         values[name] = value
-    require(
-        values[QWEN3_SIZE_VARIABLE] in {"0.6b", "1.7b"},
-        f"{QWEN3_SIZE_VARIABLE} must be exactly 0.6b or 1.7b",
-    )
     for name in MODEL_VARIABLES:
-        if name == QWEN3_SIZE_VARIABLE:
-            continue
         path = Path(values[name])
         require(path.is_absolute(), f"{name} must be an absolute path")
         if name == SILERO_VARIABLE:
@@ -155,10 +151,17 @@ def inspect_fixture(fixture: Path, expected_sha256: str, expected_samples: int) 
     return round(expected_samples * 1000 / SAMPLE_RATE)
 
 
-def expected_asr_model(size: str, manifest: Path = QWEN3_MANIFEST) -> str:
-    entry = load_json(manifest).get(size)
-    require(isinstance(entry, dict), f"{manifest} has no model size {size}")
-    return f"{entry['repository']}@{entry['commit']}"
+def expected_asr_model(manifest: Path = HAAS_MANIFEST) -> str:
+    entry = load_json(manifest)
+    require(isinstance(entry, dict), f"{manifest} has an invalid Haas ASR model identity")
+    commit = entry.get("commit")
+    require(
+        entry.get("repository") == "Sanami/haas-ja-onnx"
+        and isinstance(commit, str)
+        and re.fullmatch(r"[0-9a-f]{40}", commit) is not None,
+        f"{manifest} has an invalid Haas ASR model identity",
+    )
+    return f"{ASR_MODEL}@{commit}"
 
 
 # --- subprocess -------------------------------------------------------------
@@ -369,7 +372,11 @@ def check_runs(
             require(isinstance(provenance.get("model"), str) and provenance["model"] != "",
                     f"{key} decision run needs a model identity")
         if key == "asr":
-            require(provenance["model"] == expected_model, f"ASR model must be {expected_model}")
+            model, commit = expected_model.rsplit("@", 1)
+            require(provenance["model"] == model, f"ASR model must be {model}")
+            expected_version = f"{ASR_VERSION_PREFIX}{commit}+onnxruntime@{ONNX_RUNTIME_VERSION}"
+            require(provenance["version"] == expected_version,
+                    f"ASR version must be {expected_version}")
             require(provenance["configuration"].get("intra_op_threads") == str(threads),
                     f"ASR intra_op_threads must be {threads}")
         run_ids[key] = run_id
@@ -410,12 +417,12 @@ def check_session(
 def run_acceptance(
     executable: Path, evaluator: Path, fixture: Path, work: Path, environment: dict[str, str]
 ) -> dict[str, Any]:
-    models = require_model_environment(environment)
+    require_model_environment(environment)
     require_executable(executable, "executable")
     require_executable(evaluator, "evaluator")
     reference, fixture_sha256, samples = load_reference()
     duration_ms = inspect_fixture(fixture, fixture_sha256, samples)
-    expected_model = expected_asr_model(models[QWEN3_SIZE_VARIABLE])
+    expected_model = expected_asr_model()
 
     sessions_root = work / "sessions"
     sessions_root.mkdir(parents=True)
@@ -471,7 +478,7 @@ def main(argv: list[str]) -> int:
                         help="release MacAmbientJevProcessRecording (absolute path)")
     parser.add_argument("--evaluator", type=Path, required=True,
                         help="release MacAmbientJevEvaluateASR (absolute path)")
-    parser.add_argument("--fixture", type=Path, required=True, help="qwen3_asr_voicevox_long.wav")
+    parser.add_argument("--fixture", type=Path, required=True, help="long VOICEVOX WAV fixture")
     arguments = parser.parse_args(argv)
     work = Path(tempfile.mkdtemp(prefix="process-recording-acceptance-"))
     try:

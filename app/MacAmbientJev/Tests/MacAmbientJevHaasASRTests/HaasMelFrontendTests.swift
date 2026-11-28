@@ -17,7 +17,7 @@ struct HaasMelFrontendTests {
             forResource: "haas_mel_golden", withExtension: "json", subdirectory: "Resources"
         ))
         let golden = try JSONDecoder().decode(HaasMelGolden.self, from: Data(contentsOf: goldenURL))
-        let wavURL = try SpeechFixtures.wavURL(named: "qwen3_asr_voicevox_short")
+        let wavURL = try SpeechFixtures.wavURL(named: "voicevox_short")
         let wav = try Data(contentsOf: wavURL)
         #expect(try FileSHA256.hexDigest(ofFileAt: wavURL) == "2dc561b78aed55815183f51ad66e1733909bdcefccd7f745e7cf0c64eecbb0e9")
         try #require(wav.count >= 44 + 32_000)

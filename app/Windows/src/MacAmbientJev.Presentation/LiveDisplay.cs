@@ -51,10 +51,8 @@ public sealed partial class LiveViewModel
                 return transcript.Tail is { Rows.Length: > 0 } ? "保存済み文字起こしを表示中" : null;
             return state.Engine?.Screen switch
             {
-                null or EngineScreen.Idle => null,
-                EngineScreen.Live => "ライブ（暫定）",
-                EngineScreen.Finalizing => "確定処理中",
-                EngineScreen.Finalized => "確定済み",
+                null or EngineScreen.Idle or EngineScreen.Live or EngineScreen.Finalized => null,
+                EngineScreen.Finalizing => "残りを処理中",
                 var screen => throw new InvalidOperationException($"Unknown engine screen: {screen}.")
             };
         }

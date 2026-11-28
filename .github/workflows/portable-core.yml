@@ -11,6 +11,7 @@ on:
       - 'app/MacAmbientJev/Sources/MacAmbientJevEngine/**'
       - 'app/MacAmbientJev/Sources/CONNXRuntime/**'
       - 'app/MacAmbientJev/Sources/MacAmbientJevONNX/**'
+      - 'app/MacAmbientJev/Sources/MacAmbientJevHaasASR/**'
       - 'app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/**'
       - 'app/MacAmbientJev/Sources/CMiniaudio/**'
       - 'app/MacAmbientJev/Sources/CWindowsAudio/**'
@@ -29,9 +30,6 @@ on:
       - 'scripts/test_fetch_silero_vad.py'
       - 'scripts/fetch_clause_tagger.py'
       - 'scripts/test_fetch_clause_tagger.py'
-      - 'scripts/fetch_qwen3_asr_tokenizer.py'
-      - 'scripts/test_fetch_qwen3_asr_tokenizer.py'
-      - 'scripts/generate_qwen3_tokenizer_fixture.py'
       - 'scripts/pinned_download.py'
       - 'scripts/test_pinned_download.py'
       - 'scripts/generate_silero_speech_fixture.py'
@@ -41,11 +39,14 @@ on:
       - 'scripts/test_export_clause_tagger_onnx.py'
       - 'tools/clause-tagger-export/**'
       - 'scripts/test-windows.ps1'
+      - 'scripts/engine_acceptance.py'
+      - 'scripts/test_engine_acceptance.py'
       - 'scripts/stage-windows-engine.ps1'
       - 'scripts/stage-windows-app.ps1'
       - 'scripts/build-windows-shell.ps1'
-      - 'scripts/fetch_qwen3_asr_model.py'
-      - 'scripts/test_fetch_qwen3_asr_model.py'
+      - 'scripts/fetch_haas_asr_model.py'
+      - 'scripts/test_fetch_haas_asr_model.py'
+      - 'scripts/generate_haas_asr_fixtures.py'
       - 'app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/**'
       - 'tools/linux-audio/process_recording_acceptance.py'
       - 'tools/linux-audio/tests/fake_process_recording.py'
@@ -70,6 +71,7 @@ on:
       - 'app/MacAmbientJev/Sources/MacAmbientJevEngine/**'
       - 'app/MacAmbientJev/Sources/CONNXRuntime/**'
       - 'app/MacAmbientJev/Sources/MacAmbientJevONNX/**'
+      - 'app/MacAmbientJev/Sources/MacAmbientJevHaasASR/**'
       - 'app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/**'
       - 'app/MacAmbientJev/Sources/CMiniaudio/**'
       - 'app/MacAmbientJev/Sources/CWindowsAudio/**'
@@ -88,9 +90,6 @@ on:
       - 'scripts/test_fetch_silero_vad.py'
       - 'scripts/fetch_clause_tagger.py'
       - 'scripts/test_fetch_clause_tagger.py'
-      - 'scripts/fetch_qwen3_asr_tokenizer.py'
-      - 'scripts/test_fetch_qwen3_asr_tokenizer.py'
-      - 'scripts/generate_qwen3_tokenizer_fixture.py'
       - 'scripts/pinned_download.py'
       - 'scripts/test_pinned_download.py'
       - 'scripts/generate_silero_speech_fixture.py'
@@ -100,11 +99,14 @@ on:
       - 'scripts/test_export_clause_tagger_onnx.py'
       - 'tools/clause-tagger-export/**'
       - 'scripts/test-windows.ps1'
+      - 'scripts/engine_acceptance.py'
+      - 'scripts/test_engine_acceptance.py'
       - 'scripts/stage-windows-engine.ps1'
       - 'scripts/stage-windows-app.ps1'
       - 'scripts/build-windows-shell.ps1'
-      - 'scripts/fetch_qwen3_asr_model.py'
-      - 'scripts/test_fetch_qwen3_asr_model.py'
+      - 'scripts/fetch_haas_asr_model.py'
+      - 'scripts/test_fetch_haas_asr_model.py'
+      - 'scripts/generate_haas_asr_fixtures.py'
       - 'app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/**'
       - 'tools/linux-audio/process_recording_acceptance.py'
       - 'tools/linux-audio/tests/fake_process_recording.py'
@@ -247,12 +249,6 @@ jobs:
           set -euo pipefail
           model="$(python3 scripts/fetch_silero_vad.py)"
           printf 'MAC_AMBIENT_JEV_SILERO_MODEL=%s\n' "$model" >> "$GITHUB_ENV"
-      - name: Fetch Qwen3-ASR tokenizer
-        shell: bash
-        run: |
-          set -euo pipefail
-          tokenizer="$(python3 scripts/fetch_qwen3_asr_tokenizer.py)"
-          printf 'MAC_AMBIENT_JEV_QWEN3_TOKENIZER=%s\n' "$tokenizer" >> "$GITHUB_ENV"
       - name: Fetch clause tagger model
         shell: bash
         run: |
@@ -269,7 +265,7 @@ jobs:
           python3 -B scripts/test_fetch_onnxruntime.py
           python3 -B scripts/test_fetch_silero_vad.py
           python3 -B scripts/test_fetch_clause_tagger.py
-          python3 -B scripts/test_fetch_qwen3_asr_tokenizer.py
+          python3 -B scripts/test_fetch_haas_asr_model.py
           python3 -B scripts/test_pinned_download.py
           python3 -B scripts/test_generate_silero_reference.py
           python3 -B scripts/test_export_clause_tagger_onnx.py
@@ -305,11 +301,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            .build/qwen3-asr-models
-            .build/qwen3-asr-tokenizer
+            .build/haas-asr-model
             .build/silero-vad
             .build/clause-tagger-onnx
-          key: models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json', 'app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/clause_tagger_model.json', 'scripts/fetch_qwen3_asr_model.py', 'scripts/fetch_qwen3_asr_tokenizer.py', 'scripts/fetch_silero_vad.py', 'scripts/fetch_clause_tagger.py', 'scripts/pinned_download.py') }}
+          key: models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json', 'app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/clause_tagger_model.json', 'scripts/fetch_haas_asr_model.py', 'scripts/fetch_silero_vad.py', 'scripts/fetch_clause_tagger.py', 'scripts/pinned_download.py') }}
       - name: Fetch models (hashes are verified on cache hits), run numerical suites and acceptance driver
         run: bash scripts/verify_portable.sh --full-model
       - name: Save model directories
@@ -317,8 +312,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            .build/qwen3-asr-models
-            .build/qwen3-asr-tokenizer
+            .build/haas-asr-model
             .build/silero-vad
             .build/clause-tagger-onnx
           key: ${{ steps.model-directories.outputs.cache-primary-key }}
@@ -484,11 +478,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            .build/qwen3-asr-models
-            .build/qwen3-asr-tokenizer
             .build/silero-vad
             .build/clause-tagger-onnx
-          key: models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json', 'app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/clause_tagger_model.json', 'scripts/fetch_qwen3_asr_model.py', 'scripts/fetch_qwen3_asr_tokenizer.py', 'scripts/fetch_silero_vad.py', 'scripts/fetch_clause_tagger.py', 'scripts/pinned_download.py') }}
+          key: models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/clause_tagger_model.json', 'scripts/fetch_silero_vad.py', 'scripts/fetch_clause_tagger.py', 'scripts/pinned_download.py') }}
       # Full-build artifacts rely on GitHub's stable workspace layout; never restore across OS/arch/toolchain.
       - name: Cache SwiftPM build
         id: swiftpm-build
@@ -552,8 +544,6 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
-            .build/qwen3-asr-models
-            .build/qwen3-asr-tokenizer
             .build/silero-vad
             .build/clause-tagger-onnx
           key: ${{ steps.model-directories.outputs.cache-primary-key }}

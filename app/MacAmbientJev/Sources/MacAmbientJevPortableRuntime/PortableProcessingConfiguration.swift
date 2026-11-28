@@ -17,14 +17,12 @@ public enum PortableProcessingConfigurationError: Error, LocalizedError, Equatab
 /// The typed inputs of one portable processing run. Resolving them reads no model; `PortableSessionEngineBundle` loads.
 public struct PortableProcessingConfiguration: Sendable, Equatable {
     public static let sileroModelKey = "MAC_AMBIENT_JEV_SILERO_MODEL"
-    public static let qwen3DirectoryKey = "QWEN3_ASR_ONNX_MODEL_DIRECTORY"
-    public static let qwen3SizeKey = "QWEN3_ASR_ONNX_MODEL_SIZE"
+    public static let haasModelDirectoryKey = "HAAS_ASR_ONNX_MODEL_DIRECTORY"
     public static let clauseTaggerDirectoryKey = "MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY"
     public static let maximumThreads = 4
 
     public let sileroModelURL: URL
-    public let qwen3ModelDirectory: URL
-    public let qwen3Size: Qwen3ASRModelSize
+    public let haasModelDirectory: URL
     /// Non-nil exactly when decisions are requested.
     public let clauseTaggerModelDirectory: URL?
     /// Threads for ASR and the clause tagger. The VAD always uses one.
@@ -36,16 +34,14 @@ public struct PortableProcessingConfiguration: Sendable, Equatable {
 
     public init(
         sileroModelURL: URL,
-        qwen3ModelDirectory: URL,
-        qwen3Size: Qwen3ASRModelSize,
+        haasModelDirectory: URL,
         clauseTaggerModelDirectory: URL?,
         threads: Int,
         sileroGuidance: String,
         clauseTaggerGuidance: String
     ) {
         self.sileroModelURL = sileroModelURL
-        self.qwen3ModelDirectory = qwen3ModelDirectory
-        self.qwen3Size = qwen3Size
+        self.haasModelDirectory = haasModelDirectory
         self.clauseTaggerModelDirectory = clauseTaggerModelDirectory
         self.threads = threads
         self.sileroGuidance = sileroGuidance
@@ -62,15 +58,13 @@ public struct PortableProcessingConfiguration: Sendable, Equatable {
     ) throws -> PortableProcessingConfiguration {
         let threads = try validatedThreads(threads, logicalCPUCount: logicalCPUCount)
         let sileroModelURL = try existingPath(environment, key: sileroModelKey, isDirectory: false)
-        let qwen3ModelDirectory = try existingPath(environment, key: qwen3DirectoryKey, isDirectory: true)
-        let qwen3Size = try qwen3Size(environment)
+        let haasModelDirectory = try existingPath(environment, key: haasModelDirectoryKey, isDirectory: true)
         let clauseTaggerModelDirectory = withDecisions
             ? try existingPath(environment, key: clauseTaggerDirectoryKey, isDirectory: true)
             : nil
         return PortableProcessingConfiguration(
             sileroModelURL: sileroModelURL,
-            qwen3ModelDirectory: qwen3ModelDirectory,
-            qwen3Size: qwen3Size,
+            haasModelDirectory: haasModelDirectory,
             clauseTaggerModelDirectory: clauseTaggerModelDirectory,
             threads: threads,
             sileroGuidance: "python3 scripts/fetch_silero_vad.py を実行し、出力されたファイルを \(sileroModelKey) の指す場所に置く",
@@ -89,18 +83,6 @@ public struct PortableProcessingConfiguration: Sendable, Equatable {
             )
         }
         return threads
-    }
-
-    private static func qwen3Size(_ environment: [String: String]) throws -> Qwen3ASRModelSize {
-        guard let value = environment[qwen3SizeKey] else {
-            throw PortableProcessingConfigurationError.invalidEnvironment(key: qwen3SizeKey, reason: "必須です")
-        }
-        guard let size = Qwen3ASRModelSize(rawValue: value) else {
-            throw PortableProcessingConfigurationError.invalidEnvironment(
-                key: qwen3SizeKey, reason: "0.6b または 1.7b を指定してください（指定: \(value)）"
-            )
-        }
-        return size
     }
 
     private static func existingPath(_ environment: [String: String], key: String, isDirectory: Bool) throws -> URL {

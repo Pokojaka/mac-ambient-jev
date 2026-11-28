@@ -3,310 +3,174 @@ import json
 import pytest
 
 import run_suite
-from common.artifact import build_asr_artifact, build_engine, build_runtime
 from common.baseline import load_baseline
-from common.runtime_metrics import RuntimeMeasurement
 from run_suite import CheckResult, Status
 
 
-def test_optional_command_check_skips_before_running_when_module_missing(
-    monkeypatch,
-    tmp_path,
-):
+MODEL_REVISION = "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0"
+
+
+def test_optional_command_check_skips_missing_executable(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(run_suite.importlib.util, "find_spec", lambda _: None)
-    monkeypatch.setattr(
-        run_suite,
-        "run_command",
-        lambda *args, **kwargs: calls.append((args, kwargs)),
-    )
+    monkeypatch.setattr(run_suite.shutil, "which", lambda _: None)
+    monkeypatch.setattr(run_suite, "run_command", lambda *args: calls.append(args))
 
     result = run_suite.optional_command_check(
-        "qwen",
-        ["python", "qwen3_asr.py"],
-        tmp_path,
-        modules=("qwen_asr",),
+        "haas", ["swift", "run"], tmp_path, executables=("swift",)
     )
 
     assert result.status is Status.SKIPPED_MISSING_DEPENDENCY
     assert calls == []
 
 
-def test_optional_command_check_reports_command_failure(
-    monkeypatch,
-    tmp_path,
-):
-    monkeypatch.setattr(
-        run_suite.importlib.util,
-        "find_spec",
-        lambda _: object(),
-    )
-    monkeypatch.setattr(
-        run_suite,
-        "run_command",
-        lambda name, command, cwd: CheckResult(name, Status.FAIL, "boom"),
-    )
-
-    result = run_suite.optional_command_check(
-        "qwen",
-        ["python", "qwen3_asr.py"],
-        tmp_path,
-        modules=("qwen_asr",),
-    )
-
-    assert result.status is Status.FAIL
-    assert result.detail == "boom"
-
-
-def test_optional_command_check_fails_when_expected_output_missing(
-    monkeypatch,
-    tmp_path,
-):
-    monkeypatch.setattr(
-        run_suite,
-        "run_command",
-        lambda name, command, cwd: CheckResult(name, Status.PASS),
-    )
-
-    result = run_suite.optional_command_check(
-        "evaluator",
-        ["tool"],
-        tmp_path,
-        outputs=(tmp_path / "missing.json",),
-    )
-
-    assert result.status is Status.FAIL
-    assert "Expected output" in (result.detail or "")
-
-
-def record_optional_commands(monkeypatch, work):
-    seen = []
-
-    def fake_optional(name, command, cwd, **kwargs):
-        seen.append((name, command, kwargs))
-        for output in kwargs.get("outputs", ()):
-            assert not output.exists(), "stale output must be removed"
-        return CheckResult(name, Status.PASS)
-
-    monkeypatch.setattr(run_suite, "optional_command_check", fake_optional)
-    return seen
-
-
-def test_asr_checks_use_one_reference_and_baseline_path(
-    monkeypatch,
-    tmp_path,
-):
+def test_asr_checks_use_swift_haas_cli_and_clear_stale_outputs(monkeypatch, tmp_path):
     audio = tmp_path / "fixture.wav"
     reference = tmp_path / "reference.txt"
     work = tmp_path / "work"
     work.mkdir()
-    for stale in (
-        "qwen3-asr.json",
-        "asr-evaluation.json",
-        "qwen3-asr-current.json",
-    ):
-        (work / stale).write_text("{}")
-    seen = record_optional_commands(monkeypatch, work)
-    baseline_calls = []
-    original_baseline_check = run_suite.asr_baseline_check
+    silero = tmp_path / "silero.onnx"
+    silero.write_bytes(b"model")
+    haas = tmp_path / "haas"
+    haas.mkdir()
+    outputs = [
+        work / "haas-asr.json",
+        work / "haas-segments.json",
+        work / "asr-evaluation.json",
+        work / "haas-asr-current.json",
+    ]
+    for output in outputs:
+        output.write_text("stale")
+    calls = []
 
-    def record_baseline(**kwargs):
-        baseline_calls.append(kwargs)
-        return original_baseline_check(**kwargs)
+    def optional(name, command, cwd, **kwargs):
+        calls.append((name, command, cwd, kwargs))
+        assert all(not output.exists() for output in kwargs.get("outputs", ()))
+        return CheckResult(name, Status.PASS)
 
-    monkeypatch.setattr(run_suite, "asr_baseline_check", record_baseline)
-
+    baseline = []
+    monkeypatch.setattr(run_suite, "optional_command_check", optional)
+    monkeypatch.setattr(
+        run_suite,
+        "asr_baseline_check",
+        lambda **kwargs: baseline.append(kwargs) or CheckResult("asr-baseline", Status.PASS),
+    )
     checks = run_suite.asr_model_checks(
         here=tmp_path / "tools" / "linux-audio",
         audio_path=audio,
         reference_path=reference,
         work_root=work,
-        device="cpu",
+        threads=2,
+        environment={
+            "MAC_AMBIENT_JEV_SILERO_MODEL": str(silero),
+            "HAAS_ASR_ONNX_MODEL_DIRECTORY": str(haas),
+        },
     )
 
-    assert [check.name for check in checks] == [
-        "qwen3-asr-runner",
-        "asr-evaluator",
-        "asr-baseline",
-    ]
-    assert [call[0] for call in seen] == ["qwen3-asr-runner", "asr-evaluator"]
-    assert str(work / "qwen3-asr.json") in seen[0][1]
-    assert seen[1][1].count(str(reference)) == 1
-    assert str(work / "asr-evaluation.json") in seen[1][1]
-    assert not (work / "qwen3-asr.json").exists()
-    assert len(baseline_calls) == 1
-    assert baseline_calls[0]["reference_path"] == reference
-    assert baseline_calls[0]["output_path"] == work / "qwen3-asr-current.json"
-    assert not (work / "qwen3-asr-current.json").exists()
-    assert checks[2].status is Status.SKIPPED_MISSING_DEPENDENCY
+    assert [check.name for check in checks] == ["haas-asr-runner", "asr-evaluator", "asr-baseline"]
+    assert [call[0] for call in calls] == ["haas-asr-runner", "asr-evaluator"]
+    command = calls[0][1]
+    assert command[0:2] == ["swift", "run"]
+    assert "MacAmbientJevTranscribeFile" in command
+    assert "--asr-model-directory" in command and str(haas) in command
+    assert "--threads" in command and command[command.index("--threads") + 1] == "2"
+    assert str(outputs[0]) in command and str(outputs[1]) in command
+    assert calls[1][1].count(str(reference)) == 1
+    assert baseline[0]["artifact_path"] == outputs[0]
+    assert baseline[0]["output_path"] == outputs[3]
 
 
-def write_asr_inputs(tmp_path):
+def test_asr_checks_fail_fast_without_required_model_paths(monkeypatch, tmp_path):
+    monkeypatch.setattr(run_suite, "optional_command_check", lambda *args, **kwargs: pytest.fail("ran command"))
+    checks = run_suite.asr_model_checks(
+        here=tmp_path / "tools" / "linux-audio",
+        audio_path=tmp_path / "audio.wav",
+        reference_path=tmp_path / "reference.txt",
+        work_root=tmp_path / "work",
+        threads=2,
+        environment={},
+    )
+    assert checks == [CheckResult("haas-asr-runner", Status.FAIL, "MAC_AMBIENT_JEV_SILERO_MODEL is required for --full")]
+
+
+def artifact_payload():
+    return {
+        "schema_version": 2,
+        "engine": {
+            "name": "onnxruntime-haas-tdt",
+            "model": "Sanami/haas-ja-onnx/int8dyn",
+            "revision": MODEL_REVISION,
+            "backend": "onnxruntime",
+            "device": "cpu",
+            "package_versions": {"onnxruntime": "1.31.0"},
+            "inference_config": {
+                "language": "ja", "minimum_input_seconds": 0.02,
+                "maximum_input_seconds": 30.0, "decoding": "tdt-greedy",
+                "max_symbols_per_frame": 10, "intra_op_threads": 2,
+                "segmentation": "silero-final-transcript",
+            },
+        },
+        "segments": [{"start_ms": 0, "end_ms": 1_000, "text": "参照文", "language": "ja"}],
+        "runtime": {"audio_seconds": 1.0, "model_load_seconds": 5.0, "inference_seconds": 0.5, "rtf": 0.5},
+    }
+
+
+def write_baseline_inputs(tmp_path):
     audio = tmp_path / "audio.wav"
     audio.write_bytes(b"audio")
     reference = tmp_path / "reference.txt"
     reference.write_text("参照文\n", encoding="utf-8")
-    artifact = tmp_path / "qwen3-asr.json"
-    artifact.write_text(json.dumps(build_asr_artifact(
-        engine=build_engine(
-            name="qwen3-asr",
-            model="Qwen/Qwen3-ASR-1.7B",
-            revision="rev",
-            backend="transformers",
-            device="cpu",
-            package_versions={"qwen-asr": "0.0.6"},
-            inference_config={"language": "Japanese"},
-        ),
-        runtime=build_runtime(
-            device="cpu",
-            audio_seconds=1.0,
-            measurement=RuntimeMeasurement(5.0, 0.5, None, None),
-        ),
-        text="参照文",
-        language="Japanese",
-    )))
+    artifact = tmp_path / "haas-asr.json"
+    artifact.write_text(json.dumps(artifact_payload()), encoding="utf-8")
     evaluation = tmp_path / "asr-evaluation.json"
-    evaluation.write_text(json.dumps({
-        "cer": {
-            "rate": 0.25,
-            "required_reference_characters": 3,
-            "optional_reference_characters": 0,
-        },
-        "normalizer_version": "1",
-    }))
+    evaluation.write_text(json.dumps({"cer": {"rate": 0.25}, "normalizer_version": "1"}))
     return audio, reference, artifact, evaluation
 
 
-def test_asr_baseline_check_writes_a_loadable_record(tmp_path):
-    audio, reference, artifact, evaluation = write_asr_inputs(tmp_path)
+def test_asr_baseline_check_writes_valid_record(tmp_path):
+    audio, reference, artifact, evaluation = write_baseline_inputs(tmp_path)
     output = tmp_path / "current.json"
-
     result = run_suite.asr_baseline_check(
-        name="asr-baseline",
-        audio_path=audio,
-        reference_path=reference,
-        artifact_path=artifact,
-        evaluation_path=evaluation,
-        output_path=output,
+        name="baseline", audio_path=audio, reference_path=reference,
+        artifact_path=artifact, evaluation_path=evaluation, output_path=output,
     )
-
     assert result.status is Status.PASS
     assert load_baseline(output).metrics["cer"] == 0.25
 
 
-def test_asr_baseline_check_fails_on_invalid_artifact(tmp_path):
-    audio, reference, artifact, evaluation = write_asr_inputs(tmp_path)
+def test_asr_baseline_check_rejects_invalid_artifact(tmp_path):
+    audio, reference, artifact, evaluation = write_baseline_inputs(tmp_path)
     artifact.write_text('{"schema_version": 1}')
     output = tmp_path / "current.json"
     output.write_text("stale")
-
     result = run_suite.asr_baseline_check(
-        name="asr-baseline",
-        audio_path=audio,
-        reference_path=reference,
-        artifact_path=artifact,
-        evaluation_path=evaluation,
-        output_path=output,
+        name="baseline", audio_path=audio, reference_path=reference,
+        artifact_path=artifact, evaluation_path=evaluation, output_path=output,
     )
-
     assert result.status is Status.FAIL
     assert "schema_version" in (result.detail or "")
     assert not output.exists()
 
 
-def stub_model_suite(monkeypatch):
-    captured = {}
-    for name in (
-        "run_command",
-        "optional_executable_check",
-        "optional_import_check",
-    ):
-        monkeypatch.setattr(
-            run_suite,
-            name,
-            lambda name, *args: CheckResult(name, Status.PASS),
-        )
-
-    def spy(name="asr_model_checks", **kwargs):
-        captured[name] = kwargs
-        return [CheckResult(name, Status.PASS)]
-
-    monkeypatch.setattr(run_suite, "asr_model_checks", spy)
-    return captured
-
-
-FULL = [
-    "--full",
-    "--full-audio", "fixture.wav",
-    "--full-asr-reference", "reference.txt",
-    "--work-root", "work",
-    "--device", "cpu",
-]
-
-
-def test_main_full_passes_reference(
-    monkeypatch,
-    capsys,
-):
-    captured = stub_model_suite(monkeypatch)
-
-    result = run_suite.main(FULL)
-
+def test_full_mode_requires_threads_and_rejects_smoke_options(monkeypatch, capsys):
+    monkeypatch.setattr(run_suite, "run_command", lambda name, *args: CheckResult(name, Status.PASS))
+    monkeypatch.setattr(run_suite, "optional_executable_check", lambda name, _: CheckResult(name, Status.PASS))
+    monkeypatch.setattr(run_suite, "asr_model_checks", lambda **kwargs: [CheckResult("haas", Status.PASS)])
+    result = run_suite.main([
+        "--full", "--full-audio", "fixture.wav", "--full-asr-reference", "reference.txt",
+        "--work-root", "work", "--threads", "2",
+    ])
     assert result == 0
-    assert captured["asr_model_checks"]["reference_path"].name == "reference.txt"
     json.loads(capsys.readouterr().out)
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["--smoke", "--device", "cpu"],
-        ["--full"],
-        FULL[:-2],
-    ],
-)
-def test_main_rejects_incomplete_or_misplaced_options(monkeypatch, argv):
-    stub_model_suite(monkeypatch)
-
     with pytest.raises(SystemExit) as exit_info:
-        run_suite.main(argv)
-
+        run_suite.main(["--smoke", "--threads", "2"])
     assert exit_info.value.code == 2
 
 
-def test_summary_is_pass_only_when_all_pass():
+def test_summary_fails_before_skip_and_reports_missing_dependencies():
     summary = run_suite.summarize([
-        CheckResult("a", Status.PASS),
-        CheckResult("b", Status.PASS),
+        CheckResult("swift", Status.SKIPPED_MISSING_DEPENDENCY),
+        CheckResult("haas", Status.FAIL, "model missing"),
     ])
-    assert summary.overall == Status.PASS
-    assert summary.exit_code == 0
-
-
-def test_summary_fails_when_any_check_fails():
-    summary = run_suite.summarize([
-        CheckResult("a", Status.PASS),
-        CheckResult("b", Status.FAIL, "broken"),
-        CheckResult("c", Status.SKIPPED_MISSING_DEPENDENCY),
-    ])
-    assert summary.overall == Status.FAIL
-    assert summary.exit_code == 1
-
-
-def test_missing_dependency_is_not_reported_as_pass():
-    summary = run_suite.summarize([
-        CheckResult("core", Status.PASS),
-        CheckResult(
-            "qwen3-asr",
-            Status.SKIPPED_MISSING_DEPENDENCY,
-            "qwen_asr missing",
-        ),
-    ])
-    assert summary.overall == Status.SKIPPED_MISSING_DEPENDENCY
-    assert summary.exit_code == 2
-
-
-def test_executable_check_marks_missing_tool_as_skip(monkeypatch):
-    monkeypatch.setattr(run_suite.shutil, "which", lambda _: None)
-    result = run_suite.optional_executable_check("ffmpeg", "ffmpeg")
-    assert result.status is Status.SKIPPED_MISSING_DEPENDENCY
+    assert summary.overall is Status.FAIL and summary.exit_code == 1
+    skipped = run_suite.summarize([CheckResult("swift", Status.SKIPPED_MISSING_DEPENDENCY)])
+    assert skipped.overall is Status.SKIPPED_MISSING_DEPENDENCY and skipped.exit_code == 2

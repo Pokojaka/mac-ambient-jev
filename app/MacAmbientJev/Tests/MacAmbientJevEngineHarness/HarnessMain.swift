@@ -74,11 +74,10 @@ struct HarnessMain {
         }
 
         let transport = EngineTransport(source: source, sink: sink, limits: .production)
-        let resourceMonitor = HarnessResourceMonitor()
         let application = EngineApplication(
             configuration: EngineApplicationConfiguration(
                 paths: paths,
-                logicalCPUCount: logicalCPUCount, resourceMonitor: resourceMonitor,
+                logicalCPUCount: logicalCPUCount,
                 sleep: { try await Task.sleep(for: $0) },
                 shutdownPauseTimeout: .seconds(30), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,
@@ -107,20 +106,6 @@ struct HarnessMain {
         return engineExit.processExitCode
     }
 }
-
-/// The harness drives a fixture through the engine and has no memory pressure to report.
-private final class HarnessResourceMonitor: InferenceResourceMonitoring {
-    var signal: InferenceResourceSignal { .healthy }
-
-    @MainActor
-    func observeChanges(
-        _ onChange: @escaping @MainActor @Sendable () -> Void
-    ) -> any InferenceResourceObservation {
-        HarnessEmptyResourceObservation()
-    }
-}
-
-private final class HarnessEmptyResourceObservation: InferenceResourceObservation {}
 
 private enum HarnessInferenceSelection: Equatable {
     case deterministic
@@ -358,9 +343,7 @@ struct HarnessPortableInferenceProvider: EngineInferenceProviding {
 
     private func validate(settings: EngineSettings) throws {
         let mismatch: String?
-        if settings.asrSize.rawValue != configuration.qwen3Size.rawValue {
-            mismatch = "ASR size does not match the portable model configuration"
-        } else if settings.threads != threads {
+        if settings.threads != threads {
             mismatch = "Thread count does not match --threads"
         } else if !settings.decisionsEnabled {
             mismatch = "Portable harness inference requires decisions to be enabled"

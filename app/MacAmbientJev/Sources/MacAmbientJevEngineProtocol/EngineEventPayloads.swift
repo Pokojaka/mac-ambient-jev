@@ -272,16 +272,12 @@ public struct EngineFailure: Codable, Equatable, Sendable {
 
 public struct EngineCapabilities: Codable, Equatable, Sendable {
     public let sources: [EngineSource]
-    public let asrSizes: [EngineASRSize]
-    public let executionProviders: [EngineExecutionProvider]
     public let maximumThreads: Int
     public let automaticInputVolume: EngineUnavailableCapability
     public let thermalMonitoring: EngineUnavailableCapability
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case sources
-        case asrSizes = "asr_sizes"
-        case executionProviders = "execution_providers"
         case maximumThreads = "maximum_threads"
         case automaticInputVolume = "automatic_input_volume"
         case thermalMonitoring = "thermal_monitoring"
@@ -289,22 +285,14 @@ public struct EngineCapabilities: Codable, Equatable, Sendable {
 
     public init(
         sources: [EngineSource],
-        asrSizes: [EngineASRSize],
-        executionProviders: [EngineExecutionProvider],
         maximumThreads: Int,
         automaticInputVolume: EngineUnavailableCapability,
         thermalMonitoring: EngineUnavailableCapability
     ) throws {
         try enginePayloadRequire(!sources.isEmpty, "sources must not be empty")
-        try enginePayloadRequire(!asrSizes.isEmpty, "asr_sizes must not be empty")
-        try enginePayloadRequire(!executionProviders.isEmpty, "execution_providers must not be empty")
         try enginePayloadRequireUnique(sources.map(\.rawValue), "sources")
-        try enginePayloadRequireUnique(asrSizes.map(\.rawValue), "asr_sizes")
-        try enginePayloadRequireUnique(executionProviders.map(\.rawValue), "execution_providers")
         try enginePayloadRequire((1...4).contains(maximumThreads), "maximum_threads must be between 1 and 4")
         self.sources = sources
-        self.asrSizes = asrSizes
-        self.executionProviders = executionProviders
         self.maximumThreads = maximumThreads
         self.automaticInputVolume = automaticInputVolume
         self.thermalMonitoring = thermalMonitoring
@@ -314,8 +302,6 @@ public struct EngineCapabilities: Codable, Equatable, Sendable {
         let container = try engineContainer(decoder, keyedBy: CodingKeys.self)
         try self.init(
             sources: container.decode([EngineSource].self, forKey: .sources),
-            asrSizes: container.decode([EngineASRSize].self, forKey: .asrSizes),
-            executionProviders: container.decode([EngineExecutionProvider].self, forKey: .executionProviders),
             maximumThreads: container.decode(Int.self, forKey: .maximumThreads),
             automaticInputVolume: container.decode(EngineUnavailableCapability.self, forKey: .automaticInputVolume),
             thermalMonitoring: container.decode(EngineUnavailableCapability.self, forKey: .thermalMonitoring)
@@ -325,8 +311,6 @@ public struct EngineCapabilities: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(sources, forKey: .sources)
-        try container.encode(asrSizes, forKey: .asrSizes)
-        try container.encode(executionProviders, forKey: .executionProviders)
         try container.encode(maximumThreads, forKey: .maximumThreads)
         try container.encode(automaticInputVolume, forKey: .automaticInputVolume)
         try container.encode(thermalMonitoring, forKey: .thermalMonitoring)

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 @testable import MacAmbientJevPortableRuntime
 
 private final class ProgressLog: @unchecked Sendable {
@@ -96,9 +97,8 @@ struct PortableModelPreparationTests {
             downloadedRoot: URL(fileURLWithPath: "/downloaded", isDirectory: true)
         )
         #expect(layout.sileroModelURL.path == "/bundled/silero/\(SileroVADModel.revision)/silero_vad_16k_op15.onnx")
-        for size in Qwen3ASRModelSize.allCases {
-            #expect(layout.qwen3Directory(size: size).path == "/downloaded/qwen3-asr-\(size.rawValue)-int4-\(size.commit)")
-        }
+        let manifest = try HaasASRModel.manifest()
+        #expect(try layout.haasDirectory().path == "/downloaded/haas-ja-onnx-int8dyn-\(manifest.commit)")
         let source = try ClauseTaggerManifest.bundled().source
         #expect(source.commit == "5c0213592cf8d59fc0b665183ab7536ddde05d1f")
         #expect(try layout.clauseTaggerDirectory().path == "/bundled/clause-tagger/\(source.commit)/clause-tagger-onnx")
@@ -110,15 +110,14 @@ struct PortableModelPreparationTests {
             downloadedRoot: URL(fileURLWithPath: "/models", isDirectory: true)
         )
         let withDecisions = try PortableProcessingConfiguration.installed(
-            layout: layout, qwen3Size: .large, threads: 2, logicalCPUCount: 8, withDecisions: true
+            layout: layout, threads: 2, logicalCPUCount: 8, withDecisions: true
         )
         #expect(withDecisions.clauseTaggerModelDirectory == (try layout.clauseTaggerDirectory()))
-        #expect(withDecisions.qwen3Size == .large)
         #expect(withDecisions.threads == 2)
         #expect(PortableModelPreparationService.steps(for: withDecisions).map(\.model) == [.vad, .asr, .clauseTagger])
 
         let without = try PortableProcessingConfiguration.installed(
-            layout: layout, qwen3Size: .small, threads: 1, logicalCPUCount: 8, withDecisions: false
+            layout: layout, threads: 1, logicalCPUCount: 8, withDecisions: false
         )
         #expect(without.clauseTaggerModelDirectory == nil)
         #expect(PortableModelPreparationService.steps(for: without).map(\.model) == [.vad, .asr])
@@ -126,13 +125,13 @@ struct PortableModelPreparationTests {
         for threads in [0, 5] {
             #expect(throws: PortableProcessingConfigurationError.self) {
                 try PortableProcessingConfiguration.installed(
-                    layout: layout, qwen3Size: .small, threads: threads, logicalCPUCount: 8, withDecisions: false
+                    layout: layout, threads: threads, logicalCPUCount: 8, withDecisions: false
                 )
             }
         }
         #expect(throws: PortableProcessingConfigurationError.self) {
             try PortableProcessingConfiguration.installed(
-                layout: layout, qwen3Size: .small, threads: 3, logicalCPUCount: 2, withDecisions: false
+                layout: layout, threads: 3, logicalCPUCount: 2, withDecisions: false
             )
         }
     }
@@ -143,8 +142,7 @@ struct PortableModelPreparationTests {
         let tagger = root.appending(path: "clause-tagger", directoryHint: .isDirectory)
         let configuration = PortableProcessingConfiguration(
             sileroModelURL: root.appending(path: "silero/model.onnx"),
-            qwen3ModelDirectory: root.appending(path: "qwen3", directoryHint: .isDirectory),
-            qwen3Size: .small,
+            haasModelDirectory: root.appending(path: "haas", directoryHint: .isDirectory),
             clauseTaggerModelDirectory: tagger,
             threads: 1,
             sileroGuidance: "s",
@@ -172,7 +170,7 @@ struct PortableModelPreparationTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let layout = PortableInstalledModelLayout(bundledRoot: root, downloadedRoot: root)
         let configuration = try PortableProcessingConfiguration.installed(
-            layout: layout, qwen3Size: .small, threads: 1, logicalCPUCount: 4, withDecisions: true
+            layout: layout, threads: 1, logicalCPUCount: 4, withDecisions: true
         )
         do {
             try await PortableModelPreparationService().prepare(configuration: configuration, onProgress: { _ in })
@@ -195,7 +193,7 @@ struct PortableModelPreparationTests {
         )
         try Data(repeating: 0x41, count: Int(SileroVADModel.manifestFile.byteCount)).write(to: layout.sileroModelURL)
         let configuration = try PortableProcessingConfiguration.installed(
-            layout: layout, qwen3Size: .small, threads: 1, logicalCPUCount: 4, withDecisions: false
+            layout: layout, threads: 1, logicalCPUCount: 4, withDecisions: false
         )
         do {
             try await PortableModelPreparationService().prepare(configuration: configuration, onProgress: { _ in })
@@ -211,7 +209,7 @@ struct PortableModelPreparationTests {
     @Test(
         .enabled(
             if: ProcessInfo.processInfo.environment["RUN_MODEL_TESTS"] == "1",
-            "Set RUN_MODEL_TESTS=1 and the portable model environment variables to load the real models."
+            "Set RUN_MODEL_TESTS=1 and HAAS_ASR_ONNX_MODEL_DIRECTORY to load the real models."
         )
     )
     func preparesTheRealModels() async throws {

@@ -37,10 +37,6 @@ This repository contains:
 Both are distributed under the Apache License, Version 2.0 (see LICENSE).
 ```
 
-## Qwen3-ASR tokenizer
-
-`scripts/fetch_qwen3_asr_tokenizer.py` は Hugging Face の [`andrewleech/qwen3-asr-1.7b-onnx`](https://huggingface.co/andrewleech/qwen3-asr-1.7b-onnx/tree/df916193ac67e59347769891a21e10d81d12acdd)（commit `df916193ac67e59347769891a21e10d81d12acdd`）から `tokenizer.json`（SHA-256 `bd2a97b55c8f7f9c328c73ee9b9178771037e9f566dfca8e238a063d41cbac92`）を取得します。このファイルは Qwen (Alibaba Cloud) の Qwen3-ASR の tokenizer で、Apache License, Version 2.0 です（<https://www.apache.org/licenses/LICENSE-2.0>）。リポジトリには含めず、実行時に取得します。PortableRuntime の `Qwen3ASRTokenDecoder` は、そこから `model.vocab` と `added_tokens` を読んで token id を text に戻します。
-
 ## meeting-transcriber
 
 Repository: `pasrom/meeting-transcriber`
@@ -86,7 +82,7 @@ SOFTWARE.
 サイズ: `159626085` bytes; SHA-256: `7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b`
 展開先 root の `LICENSE` と `ThirdPartyNotices.txt` は保持します。固定情報と取得手順は [docs/windows.md#onnx-runtime](docs/windows.md#onnx-runtime) を参照してください。
 
-macOS app の Haas-ja-v1.0 `int8dyn` ASR と、Linux / Windows portable engine の Qwen3-ASR、Silero VAD、clause tagger は ONNX Runtime C API の CPU Execution Provider を使います。
+macOS app と Linux / Windows portable engine の Haas-ja-v1.0 `int8dyn` ASR、Silero VAD、clause tagger は ONNX Runtime C API の CPU Execution Provider を使います。
 
 macOS app は Microsoft ONNX Runtime 1.31.0 の `Contents/Frameworks/libonnxruntime.1.dylib` を同梱します。SDK root の `LICENSE` と `ThirdPartyNotices.txt` は `Contents/Resources/onnxruntime/` に変更せずコピーし、SDK original は変更しません。app 内の dylib copy は app signing 前に local identity で再署名します。ONNX Runtime の attribution と license はこれらの同梱 notices を参照してください。
 

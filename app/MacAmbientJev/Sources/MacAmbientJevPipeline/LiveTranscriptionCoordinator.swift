@@ -75,9 +75,6 @@ public final class LiveTranscriptionCoordinator {
     private let processor: any LiveTranscriptionExecuting
     private let thermalMonitor: any ThermalMonitoring
     private let sleep: @MainActor (Duration) async throws -> Void
-    private let resourceMonitor: (any InferenceResourceMonitoring)?
-    private var resourceObservation: (any InferenceResourceObservation)? = nil
-    private var resourceSuspensions: Set<UUID> = []
     private var vadSession: (sessionID: UUID, session: any LiveVADProcessing)?
     private var vadTask: Task<Void, Never>?
     private var vadTaskID: UUID?
@@ -98,19 +95,13 @@ public final class LiveTranscriptionCoordinator {
         effects: any LiveTranscriptionEffects,
         processor: any LiveTranscriptionExecuting,
         thermalMonitor: any ThermalMonitoring,
-        resourceMonitor: (any InferenceResourceMonitoring)?,
         sleep: @escaping @MainActor (Duration) async throws -> Void
     ) {
         self.state = state
         self.effects = effects
         self.processor = processor
         self.thermalMonitor = thermalMonitor
-        self.resourceMonitor = resourceMonitor
         self.sleep = sleep
-        self.resourceObservation = resourceMonitor?.observeChanges { [weak self] in
-            guard let self, let sessionID = self.effects?.recordingSessionID else { return }
-            _ = self.suspendForResources(sessionID: sessionID)
-        }
     }
 
     public var isASRIdle: Bool {
@@ -140,7 +131,6 @@ public final class LiveTranscriptionCoordinator {
         checkpoint: AudioCheckpoint,
         makeSession: (String) async throws -> any LiveVADProcessing
     ) async throws {
-        guard !suspendForResources(sessionID: sessionID) else { return }
         let effects = requiredEffects
         state.vadFailureText = nil
         state.vadSegmentCount = 0
@@ -182,8 +172,6 @@ public final class LiveTranscriptionCoordinator {
             await processor.cancelLiveTranscription(sessionID: sessionID)
             return
         }
-        guard !resourceSuspensions.contains(sessionID) else { return }
-
         // Installed only now: a later recording may own the slot by the time a slow factory returns.
         vadSession = (sessionID, session)
         vadStopRequested = false
@@ -206,8 +194,7 @@ public final class LiveTranscriptionCoordinator {
     }
 
     public func finishVAD(sessionID: UUID, checkpoint: AudioCheckpoint) async {
-        guard !resourceSuspensions.contains(sessionID),
-              let active = vadSession, active.sessionID == sessionID else { return }
+        guard let active = vadSession, active.sessionID == sessionID else { return }
         do {
             // Sealed before the EOF flush, completed only after every emitted segment is saved. A recorded
             // failure leaves the segmentation open, so stop reopens the sessions and surfaces the failure.
@@ -290,7 +277,7 @@ public final class LiveTranscriptionCoordinator {
             )
 
             // Stop drains the live worker in place. Without complete live segmentation there is no worker to keep.
-            if vadFailureText != nil || resourceSuspensions.contains(sessionID) {
+            if vadFailureText != nil {
                 cleanup(sessionID: sessionID)
                 await processor.cancelLiveTranscription(sessionID: sessionID)
             }
@@ -436,7 +423,6 @@ public final class LiveTranscriptionCoordinator {
         }
         asrTasks.removeValue(forKey: sessionID)
         asrTaskIDs.removeValue(forKey: sessionID)
-        resourceSuspensions.remove(sessionID)
         thermalSuspensions.remove(sessionID)
         gatedSessions.remove(sessionID)
         state.cleanup(sessionID: sessionID)
@@ -459,19 +445,6 @@ public final class LiveTranscriptionCoordinator {
         return effects
     }
 
-    private func suspendForResources(sessionID: UUID) -> Bool {
-        if resourceSuspensions.contains(sessionID) { return true }
-        guard let reason = resourceMonitor?.signal.holdReason else { return false }
-        resourceSuspensions.insert(sessionID)
-        state.recordFailure(
-            sessionID: sessionID, message: reason.liveExplanation, discardQueued: true
-        )
-        vadStopRequested = true
-        vadSleepTask?.cancel()
-        requiredEffects.liveDidChange(.recognitionFailed(sessionID, reason.liveExplanation))
-        return true
-    }
-
     private func runVADLoop(sessionID: UUID) async {
         while !vadStopRequested,
               let pollingEffects = effects,
@@ -488,7 +461,6 @@ public final class LiveTranscriptionCoordinator {
 
             do {
                 let checkpoint = try await effects.committedLiveCheckpoint()
-                guard !suspendForResources(sessionID: sessionID) else { return }
                 let progress = try await active.session.processAvailable(checkpoint: checkpoint)
                 state.vadSegmentCount = progress.totalSegmentCount
                 effects.liveDidChange(.vadProgress(sessionID, progress))
@@ -559,7 +531,6 @@ public final class LiveTranscriptionCoordinator {
             }
             guard state.failure(sessionID: sessionID) == nil else { break }
 
-            guard !suspendForResources(sessionID: sessionID) else { break }
             guard !Task.isCancelled, asrTaskIDs[sessionID] == taskID else { return }
             guard let batch = state.dequeue(sessionID: sessionID) else { break }
             while true {

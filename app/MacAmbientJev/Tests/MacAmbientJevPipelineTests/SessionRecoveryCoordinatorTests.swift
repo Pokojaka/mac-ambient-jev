@@ -196,7 +196,6 @@ private func makeRecoveryCoordinator(
         effects: effects,
         processor: executor,
         thermalMonitor: RecoveryTestThermalMonitor(),
-        resourceHolds: nil
     )
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 
 /// Fetches the configured ASR files that are missing or have the wrong size. Files with the pinned size are
 /// not hashed here; `PortableModelPreparationService` verifies every file before loading.
@@ -9,8 +10,8 @@ public enum PortableModelDownloads {
         transport: any ModelDownloadTransport,
         onProgress: @escaping @Sendable (ModelDownloadProgress) -> Void
     ) async throws {
-        let directory = configuration.qwen3ModelDirectory
-        let entry = configuration.qwen3Size.manifestEntry
+        let directory = configuration.haasModelDirectory
+        let entry = try HaasASRModel.manifest()
         guard !isPresent(entry, in: directory) else { return }
         do {
             try SessionFileAccess.createDirectory(directory, relativeTo: directory)

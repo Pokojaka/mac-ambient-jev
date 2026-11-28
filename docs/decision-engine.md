@@ -1,6 +1,6 @@
 # 発話文の境界・優先度判定
 
-境界判定と優先度判定の単位は BTSJ 発話文（以下「発話文」）です。保存形式・コード上の `clause` / `節` はこの発話文単位を識別し、別の節分割器を意味しません。境界、継続、フィラー・相槌除去範囲、優先度は app bundle に同梱したローカル Core ML モデル（clause tagger。Linux / Windows は同じ重みの ONNX モデル）だけが判定し、ネットワークを使いません。録音、VAD、ASR、フィラー・相槌除去、発話文判定は端末内で動作します。確定処理のローカル必須 pipeline は VAD（segmentation）→ ASR の2段階で、判定段階は任意です。初回のライブ・確定処理で任意の判定エンジン初期化または判定呼出しが失敗した場合は対象を保留として保存し、別の方式で補いません。明示的な判定再試行と未公開判定 run の復旧では、新たに要求した判定の失敗を保留にせず処理を失敗させます。
+境界判定と優先度判定の単位は BTSJ 発話文（以下「発話文」）です。保存形式・コード上の `clause` / `節` はこの発話文単位を識別し、別の節分割器を意味しません。境界、継続、フィラー・相槌除去範囲、優先度は macOS では app bundle 同梱のローカル Core ML モデル、Linux / Windows では同じ重みのローカル ONNX モデルだけが判定し、ネットワークを使いません。録音、VAD、ASR、フィラー・相槌除去、発話文判定は端末内で動作します。確定処理のローカル必須 pipeline は VAD（segmentation）→ ASR の2段階で、判定段階は任意です。初回のライブ・確定処理で任意の判定エンジン初期化または判定呼出しが失敗した場合は対象を保留として保存し、別の方式で補いません。明示的な判定再試行と未公開判定 run の復旧では、新たに要求した判定の失敗を保留にせず処理を失敗させます。
 
 ## 処理の流れ
 
@@ -100,7 +100,7 @@ session 作成後に graph の入出力 metadata を完全一致で検証しま�
 
 `DecisionProviderFactory` は loaded provider と identity を一度だけ cache し、`localModelIdentity()` は同じ cache の identity を返して推論を行いません。[ProcessRecording CLI](../app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/main.swift) の portable path は `PortableSessionEngineBundle` を使い、判定無効の bundle は tagger を構築しません。
 
-PortableRuntime の `PortableProcessingConfiguration.resolve` は環境変数（`MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` は判定を要求したときだけ必須）と `--threads` の値を型付きの設定にします。変数の欠落・空・相対パス・存在しないパス・不正な model size・範囲外のスレッド数は明確なエラーで、モデルは読みません。`PortableSessionEngineBundle` は設定から Silero VAD（1スレッド）と Qwen3 ASR を構成し、判定要求時だけ `ONNXClauseTagger` を `DecisionProviderFactory` に包んで作り、`SessionProcessingEngines` と `ContentPriorityAccess` として渡します。ASR と tagger のモデルは初回利用時にロードされます。
+PortableRuntime の `PortableProcessingConfiguration.resolve` は環境変数（`MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` は判定を要求したときだけ必須）と `--threads` の値を型付きの設定にします。変数の欠落・空・相対パス・存在しないパス・範囲外のスレッド数は明確なエラーで、モデルは読みません。`PortableSessionEngineBundle` は設定から Silero VAD（1スレッド）と共通の Haas-ja-v1.0 ASR を構成し、判定要求時だけ `ONNXClauseTagger` を `DecisionProviderFactory` に包んで作り、`SessionProcessingEngines` と `ContentPriorityAccess` として渡します。ASR と tagger のモデルは初回利用時にロードされます。
 
 ### 符号化と推論
 

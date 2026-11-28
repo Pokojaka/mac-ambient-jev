@@ -17,7 +17,8 @@ import process_recording_acceptance as acceptance
 MODE_VARIABLE = "FAKE_PROCESS_RECORDING_MODE"
 DURATION_MS = 18_464
 FRAMES = 295_424
-MODEL = "andrewleech/qwen3-asr-0.6b-onnx@4fc24a1402e74db89c4d2ef256875e71680128c4"
+MODEL, MODEL_COMMIT = acceptance.expected_asr_model().rsplit("@", 1)
+MODEL_VERSION = f"haas-ja-v1.0@{MODEL_COMMIT}+onnxruntime@1.31.0"
 WRONG_TEXT = "あいうえおかきくけこさしすせそたちつてと" * 3
 
 
@@ -33,8 +34,10 @@ def good_segments(text: str) -> list[dict]:
     ]
 
 
-def provenance(engine: str, model: str, configuration: dict | None = None) -> dict:
-    return {"engine": engine, "model": model, "version": "1", "configuration": configuration or {}}
+def provenance(
+    engine: str, model: str, configuration: dict | None = None, version: str = "1"
+) -> dict:
+    return {"engine": engine, "model": model, "version": version, "configuration": configuration or {}}
 
 
 def build_session(session: Path, audio: Path, session_id: str, mode: str, segments: list[dict]) -> None:
@@ -50,7 +53,8 @@ def build_session(session: Path, audio: Path, session_id: str, mode: str, segmen
     }), encoding="utf-8")
     runs = {
         "segmentation": ("segmentation", provenance("onnxruntime-silero-vad", "silero_vad.onnx")),
-        "asr": ("asr", provenance("onnxruntime-qwen3-asr", MODEL, {"intra_op_threads": "2"})),
+        "asr": ("asr", provenance(
+            "onnxruntime-haas-tdt", MODEL, {"intra_op_threads": "2"}, MODEL_VERSION)),
         "clause_boundary": ("clauseBoundary", provenance(
             "coreml-clause-tagger" if mode == "coreml_decision" else "onnxruntime-clause-tagger", "tagger")),
         "content_priority": ("contentPriority", provenance("onnxruntime-clause-tagger", "tagger")),

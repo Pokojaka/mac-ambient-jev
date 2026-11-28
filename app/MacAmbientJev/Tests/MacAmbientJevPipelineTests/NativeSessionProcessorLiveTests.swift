@@ -284,7 +284,7 @@ private func makeStopFixture(asr: ScriptedStopASR) async throws -> StopFixture {
     let effects = await StopTestEffects(sessionID: sessionID)
     let live = await LiveTranscriptionCoordinator(
         state: LiveTranscriptionState(), effects: effects, processor: processor,
-        thermalMonitor: PublishedRetryNoThermalMonitor(), resourceMonitor: nil,
+        thermalMonitor: PublishedRetryNoThermalMonitor(),
         sleep: { _ in try await Task.sleep(for: .seconds(3_600)) }
     )
     try await live.startVAD(sessionID: sessionID, checkpoint: checkpoint) { runID in
@@ -368,7 +368,7 @@ func aVADThatFailedDoesNotCertifySegmentationAndStopReplaysTheStoredVAD() async 
     let pollSleep = FirstPollOnlySleep()
     let live = await LiveTranscriptionCoordinator(
         state: liveState, effects: effects, processor: processor,
-        thermalMonitor: PublishedRetryNoThermalMonitor(), resourceMonitor: nil,
+        thermalMonitor: PublishedRetryNoThermalMonitor(),
         sleep: { _ in try await pollSleep.sleep() }
     )
     try await live.startVAD(sessionID: sessionID, checkpoint: checkpoint) { runID in
@@ -596,7 +596,7 @@ func coolingAfterStopContinuesTheSameGeneration() async throws {
     let thermal = StopThermalMonitor(.critical)
     let effects = StopQueueEffects()
     let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: fixture.processor, thermalMonitor: thermal, resourceHolds: nil
+        effects: effects, processor: fixture.processor, thermalMonitor: thermal
     )
 
     coordinator.enqueue(.finalize(sessionID: fixture.sessionID, metadataPolicy: .reject))
@@ -621,7 +621,7 @@ func aModelHoldAfterStopContinuesTheSameGeneration() async throws {
     let effects = StopQueueEffects()
     effects.modelsReady = false
     let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.nominal), resourceHolds: nil
+        effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.nominal)
     )
 
     coordinator.enqueue(.finalize(sessionID: fixture.sessionID, metadataPolicy: .reject))
@@ -650,7 +650,7 @@ func heldReprocessContinuesItsOwnGeneration() async throws {
     }
     let effects = StopQueueEffects()
     let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: fixture.processor, thermalMonitor: thermal, resourceHolds: nil
+        effects: effects, processor: fixture.processor, thermalMonitor: thermal
     )
     let requestID = try coordinator.enqueueReprocess(sessionID: fixture.sessionID)
     await coordinator.waitUntilIdle()
@@ -701,7 +701,7 @@ func reprocessHeldBeforeItsGenerationStillReplaces() async throws {
     let effects = StopQueueEffects()
     effects.modelsReady = false
     let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.nominal), resourceHolds: nil
+        effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.nominal)
     )
     let requestID = try coordinator.enqueueReprocess(sessionID: fixture.sessionID)
     await coordinator.waitUntilIdle()
@@ -738,7 +738,7 @@ func aDurableASRFailureIsReportedFailedUnderCriticalThermalNotHeld() async throw
     defer { try? FileManager.default.removeItem(at: fixture.root) }
     let effects = StopQueueEffects()
     let coordinator = SessionProcessingCoordinator(
-        effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.critical), resourceHolds: nil
+        effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.critical)
     )
 
     coordinator.enqueue(.finalize(sessionID: fixture.sessionID, metadataPolicy: .reject))
@@ -827,7 +827,7 @@ func aBatchStoppedByHeatResumesItsOwnSegmentsWhileALaterSegmentWaitsForItsBatch(
     let effects = StopTestEffects(sessionID: sessionID)
     let live = LiveTranscriptionCoordinator(
         state: liveState, effects: effects, processor: processor,
-        thermalMonitor: thermal, resourceMonitor: nil, sleep: { _ in await coolingWait.run() }
+        thermalMonitor: thermal, sleep: { _ in await coolingWait.run() }
     )
     coolingWait.action = {
         await live.enqueue(sessionID: sessionID, segments: [segment(4)], checkpoint: laterCheckpoint)
@@ -1542,7 +1542,6 @@ private func publishedRetryRemainsCompletedAfterLatePause(_ latePause: Published
         effects: effects,
         processor: fixture.processor,
         thermalMonitor: PublishedRetryNoThermalMonitor(),
-        resourceHolds: nil
     )
     var completionMetadata: ProcessingMetadata?
     var completionMetadataLoadError: String?
