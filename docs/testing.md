@@ -298,9 +298,9 @@ ONNX Runtime SDK の取得には Python 3.12 以上が必要です。macOS SDK �
 
 cache hit は dependency resolution、build、test、app build を省略しません。`verify-v1-app` は `fetch_clause_tagger.load_manifest('coreml')` の `source.commit` から `.build/clause-tagger/<source.commit>` path と `clause-tagger-coreml-<commit>` key を作って restore し、restore prefix は使いません。build 時の fetcher は cache hit でも常に実行され、各 file の byte 数と SHA-256 を検証します。ClauseTagger cache は app verification 成功後の `main` push かつ restore miss の場合だけ保存します。job は実行ごとに「MacAmbientJev Local Signing」という自己署名証明書を一時 keychain に作ります。Mac CI は Haas model cache を持たず、gated Haas model tests も実行しません。
 
-### Mac 専用 Haas ASR テスト
+### Haas ASR テスト
 
-[`MacAmbientJevHaasASR`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASRModel.swift) とその tests は macOS 専用で、Core / ONNX に依存します。app は [`SessionProcessingEngines.production(models:)`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/SessionProcessingEngines.swift) から [`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) を使い、[`MacModelStore`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/MacModelStore.swift) が検証した pinned model directory を渡します。app の model 取得・検証は `ModelPreparer` と `MacModelProvisioning` を通ります。
+[`MacAmbientJevHaasASR`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASRModel.swift) とその tests は macOS / Windows / Linux で定義され、Core / ONNX に依存します。app は [`SessionProcessingEngines.production(models:)`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/SessionProcessingEngines.swift) から [`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) を使い、[`MacModelStore`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/MacModelStore.swift) が検証した pinned model directory を渡します。app の model 取得・検証は `ModelPreparer` と `MacModelProvisioning` を通ります。
 
 [`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) は ONNX Runtime の CPU 実行、`ORT_ENABLE_ALL`、intra-op 4 / inter-op 1 で動く actor です。encoder の channel-major 出力は frame-major に転置し、TDT greedy decoding 中の recurrent state は ONNX Runtime value のまま次 step に渡します。`unload()` は prepare generation を無効化して pending prepare を cancel し、読み込み済み graph を解放します。
 

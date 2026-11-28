@@ -489,6 +489,8 @@ targets += [
         swiftSettings: onnxRuntimeIncludeSwiftSettings
     )
 ]
+#endif
+
 targets += [
     .target(
         name: "MacAmbientJevHaasASR",
@@ -503,7 +505,6 @@ targets += [
         swiftSettings: onnxRuntimeIncludeSwiftSettings
     )
 ]
-#endif
 
 var processRecordingDependencies: [Target.Dependency] = [
     "MacAmbientJevCore",
