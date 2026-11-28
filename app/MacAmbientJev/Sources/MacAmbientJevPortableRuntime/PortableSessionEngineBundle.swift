@@ -1,5 +1,6 @@
 import Foundation
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 import MacAmbientJevONNX
 import MacAmbientJevPipeline
 
@@ -18,11 +19,9 @@ public struct PortableSessionEngineBundle: Sendable {
         try SileroVADModel.validate(at: configuration.sileroModelURL)
         let vadEnvironment = try ONNXEnvironment.shared()
         let engines = SessionProcessingEngines(
-            asr: ONNXQwen3ASREngine(
-                modelDirectory: configuration.qwen3ModelDirectory,
-                size: configuration.qwen3Size,
-                intraOpThreads: configuration.threads
-            ),
+            asr: HaasASREngine(intraOpThreads: configuration.threads) {
+                HaasASRModelFiles(verifiedDirectory: configuration.haasModelDirectory)
+            },
             sessionVAD: SileroSessionVADSegmenter(
                 environment: vadEnvironment,
                 modelURL: configuration.sileroModelURL,

@@ -1,8 +1,8 @@
 VOICEVOX 音声テスト fixture — 利用条件・クレジット・生成元
 
 対象ファイル
-- qwen3_asr_voicevox_short.wav
-- qwen3_asr_voicevox_long.wav
+- voicevox_short.wav
+- voicevox_long.wav
 
 クレジット
 VOICEVOX:ずんだもん
@@ -33,7 +33,7 @@ VOICEVOX:ずんだもん
 - short: `general-001` — 「今日は音声認識の動作を確認します。」
 - long: `long-001`、`statistics-001`、`question-001` の順に連結 — 「通信相手を認証したあと、セッション鍵を共有し、その鍵を使って以降の通信内容を暗号化する流れを考えます。今日の講義ではベイズ推定について説明します。この場合、公開鍵はどこで配布されるのでしょうか。」
 - 合成 query: speed 1、pitch 0、intonation 1、volume 1、pre/post phoneme length 0.1、stereo false。
-- 生成スクリプト `scripts/generate_qwen3_asr_fixtures.py` は `tools/linux-audio/common/voicevox_cli.py` を再利用。合成された mono PCM16 24 kHz 音声を、整数演算の線形サンプリングレート変換（24 kHz→16 kHz、端点クランプ、ties-to-even 丸め、出力フレーム数は ceil、パディングなし）で mono PCM16 16 kHz に変換。
+- VOICEVOX の合成出力には `tools/linux-audio/common/voicevox_cli.py` を使用。mono PCM16 24 kHz 音声を、整数演算の線形サンプリングレート変換（24 kHz→16 kHz、端点クランプ、ties-to-even 丸め、出力フレーム数は ceil、パディングなし）で mono PCM16 16 kHz に変換。
 - 同じ設定で2回生成した出力はビット単位で一致。
 
 ファイル情報（最終 WAV）

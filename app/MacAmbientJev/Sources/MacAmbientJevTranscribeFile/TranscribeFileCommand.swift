@@ -1,5 +1,6 @@
 import Foundation
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 import MacAmbientJevONNX
 import MacAmbientJevPipeline
 import MacAmbientJevPortableRuntime
@@ -8,7 +9,6 @@ internal struct TranscribeFileArguments: Sendable {
     let inputURL: URL
     let sileroModelURL: URL
     let asrModelDirectory: URL
-    let asrModelSize: Qwen3ASRModelSize
     let threads: Int
     let outputURL: URL
     let artifactOutputURL: URL
@@ -21,7 +21,6 @@ internal struct TranscribeFileArguments: Sendable {
         let requiredOptions = [
             "--silero-model",
             "--asr-model-directory",
-            "--asr-model-size",
             "--threads",
             "--output",
             "--artifact-output"
@@ -52,10 +51,6 @@ internal struct TranscribeFileArguments: Sendable {
             throw TranscribeFileCommandError.invalidArguments("必須オプションがありません: \(option)")
         }
 
-        guard let sizeValue = values["--asr-model-size"],
-              let size = Qwen3ASRModelSize(rawValue: sizeValue) else {
-            throw TranscribeFileCommandError.invalidArguments("ASRモデルサイズは 0.6b または 1.7b で指定してください。")
-        }
         guard let threadValue = values["--threads"],
               let threads = Int(threadValue),
               threads > 0,
@@ -74,7 +69,6 @@ internal struct TranscribeFileArguments: Sendable {
             inputURL: Self.canonicalURL(inputPath),
             sileroModelURL: Self.canonicalURL(sileroPath),
             asrModelDirectory: Self.canonicalURL(modelDirectory),
-            asrModelSize: size,
             threads: threads,
             outputURL: Self.canonicalURL(outputPath),
             artifactOutputURL: Self.canonicalURL(artifactPath)
@@ -158,7 +152,7 @@ internal enum TranscribeFileCommandError: Error, LocalizedError {
 internal enum TranscribeFileCommand {
     static let usage = """
     使い方:
-      MacAmbientJevTranscribeFile <audio-file> --silero-model <path> --asr-model-directory <dir> --asr-model-size <0.6b|1.7b> --threads <n> --output <file.json> --artifact-output <artifact.json>
+      MacAmbientJevTranscribeFile <audio-file> --silero-model <path> --asr-model-directory <dir> --threads <n> --output <file.json> --artifact-output <artifact.json>
     """
 
     static func run(arguments: [String]) async throws -> TranscribeFileCommandResult? {
@@ -169,7 +163,7 @@ internal enum TranscribeFileCommand {
         let options = try TranscribeFileArguments.parse(arguments)
         try validatePaths(options)
         try SileroVADModel.validate(at: options.sileroModelURL)
-        try options.asrModelSize.validate(directory: options.asrModelDirectory)
+        try ModelVerifier.verify(directory: options.asrModelDirectory, entry: HaasASRModel.manifest())
 
         let fileManager = FileManager.default
         let scratchURL = fileManager.temporaryDirectory
@@ -180,11 +174,9 @@ internal enum TranscribeFileCommand {
             throw TranscribeFileCommandError.filesystem("一時作業ディレクトリを作成できません: \(error.localizedDescription)")
         }
 
-        let engine = ONNXQwen3ASREngine(
-            modelDirectory: options.asrModelDirectory,
-            size: options.asrModelSize,
-            intraOpThreads: options.threads
-        )
+        let engine = HaasASREngine(intraOpThreads: options.threads) {
+            HaasASRModelFiles(verifiedDirectory: options.asrModelDirectory)
+        }
         var pipelineResult: FileTranscriptionResult?
         var audioSeconds: Double?
         var vadProvenance: RunProvenance?
@@ -334,14 +326,10 @@ internal enum TranscribeFileCommand {
         let inferenceConfig: [String: Any] = [
             "language": try requiredConfiguration("language", from: configuration),
             "minimum_input_seconds": try requiredDoubleConfiguration("minimum_input_seconds", from: configuration),
-            "quantization": try requiredConfiguration("quantization", from: configuration),
-            "mel_variant": try requiredConfiguration("mel_variant", from: configuration),
-            "max_new_tokens": try requiredIntConfiguration("max_new_tokens", from: configuration),
-            "no_repeat_ngram": try requiredConfiguration("no_repeat_ngram", from: configuration),
+            "maximum_input_seconds": try requiredDoubleConfiguration("maximum_input_seconds", from: configuration),
+            "decoding": try requiredConfiguration("decoding", from: configuration),
+            "max_symbols_per_frame": try requiredIntConfiguration("max_symbols_per_frame", from: configuration),
             "intra_op_threads": try requiredIntConfiguration("intra_op_threads", from: configuration),
-            "graph_optimization_level": try requiredConfiguration("graph_optimization_level", from: configuration),
-            "inter_op_threads": try requiredIntConfiguration("inter_op_threads", from: configuration),
-            "cpu_memory_arena": try requiredBoolConfiguration("cpu_memory_arena", from: configuration),
             "segmentation": "silero-final-transcript"
         ]
         let artifactSegments: [[String: Any]] = [[
@@ -350,10 +338,13 @@ internal enum TranscribeFileCommand {
             "text": result.segments.map(\.text).joined(separator: "\n"),
             "language": "ja"
         ]]
+        guard let model = asrProvenance.model else {
+            throw TranscribeFileCommandError.invalidMetric("ASRモデルの実行情報がありません。")
+        }
         let artifactEngine: [String: Any] = [
-            "name": "qwen3-asr",
-            "model": options.asrModelSize.repository,
-            "revision": options.asrModelSize.commit,
+            "name": asrProvenance.engine,
+            "model": model,
+            "revision": asrProvenance.version,
             "backend": "onnxruntime",
             "device": "cpu",
             "package_versions": ["onnxruntime": ONNXEnvironment.runtimeVersion],
@@ -395,14 +386,6 @@ internal enum TranscribeFileCommand {
         let string = try requiredConfiguration(key, from: configuration)
         guard let value = Int(string) else {
             throw TranscribeFileCommandError.invalidMetric("ASR設定 \(key) を整数に変換できません: \(string)")
-        }
-        return value
-    }
-
-    private static func requiredBoolConfiguration(_ key: String, from configuration: [String: String]) throws -> Bool {
-        let string = try requiredConfiguration(key, from: configuration)
-        guard let value = Bool(string) else {
-            throw TranscribeFileCommandError.invalidMetric("ASR設定 \(key) を真偽値に変換できません: \(string)")
         }
         return value
     }

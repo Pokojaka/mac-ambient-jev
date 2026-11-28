@@ -134,7 +134,7 @@ targets.append(.target(
 ))
 targets.append(.testTarget(
     name: "MacAmbientJevWindowsSupportTests",
-    dependencies: ["MacAmbientJevWindowsSupport", "MacAmbientJevCore", "CMiniaudio"],
+    dependencies: ["MacAmbientJevWindowsSupport", "MacAmbientJevCore", "MacAmbientJevHaasASR", "CMiniaudio"],
     resources: [.copy("Resources")]
 ))
 #endif
@@ -300,13 +300,15 @@ targets.append(.executableTarget(
         "MacAmbientJevCore",
         "MacAmbientJevPipeline",
         "MacAmbientJevPortableRuntime",
-        "MacAmbientJevONNX"
+        "MacAmbientJevONNX",
+        "MacAmbientJevHaasASR"
     ],
     swiftSettings: onnxRuntimeIncludeSwiftSettings
 ))
 var portableRuntimeDependencies: [Target.Dependency] = [
     "MacAmbientJevCore",
     "MacAmbientJevPipeline",
+    "MacAmbientJevHaasASR",
     "MacAmbientJevONNX"
 ]
 #if os(Windows)
@@ -325,6 +327,7 @@ targets.append(.testTarget(
     name: "MacAmbientJevPortableRuntimeTests",
     dependencies: [
         "MacAmbientJevPortableRuntime",
+        "MacAmbientJevHaasASR",
         "MacAmbientJevONNX",
         "MacAmbientJevPipeline",
         "MacAmbientJevCore",
@@ -341,6 +344,7 @@ targets.append(.testTarget(
     dependencies: [
         "MacAmbientJevTranscribeFile",
         "MacAmbientJevCore",
+        "MacAmbientJevHaasASR",
         "MacAmbientJevPortableRuntime",
         "MacAmbientJevONNX"
     ],

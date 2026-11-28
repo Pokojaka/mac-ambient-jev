@@ -1,22 +1,18 @@
 import Foundation
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 import Testing
 @testable import MacAmbientJevWindowsSupport
 
 private let networkTestsEnabled = ProcessInfo.processInfo.environment["MAC_AMBIENT_JEV_NETWORK_TESTS"] == "1"
 
-// The pinned Qwen3-ASR 0.6B tokenizer, which Hugging Face serves through a redirect.
-private let commit = "4fc24a1402e74db89c4d2ef256875e71680128c4"
-private let tokenizerSize: Int64 = 11_429_377
-private let tokenizerURL = URL(string: "https://huggingface.co/andrewleech/qwen3-asr-0.6b-onnx/resolve/\(commit)/tokenizer.json")!
-private let tokenizerEntry = ModelManifestEntry(
-    repository: "andrewleech/qwen3-asr-0.6b-onnx",
-    commit: commit,
-    files: [ModelManifestFile(
-        name: "tokenizer.json", role: "tokenizer", byteCount: tokenizerSize,
-        sha256: "bd2a97b55c8f7f9c328c73ee9b9178771037e9f566dfca8e238a063d41cbac92"
-    )]
-)
+private func tokenizerFixture() throws -> (entry: ModelManifestEntry, file: ModelManifestFile, url: URL) {
+    let manifest = try HaasASRModel.manifest()
+    let file = try #require(manifest.files.first { $0.role == "tokenizer" })
+    let entry = ModelManifestEntry(repository: manifest.repository, commit: manifest.commit, files: [file])
+    let url = try #require(URL(string: "https://huggingface.co/\(entry.repository)/resolve/\(entry.commit)/\(file.name)"))
+    return (entry, file, url)
+}
 
 private final class LastProgress: @unchecked Sendable {
     private let lock = NSLock()
@@ -34,42 +30,46 @@ private func temporaryDirectory() throws -> URL {
 @Suite(.enabled(if: networkTestsEnabled, "MAC_AMBIENT_JEV_NETWORK_TESTS=1 でネットワークテストを有効にします"))
 struct WinHTTPModelTransportTests {
     @Test func downloadsAndVerifiesTheWholeFileThroughARedirect() async throws {
+        let fixture = try tokenizerFixture()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let progress = LastProgress()
-        try await ModelFetcher.fetch(into: directory, entry: tokenizerEntry, transport: WinHTTPModelTransport()) { progress.set($0) }
-        #expect(progress.last?.bytesDone == tokenizerSize)
-        #expect(progress.last?.bytesTotal == tokenizerSize)
+        try await ModelFetcher.fetch(into: directory, entry: fixture.entry, transport: WinHTTPModelTransport()) { progress.set($0) }
+        #expect(progress.last?.bytesDone == fixture.file.byteCount)
+        #expect(progress.last?.bytesTotal == fixture.file.byteCount)
     }
 
     @Test func resumesAPartialFileWithRange() async throws {
+        let fixture = try tokenizerFixture()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = WinHTTPModelTransport()
+        let offset = fixture.file.byteCount / 2
         var head = Data()
-        let first = try await transport.open(ModelDownloadRequest(url: tokenizerURL, startOffset: nil))
+        let first = try await transport.open(ModelDownloadRequest(url: fixture.url, startOffset: nil))
         for try await chunk in first.chunks {
-            head.append(chunk)
-            if head.count >= 1_000_000 { break }
+            head.append(chunk.prefix(Int(offset) - head.count))
+            if Int64(head.count) == offset { break }
         }
-        try head.prefix(1_000_000).write(to: directory.appending(path: "tokenizer.json.partial"))
+        try head.write(to: directory.appending(path: "\(fixture.file.name).partial"))
 
-        let resumed = try await transport.open(ModelDownloadRequest(url: tokenizerURL, startOffset: 1_000_000))
+        let resumed = try await transport.open(ModelDownloadRequest(url: fixture.url, startOffset: offset))
         #expect(resumed.statusCode == 206)
-        #expect(resumed.contentRange == "bytes 1000000-11429376/11429377")
+        #expect(resumed.contentRange == "bytes \(offset)-\(fixture.file.byteCount - 1)/\(fixture.file.byteCount)")
 
-        try await ModelFetcher.fetch(into: directory, entry: tokenizerEntry, transport: transport) { _ in }
-        #expect(try Data(contentsOf: directory.appending(path: "tokenizer.json")).count == Int(tokenizerSize))
+        try await ModelFetcher.fetch(into: directory, entry: fixture.entry, transport: transport) { _ in }
+        #expect(try Data(contentsOf: directory.appending(path: fixture.file.name)).count == Int(fixture.file.byteCount))
     }
 
     @Test func aSlowConsumerReceivesEachByteExactlyOnce() async throws {
-        let response = try await WinHTTPModelTransport().open(ModelDownloadRequest(url: tokenizerURL, startOffset: nil))
+        let fixture = try tokenizerFixture()
+        let response = try await WinHTTPModelTransport().open(ModelDownloadRequest(url: fixture.url, startOffset: nil))
         var total: Int64 = 0
         for try await chunk in response.chunks {
             total += Int64(chunk.count)
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(total == tokenizerSize)
+        #expect(total == fixture.file.byteCount)
     }
 }
 

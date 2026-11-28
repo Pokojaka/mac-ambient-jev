@@ -358,9 +358,7 @@ struct HarnessPortableInferenceProvider: EngineInferenceProviding {
 
     private func validate(settings: EngineSettings) throws {
         let mismatch: String?
-        if settings.asrSize.rawValue != configuration.qwen3Size.rawValue {
-            mismatch = "ASR size does not match the portable model configuration"
-        } else if settings.threads != threads {
+        if settings.threads != threads {
             mismatch = "Thread count does not match --threads"
         } else if !settings.decisionsEnabled {
             mismatch = "Portable harness inference requires decisions to be enabled"

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import MacAmbientJevCore
+import MacAmbientJevHaasASR
 @testable import MacAmbientJevPortableRuntime
 
 private final class FakeTransport: ModelDownloadTransport, @unchecked Sendable {
@@ -40,14 +41,14 @@ struct PortableModelDownloadsTests {
         return url
     }
 
-    @Test func fetchMissingUsesOnlyTheConfiguredQwen3ASRManifest() async throws {
+    @Test func fetchMissingUsesOnlyTheConfiguredHaasASRManifest() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let layout = PortableInstalledModelLayout(bundledRoot: root, downloadedRoot: root)
         let configuration = try PortableProcessingConfiguration.installed(
-            layout: layout, qwen3Size: .small, threads: 1, logicalCPUCount: 4, withDecisions: false
+            layout: layout, threads: 1, logicalCPUCount: 4, withDecisions: false
         )
-        let entry = configuration.qwen3Size.manifestEntry
+        let entry = try HaasASRModel.manifest()
         let file = try #require(entry.files.first)
         let url = URL(string: "https://huggingface.co/\(entry.repository)/resolve/\(entry.commit)/\(file.name)")!
         let transport = FakeTransport([url: Data()])
@@ -64,11 +65,12 @@ struct PortableModelDownloadsTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let layout = PortableInstalledModelLayout(bundledRoot: root, downloadedRoot: root)
         let configuration = try PortableProcessingConfiguration.installed(
-            layout: layout, qwen3Size: .small, threads: 1, logicalCPUCount: 4, withDecisions: false
+            layout: layout, threads: 1, logicalCPUCount: 4, withDecisions: false
         )
-        try FileManager.default.createDirectory(at: configuration.qwen3ModelDirectory, withIntermediateDirectories: true)
-        for file in configuration.qwen3Size.manifestEntry.files {
-            let url = configuration.qwen3ModelDirectory.appending(path: file.name)
+        try FileManager.default.createDirectory(at: configuration.haasModelDirectory, withIntermediateDirectories: true)
+        for file in try HaasASRModel.manifest().files {
+            let url = configuration.haasModelDirectory.appending(path: file.name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data().write(to: url)
             let handle = try FileHandle(forWritingTo: url)
             defer { try? handle.close() }

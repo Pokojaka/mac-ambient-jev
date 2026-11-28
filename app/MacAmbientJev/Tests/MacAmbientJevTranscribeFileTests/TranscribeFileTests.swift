@@ -11,14 +11,13 @@ struct TranscribeFileTests {
     private let optionNames = [
         "--silero-model",
         "--asr-model-directory",
-        "--asr-model-size",
         "--threads",
         "--output",
         "--artifact-output"
     ]
 
     @Test
-    func validArgumentsExposeEveryRequiredValueIncludingModelSize() throws {
+    func validArgumentsExposeEveryRequiredValue() throws {
         let input = "/tmp/transcribe/input.wav"
         let silero = "/tmp/transcribe/silero.onnx"
         let asrDirectory = "/tmp/transcribe/asr"
@@ -28,7 +27,6 @@ struct TranscribeFileTests {
             input: input,
             sileroModel: silero,
             asrModelDirectory: asrDirectory,
-            modelSize: "1.7b",
             threads: "7",
             output: output,
             artifactOutput: artifact
@@ -39,7 +37,6 @@ struct TranscribeFileTests {
         #expect(parsed.inputURL == canonicalURL(input))
         #expect(parsed.sileroModelURL == canonicalURL(silero))
         #expect(parsed.asrModelDirectory == canonicalURL(asrDirectory))
-        #expect(parsed.asrModelSize == .large)
         #expect(parsed.threads == 7)
         #expect(parsed.outputURL == canonicalURL(output))
         #expect(parsed.artifactOutputURL == canonicalURL(artifact))
@@ -57,7 +54,6 @@ struct TranscribeFileTests {
             "--artifact-output", artifact,
             "--threads", "3",
             "--output", output,
-            "--asr-model-size", "0.6b",
             "--silero-model", silero,
             "--asr-model-directory", asrDirectory
         ]
@@ -67,7 +63,6 @@ struct TranscribeFileTests {
         #expect(parsed.inputURL == canonicalURL(input))
         #expect(parsed.sileroModelURL == canonicalURL(silero))
         #expect(parsed.asrModelDirectory == canonicalURL(asrDirectory))
-        #expect(parsed.asrModelSize == .small)
         #expect(parsed.threads == 3)
         #expect(parsed.outputURL == canonicalURL(output))
         #expect(parsed.artifactOutputURL == canonicalURL(artifact))
@@ -76,9 +71,9 @@ struct TranscribeFileTests {
     @Test
     func parserRejectsMissingAndMalformedArgumentsWithClearErrors() {
         assertParseRejected([])
-        assertParseRejected([""] + Array(validArguments(modelSize: "0.6b").dropFirst()))
+        assertParseRejected([""] + Array(validArguments().dropFirst()))
 
-        let baseline = validArguments(modelSize: "0.6b")
+        let baseline = validArguments()
         for option in optionNames {
             let optionIndex = baseline.firstIndex(of: option)!
             var missingOption = baseline
@@ -103,35 +98,24 @@ struct TranscribeFileTests {
         assertParseRejected(missingValueAtEnd)
         assertParseRejected(argumentsWith(
             input: "/tmp/valid/input.wav",
-            modelSize: "not-a-model-size",
-            threads: "2",
-            output: "/tmp/valid/output.json",
-            artifactOutput: "/tmp/valid/artifact.json"
-        ))
-        assertParseRejected(argumentsWith(
-            input: "/tmp/valid/input.wav",
-            modelSize: "0.6b",
             threads: "0",
             output: "/tmp/valid/output.json",
             artifactOutput: "/tmp/valid/artifact.json"
         ))
         assertParseRejected(argumentsWith(
             input: "/tmp/valid/input.wav",
-            modelSize: "0.6b",
             threads: "-1",
             output: "/tmp/valid/output.json",
             artifactOutput: "/tmp/valid/artifact.json"
         ))
         assertParseRejected(argumentsWith(
             input: "/tmp/valid/input.wav",
-            modelSize: "0.6b",
             threads: "not-an-integer",
             output: "/tmp/valid/output.json",
             artifactOutput: "/tmp/valid/artifact.json"
         ))
         assertParseRejected(argumentsWith(
             input: "/tmp/valid/input.wav",
-            modelSize: "0.6b",
             threads: "2147483648",
             output: "/tmp/valid/output.json",
             artifactOutput: "/tmp/valid/artifact.json"
@@ -148,7 +132,6 @@ struct TranscribeFileTests {
 
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: input.path,
             artifactOutput: "/tmp/valid/artifact.json"
@@ -160,7 +143,6 @@ struct TranscribeFileTests {
             .appendingPathComponent("input.wav")
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: standardizedAlias.path,
             artifactOutput: "/tmp/valid/artifact.json"
@@ -171,7 +153,6 @@ struct TranscribeFileTests {
         try fileManager.createSymbolicLink(at: symbolicAlias, withDestinationURL: input)
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: symbolicAlias.path,
             artifactOutput: "/tmp/valid/artifact.json"
@@ -193,14 +174,12 @@ struct TranscribeFileTests {
 
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: "/tmp/valid/output.json",
             artifactOutput: input.path
         ))
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: firstOutput.path,
             artifactOutput: firstOutput.path
@@ -212,7 +191,6 @@ struct TranscribeFileTests {
             .appendingPathComponent("first.json")
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: firstOutput.path,
             artifactOutput: standardizedOutput.path
@@ -223,7 +201,6 @@ struct TranscribeFileTests {
         try fileManager.createSymbolicLink(at: symbolicAlias, withDestinationURL: firstOutput)
         assertParseRejected(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: firstOutput.path,
             artifactOutput: symbolicAlias.path
@@ -251,7 +228,6 @@ struct TranscribeFileTests {
 
         let outputError = parseError(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: existingOutput.path,
             artifactOutput: missingArtifact.path
@@ -262,7 +238,6 @@ struct TranscribeFileTests {
 
         let artifactError = parseError(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: missingOutput.path,
             artifactOutput: existingArtifact.path
@@ -288,7 +263,6 @@ struct TranscribeFileTests {
 
         let message = parseError(argumentsWith(
             input: input.path,
-            modelSize: "0.6b",
             threads: "2",
             output: danglingOutput.path,
             artifactOutput: artifact.path
@@ -313,7 +287,6 @@ struct TranscribeFileTests {
             input: input.path,
             sileroModel: root.appendingPathComponent("missing-silero.onnx").path,
             asrModelDirectory: root.appendingPathComponent("missing-asr", isDirectory: true).path,
-            modelSize: "0.6b",
             threads: "1",
             output: output.path,
             artifactOutput: artifact.path
@@ -339,7 +312,6 @@ struct TranscribeFileTests {
             input: missingInput.path,
             sileroModel: sileroModel.path,
             asrModelDirectory: asrDirectory.path,
-            modelSize: "0.6b",
             threads: "1",
             output: root.appendingPathComponent("missing-output.json").path,
             artifactOutput: root.appendingPathComponent("missing-artifact.json").path
@@ -361,7 +333,6 @@ struct TranscribeFileTests {
             input: validInput.path,
             sileroModel: sileroModel.path,
             asrModelDirectory: asrDirectory.path,
-            modelSize: "0.6b",
             threads: "1",
             output: outputPath.path,
             artifactOutput: artifactPath.path
@@ -396,7 +367,6 @@ struct TranscribeFileTests {
             input: input.path,
             sileroModel: sileroModel.path,
             asrModelDirectory: asrDirectory.path,
-            modelSize: "0.6b",
             threads: "1",
             output: output.path,
             artifactOutput: artifact.path
@@ -544,20 +514,16 @@ struct TranscribeFileTests {
         let expectedInferenceConfiguration: [String: Any] = [
             "language": "ja",
             "minimum_input_seconds": 0.25,
-            "quantization": "int4",
-            "mel_variant": "fixture-mel-v1",
-            "max_new_tokens": 448,
-            "no_repeat_ngram": "3 when input_seconds > 15; disabled otherwise",
+            "maximum_input_seconds": 30.0,
+            "decoding": "tdt-greedy",
+            "max_symbols_per_frame": 10,
             "intra_op_threads": 7,
-            "inter_op_threads": 1,
-            "cpu_memory_arena": false,
-            "graph_optimization_level": "ORT_ENABLE_ALL",
             "segmentation": "silero-final-transcript"
         ]
         let expectedEngine: [String: Any] = [
-            "name": "qwen3-asr",
-            "model": Qwen3ASRModelSize.small.repository,
-            "revision": Qwen3ASRModelSize.small.commit,
+            "name": "fixture-asr",
+            "model": "fixture-asr-model",
+            "revision": "fixture-asr-version",
             "backend": "onnxruntime",
             "device": "cpu",
             "package_versions": ["onnxruntime": ONNXEnvironment.runtimeVersion],
@@ -609,25 +575,21 @@ struct TranscribeFileTests {
     }
 
     @Test
-    func payloadRejectsMissingOrMalformedNewEngineConfiguration() {
-        let requiredKeys = ["intra_op_threads", "inter_op_threads", "cpu_memory_arena", "graph_optimization_level"]
+    func payloadRejectsMissingOrMalformedHaasConfiguration() {
+        let requiredKeys = ["language", "minimum_input_seconds", "maximum_input_seconds", "decoding", "max_symbols_per_frame", "intra_op_threads"]
         for key in requiredKeys {
             var configuration = validASRConfiguration()
             configuration.removeValue(forKey: key)
             assertPayloadInvalidMetric(configuration: configuration, segmentationSeconds: 1, asrWallSeconds: 4, modelLoadSeconds: 2)
         }
 
-        var malformedIntraOpThreads = validASRConfiguration()
-        malformedIntraOpThreads["intra_op_threads"] = "seven"
-        assertPayloadInvalidMetric(configuration: malformedIntraOpThreads, segmentationSeconds: 1, asrWallSeconds: 4, modelLoadSeconds: 2)
+        var malformedDuration = validASRConfiguration()
+        malformedDuration["maximum_input_seconds"] = "infinity"
+        assertPayloadInvalidMetric(configuration: malformedDuration, segmentationSeconds: 1, asrWallSeconds: 4, modelLoadSeconds: 2)
 
-        var malformedInterOpThreads = validASRConfiguration()
-        malformedInterOpThreads["inter_op_threads"] = "1.5"
-        assertPayloadInvalidMetric(configuration: malformedInterOpThreads, segmentationSeconds: 1, asrWallSeconds: 4, modelLoadSeconds: 2)
-
-        var malformedArena = validASRConfiguration()
-        malformedArena["cpu_memory_arena"] = "False"
-        assertPayloadInvalidMetric(configuration: malformedArena, segmentationSeconds: 1, asrWallSeconds: 4, modelLoadSeconds: 2)
+        var malformedSymbols = validASRConfiguration()
+        malformedSymbols["max_symbols_per_frame"] = "ten"
+        assertPayloadInvalidMetric(configuration: malformedSymbols, segmentationSeconds: 1, asrWallSeconds: 4, modelLoadSeconds: 2)
     }
 
     @Test
@@ -644,14 +606,10 @@ struct TranscribeFileTests {
         [
             "language": "ja",
             "minimum_input_seconds": "0.25",
-            "quantization": "int4",
-            "mel_variant": "fixture-mel-v1",
-            "max_new_tokens": "448",
-            "no_repeat_ngram": "3 when input_seconds > 15; disabled otherwise",
-            "intra_op_threads": "7",
-            "inter_op_threads": "1",
-            "cpu_memory_arena": "false",
-            "graph_optimization_level": "ORT_ENABLE_ALL"
+            "maximum_input_seconds": "30.0",
+            "decoding": "tdt-greedy",
+            "max_symbols_per_frame": "10",
+            "intra_op_threads": "7"
         ]
     }
 
@@ -689,7 +647,6 @@ struct TranscribeFileTests {
             inputURL: root.appendingPathComponent("input.wav"),
             sileroModelURL: root.appendingPathComponent("silero.onnx"),
             asrModelDirectory: root.appendingPathComponent("asr", isDirectory: true),
-            asrModelSize: .small,
             threads: threads,
             outputURL: root.appendingPathComponent("output.json"),
             artifactOutputURL: root.appendingPathComponent("artifact.json")
@@ -737,12 +694,11 @@ struct TranscribeFileTests {
         #expect(actualData == expectedData)
     }
 
-    private func validArguments(modelSize: String) -> [String] {
+    private func validArguments() -> [String] {
         makeArguments(
             input: "/tmp/valid/input.wav",
             sileroModel: "/tmp/valid/silero.onnx",
             asrModelDirectory: "/tmp/valid/asr",
-            modelSize: modelSize,
             threads: "2",
             output: "/tmp/valid/output.json",
             artifactOutput: "/tmp/valid/artifact.json"
@@ -751,7 +707,6 @@ struct TranscribeFileTests {
 
     private func argumentsWith(
         input: String,
-        modelSize: String,
         threads: String,
         output: String,
         artifactOutput: String
@@ -760,7 +715,6 @@ struct TranscribeFileTests {
             input: input,
             sileroModel: "/tmp/valid/silero.onnx",
             asrModelDirectory: "/tmp/valid/asr",
-            modelSize: modelSize,
             threads: threads,
             output: output,
             artifactOutput: artifactOutput
@@ -771,7 +725,6 @@ struct TranscribeFileTests {
         input: String,
         sileroModel: String,
         asrModelDirectory: String,
-        modelSize: String,
         threads: String,
         output: String,
         artifactOutput: String
@@ -780,7 +733,6 @@ struct TranscribeFileTests {
             input,
             "--silero-model", sileroModel,
             "--asr-model-directory", asrModelDirectory,
-            "--asr-model-size", modelSize,
             "--threads", threads,
             "--output", output,
             "--artifact-output", artifactOutput

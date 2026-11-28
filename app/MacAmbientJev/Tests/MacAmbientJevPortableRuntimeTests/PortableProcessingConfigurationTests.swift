@@ -18,10 +18,9 @@ private struct Fixture {
         try Data().write(to: silero)
         var environment = [
             Key.sileroModelKey: silero.path,
-            Key.qwen3SizeKey: "0.6b",
         ]
         for (key, name) in [
-            (Key.qwen3DirectoryKey, "qwen3"),
+            (Key.haasModelDirectoryKey, "haas"),
             (Key.clauseTaggerDirectoryKey, "tagger"),
         ] {
             let directory = root.appendingPathComponent(name, isDirectory: true)
@@ -63,8 +62,7 @@ struct PortableProcessingConfigurationTests {
         defer { fixture.cleanUp() }
         let configuration = try fixture.resolve()
         #expect(configuration.sileroModelURL.path == fixture.environment[Key.sileroModelKey])
-        #expect(configuration.qwen3ModelDirectory.path == fixture.environment[Key.qwen3DirectoryKey])
-        #expect(configuration.qwen3Size == .small)
+        #expect(configuration.haasModelDirectory.path == fixture.environment[Key.haasModelDirectoryKey])
         #expect(configuration.clauseTaggerModelDirectory == nil)
         #expect(configuration.threads == 2)
     }
@@ -81,8 +79,7 @@ struct PortableProcessingConfigurationTests {
     }
 
     @Test(arguments: [
-        Key.sileroModelKey, Key.qwen3DirectoryKey, Key.qwen3SizeKey,
-        Key.clauseTaggerDirectoryKey,
+        Key.sileroModelKey, Key.haasModelDirectoryKey, Key.clauseTaggerDirectoryKey,
     ])
     func rejectsMissingEmptyRelativeAndNonexistentValues(key: String) throws {
         let fixture = try Fixture.make()
@@ -91,37 +88,21 @@ struct PortableProcessingConfigurationTests {
         #expect(missing?.contains(key) == true)
         let empty = try fixture.message({ $0[key] = "" }, decisions: true)
         #expect(empty?.contains(key) == true)
-        if key != Key.qwen3SizeKey {
-            let relative = try fixture.message({ $0[key] = "relative/path" }, decisions: true)
-            #expect(relative?.contains(key) == true)
-            let absent = fixture.root.appendingPathComponent("absent").path
-            let nonexistent = try fixture.message({ $0[key] = absent }, decisions: true)
-            #expect(nonexistent?.contains(key) == true)
-        }
+        let relative = try fixture.message({ $0[key] = "relative/path" }, decisions: true)
+        #expect(relative?.contains(key) == true)
+        let absent = fixture.root.appendingPathComponent("absent").path
+        let nonexistent = try fixture.message({ $0[key] = absent }, decisions: true)
+        #expect(nonexistent?.contains(key) == true)
     }
 
     @Test
     func rejectsTheWrongKindOfPath() throws {
         let fixture = try Fixture.make()
         defer { fixture.cleanUp() }
-        let directory = fixture.environment[Key.qwen3DirectoryKey]!
+        let directory = fixture.environment[Key.haasModelDirectoryKey]!
         let silero = fixture.environment[Key.sileroModelKey]!
         #expect(try fixture.message({ $0[Key.sileroModelKey] = directory })?.contains(Key.sileroModelKey) == true)
-        #expect(try fixture.message({ $0[Key.qwen3DirectoryKey] = silero })?.contains(Key.qwen3DirectoryKey) == true)
-    }
-
-    @Test(arguments: ["0.6B", "1.7", "large", " 0.6b"])
-    func rejectsInvalidQwen3Size(value: String) throws {
-        let fixture = try Fixture.make()
-        defer { fixture.cleanUp() }
-        #expect(try fixture.message({ $0[Key.qwen3SizeKey] = value })?.contains(Key.qwen3SizeKey) == true)
-    }
-
-    @Test
-    func acceptsBothQwen3Sizes() throws {
-        let fixture = try Fixture.make()
-        defer { fixture.cleanUp() }
-        #expect(try fixture.resolve({ $0[Key.qwen3SizeKey] = "1.7b" }).qwen3Size == .large)
+        #expect(try fixture.message({ $0[Key.haasModelDirectoryKey] = silero })?.contains(Key.haasModelDirectoryKey) == true)
     }
 
     @Test

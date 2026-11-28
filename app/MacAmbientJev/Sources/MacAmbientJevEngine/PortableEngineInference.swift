@@ -39,15 +39,9 @@ struct PortableEngineInference: EngineInferenceProviding {
     }
 
     func configuration(for settings: EngineSettings) throws -> PortableProcessingConfiguration {
-        guard let size = Qwen3ASRModelSize(rawValue: settings.asrSize.rawValue) else {
-            throw EngineAdapterError(
-                code: .invalidSettings, message: "ASR サイズ \(settings.asrSize.rawValue) はインストール済みモデルにありません",
-                recoveryAction: .replaceSettings, details: []
-            )
-        }
         do {
             return try PortableProcessingConfiguration.installed(
-                layout: layout, qwen3Size: size, threads: settings.threads, logicalCPUCount: logicalCPUCount,
+                layout: layout, threads: settings.threads, logicalCPUCount: logicalCPUCount,
                 withDecisions: settings.decisionsEnabled
             )
         } catch {
