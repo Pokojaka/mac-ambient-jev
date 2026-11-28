@@ -268,11 +268,11 @@ import MacAmbientJevTestSupport
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
         try await h.call("recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}")
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        let payload = String(decoding: try JSONEncoder().encode(EngineSettingsReplacePayload(expectedRevision: try EngineID(1), settings: larger)), as: UTF8.self)
+        let payload = String(decoding: try JSONEncoder().encode(EngineSettingsReplacePayload(expectedRevision: try EngineID(1), settings: changedSettings)), as: UTF8.self)
         #expect(try await h.failureCode(of: "settings.replace", payload: payload) == .busy)
         // A change that does not touch the model profile applies while recording.
         let exporting = try engineTestSettings(automaticExport: true, exportPath: root.path)
@@ -282,7 +282,7 @@ import MacAmbientJevTestSupport
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(session.sessionID)\"}")
         _ = try await h.waitForSession(status: .finalized)
 
-        try await h.replaceSettings(larger, expectedRevision: 2)
+        try await h.replaceSettings(changedSettings, expectedRevision: 2)
         await h.awaitModels()
         #expect(h.app.core.modelsPrepared)
         #expect(try await h.shutdown() == .shutdownRequested)

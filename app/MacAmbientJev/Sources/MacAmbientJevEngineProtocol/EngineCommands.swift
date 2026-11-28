@@ -31,35 +31,6 @@ public enum EngineSource: String, Codable, CaseIterable, Equatable, Sendable {
 
 }
 
-public enum EngineASRSize: String, Codable, CaseIterable, Equatable, Sendable {
-    case small = "0.6b"
-    case large = "1.7b"
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let rawValue = try container.decode(String.self)
-        guard let value = Self(rawValue: rawValue) else {
-            throw EngineProtocolError.invalidJSON("unknown ASR size")
-        }
-        self = value
-    }
-
-}
-
-public enum EngineExecutionProvider: String, Codable, CaseIterable, Equatable, Sendable {
-    case cpu
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let rawValue = try container.decode(String.self)
-        guard let value = Self(rawValue: rawValue) else {
-            throw EngineProtocolError.invalidJSON("unknown execution provider")
-        }
-        self = value
-    }
-
-}
-
 public enum EngineDevice: Codable, Equatable, Sendable {
     case `default`
     case id(String)
@@ -121,8 +92,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
     public let schemaVersion: Int
     public let source: EngineSource
     public let device: EngineDevice
-    public let asrSize: EngineASRSize
-    public let executionProvider: EngineExecutionProvider
     public let threads: Int
     public let lowHeat: Bool
     public let decisionsEnabled: Bool
@@ -133,8 +102,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
         case schemaVersion = "schema_version"
         case source
         case device
-        case asrSize = "asr_size"
-        case executionProvider = "execution_provider"
         case threads
         case lowHeat = "low_heat"
         case decisionsEnabled = "decisions_enabled"
@@ -146,8 +113,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
         schemaVersion: Int,
         source: EngineSource,
         device: EngineDevice,
-        asrSize: EngineASRSize,
-        executionProvider: EngineExecutionProvider,
         threads: Int,
         lowHeat: Bool,
         decisionsEnabled: Bool,
@@ -163,8 +128,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
         self.schemaVersion = schemaVersion
         self.source = source
         self.device = device
-        self.asrSize = asrSize
-        self.executionProvider = executionProvider
         self.threads = threads
         self.lowHeat = lowHeat
         self.decisionsEnabled = decisionsEnabled
@@ -182,8 +145,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
         let schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         let source = try container.decode(EngineSource.self, forKey: .source)
         let device = try container.decode(EngineDevice.self, forKey: .device)
-        let asrSize = try container.decode(EngineASRSize.self, forKey: .asrSize)
-        let executionProvider = try container.decode(EngineExecutionProvider.self, forKey: .executionProvider)
         let threads = try container.decode(Int.self, forKey: .threads)
         let lowHeat = try container.decode(Bool.self, forKey: .lowHeat)
         let decisionsEnabled = try container.decode(Bool.self, forKey: .decisionsEnabled)
@@ -193,8 +154,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
             schemaVersion: schemaVersion,
             source: source,
             device: device,
-            asrSize: asrSize,
-            executionProvider: executionProvider,
             threads: threads,
             lowHeat: lowHeat,
             decisionsEnabled: decisionsEnabled,
@@ -208,8 +167,6 @@ public struct EngineSettings: Codable, Equatable, Sendable {
         try container.encode(schemaVersion, forKey: .schemaVersion)
         try container.encode(source, forKey: .source)
         try container.encode(device, forKey: .device)
-        try container.encode(asrSize, forKey: .asrSize)
-        try container.encode(executionProvider, forKey: .executionProvider)
         try container.encode(threads, forKey: .threads)
         try container.encode(lowHeat, forKey: .lowHeat)
         try container.encode(decisionsEnabled, forKey: .decisionsEnabled)

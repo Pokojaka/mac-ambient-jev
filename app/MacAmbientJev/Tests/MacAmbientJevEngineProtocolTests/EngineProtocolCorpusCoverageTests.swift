@@ -258,8 +258,6 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
         schemaVersion: 1,
         source: .microphone,
         device: .id("coverage-device"),
-        asrSize: .small,
-        executionProvider: .cpu,
         threads: 1,
         lowHeat: false,
         decisionsEnabled: true,
@@ -297,8 +295,6 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
     )
     let capabilities = try EngineCapabilities(
         sources: EngineSource.allCases,
-        asrSizes: EngineASRSize.allCases,
-        executionProviders: EngineExecutionProvider.allCases,
         maximumThreads: 1,
         automaticInputVolume: .none,
         thermalMonitoring: .none

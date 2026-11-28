@@ -30,7 +30,7 @@ public sealed class EngineNumericBoundaryTests
             "{\"version\":1,\"request_id\":\"1\",\"command\":" + System.Text.Json.JsonSerializer.Serialize(command) + ",\"payload\":" + payload + "}";
         string Settings(long threads, long schema) =>
             "{\"expected_revision\":null,\"settings\":{\"schema_version\":" + threadsOrSchema(schema) +
-            ",\"source\":\"microphone\",\"device\":{\"kind\":\"default\"},\"asr_size\":\"0.6b\",\"execution_provider\":\"cpu\",\"threads\":" + threadsOrSchema(threads) +
+            ",\"source\":\"microphone\",\"device\":{\"kind\":\"default\"},\"threads\":" + threadsOrSchema(threads) +
             ",\"low_heat\":true,\"decisions_enabled\":false,\"automatic_export\":false,\"export_destination_path\":null}}";
         string threadsOrSchema(long value) => value.ToString(CultureInfo.InvariantCulture);
         string Snapshot(string totalInput, string boundaryInput, string priorityInput) =>

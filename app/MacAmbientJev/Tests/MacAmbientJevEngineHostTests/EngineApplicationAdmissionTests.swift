@@ -177,11 +177,11 @@ import MacAmbientJevEngineProtocol
         h.inference.holdPrepare()
         h.inference.failPrepare(with: preparationFailure)
         defer { h.inference.releasePrepare() }
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         try await h.sink.changes.wait("model profile preparation starts") {
             h.inference.calls.count("prepare") == 2
         }

@@ -333,10 +333,9 @@ func withDiagnosticsHarness<T>(
     return result
 }
 
-func diagnosticsEngineSettings(decisions: Bool = true, asrSize: EngineASRSize = .small) throws -> EngineSettings {
+func diagnosticsEngineSettings(decisions: Bool = true, threads: Int = 1) throws -> EngineSettings {
     try EngineSettings(
-        schemaVersion: 1, source: .microphone, device: .default, asrSize: asrSize,
-        executionProvider: .cpu, threads: 1, lowHeat: false,
+        schemaVersion: 1, source: .microphone, device: .default, threads: threads, lowHeat: false,
         decisionsEnabled: decisions, automaticExport: false, exportDestinationPath: nil
     )
 }

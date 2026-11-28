@@ -238,8 +238,8 @@ func sampleState(revision: UInt64) throws -> EngineState {
 func sampleReady() throws -> EngineReadyPayload {
     EngineReadyPayload(
         capabilities: try EngineCapabilities(
-            sources: [.microphone, .systemAudio], asrSizes: [.small, .large], executionProviders: [.cpu],
-            maximumThreads: 4, automaticInputVolume: .none, thermalMonitoring: .none
+            sources: [.microphone, .systemAudio], maximumThreads: 4,
+            automaticInputVolume: .none, thermalMonitoring: .none
         ),
         state: try sampleState(revision: 1)
     )

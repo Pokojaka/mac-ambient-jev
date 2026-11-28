@@ -8,8 +8,8 @@ struct EngineProtocolCommandTests {
         let encoded = try encoder().encode(settings)
         let object = try jsonObject(encoded)
         #expect(Set(object.keys) == [
-            "schema_version", "source", "device", "asr_size", "execution_provider", "threads",
-            "low_heat", "decisions_enabled", "automatic_export", "export_destination_path"
+            "schema_version", "source", "device", "threads", "low_heat", "decisions_enabled",
+            "automatic_export", "export_destination_path"
         ])
         #expect(object["export_destination_path"] is NSNull)
         #expect(try JSONDecoder().decode(EngineSettings.self, from: encoded) == settings)
@@ -18,7 +18,7 @@ struct EngineProtocolCommandTests {
         #expect(capturedEngineError { try settings.validate(logicalCPUCount: 0) } == .invalidJSON("logicalCPUCount must be positive"))
 
         var missing = object
-        missing.removeValue(forKey: "execution_provider")
+        missing.removeValue(forKey: "threads")
         #expect(decodingFails(EngineSettings.self, object: missing))
         var null = object
         null["export_destination_path"] = NSNull()
@@ -74,8 +74,6 @@ struct EngineProtocolCommandTests {
         #expect(decodingFails(EngineDevice.self, from: Data(#"{"kind":"id"}"#.utf8)))
         #expect(decodingFails(EngineDevice.self, from: Data(#"{"kind":"other"}"#.utf8)))
         #expect(decodingFails(EngineSource.self, from: Data("\"future\"".utf8)))
-        #expect(decodingFails(EngineASRSize.self, from: Data("\"future\"".utf8)))
-        #expect(decodingFails(EngineExecutionProvider.self, from: Data("\"future\"".utf8)))
     }
 }
 
@@ -89,8 +87,6 @@ private func sampleSettings(
         schemaVersion: schemaVersion,
         source: .microphone,
         device: .default,
-        asrSize: .small,
-        executionProvider: .cpu,
         threads: threads,
         lowHeat: true,
         decisionsEnabled: false,

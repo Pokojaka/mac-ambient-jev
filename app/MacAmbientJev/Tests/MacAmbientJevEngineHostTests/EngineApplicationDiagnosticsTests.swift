@@ -191,7 +191,7 @@ struct EngineApplicationDiagnosticsTests {
 
             // A profile change and its preparation replace inference without replacing process usage.
             try await harness.replaceSettings(
-                try diagnosticsEngineSettings(asrSize: .large), expectedRevision: 1
+                try diagnosticsEngineSettings(threads: 2), expectedRevision: 1
             )
             await harness.awaitModels()
             let afterPreparation = try availableUsage(try await harness.diagnostics())

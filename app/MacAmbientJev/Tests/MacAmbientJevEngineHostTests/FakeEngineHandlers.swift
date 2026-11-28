@@ -282,7 +282,7 @@ final class FakeEngineHandlers:
 
 func sampleSettings() throws -> EngineSettings {
     try EngineSettings(
-        schemaVersion: 1, source: .microphone, device: .default, asrSize: .small, executionProvider: .cpu,
+        schemaVersion: 1, source: .microphone, device: .default,
         threads: 2, lowHeat: false, decisionsEnabled: true, automaticExport: false, exportDestinationPath: nil
     )
 }

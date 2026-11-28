@@ -391,7 +391,7 @@ final class EngineApplicationCore {
 
     func capabilities() throws -> EngineCapabilities {
         try EngineCapabilities(
-            sources: [.microphone, .systemAudio], asrSizes: [.small, .large], executionProviders: [.cpu],
+            sources: [.microphone, .systemAudio],
             maximumThreads: min(PortableThreadLimit.maximum, logicalCPUCount),
             automaticInputVolume: .none, thermalMonitoring: .none
         )
@@ -584,10 +584,7 @@ final class EngineApplicationCore {
     }
 
     func profileDiffers(_ old: EngineSettings, _ new: EngineSettings) -> Bool {
-        old.asrSize != new.asrSize
-            || old.executionProvider != new.executionProvider
-            || old.threads != new.threads
-            || old.decisionsEnabled != new.decisionsEnabled
+        old.threads != new.threads || old.decisionsEnabled != new.decisionsEnabled
     }
 
     func installProcessor(for inference: EngineInference, settings: EngineSettings) {

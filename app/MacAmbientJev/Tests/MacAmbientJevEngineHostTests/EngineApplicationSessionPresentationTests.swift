@@ -823,11 +823,11 @@ private actor PresentationDecisionProvider: DecisionProvider {
         h.inference.holdPrepare()
         h.inference.failPrepare(with: failure)
         defer { h.inference.releasePrepare() }
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         try await h.sink.changes.wait("model profile preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
@@ -860,11 +860,11 @@ private actor PresentationDecisionProvider: DecisionProvider {
         h.inference.holdPrepare()
         h.inference.failPrepare(with: failure)
         defer { h.inference.releasePrepare() }
-        let larger = try EngineSettings(
-            schemaVersion: 1, source: .microphone, device: .default, asrSize: .large, executionProvider: .cpu,
-            threads: 1, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        let changedSettings = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
-        try await h.replaceSettings(larger, expectedRevision: 1)
+        try await h.replaceSettings(changedSettings, expectedRevision: 1)
         try await h.sink.changes.wait("automatic model preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
@@ -1017,7 +1017,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             _ = try await list(
                 oversizedHarness.app.core, context: requestContext(for: oversizedHarness), cursor: nil, limit: 100
             )
-            Issue.record("a single summary larger than the output line must fail")
+            Issue.record("a single summary changedSettings than the output line must fail")
         } catch let error as EngineCommandError {
             #expect(error.code == .filesystem)
         }
@@ -1027,7 +1027,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             _ = try await inspect(
                 oversizedHarness.app.core, context: oversizedContext, folderID: oversized.lastPathComponent
             )
-            Issue.record("a single summary larger than the output line must fail inspection")
+            Issue.record("a single summary changedSettings than the output line must fail inspection")
         } catch let error as EngineCommandError {
             #expect(error.code == .filesystem)
             #expect(error.message == "保存済み録音の情報が大きすぎて詳細を返せません")

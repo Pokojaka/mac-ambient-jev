@@ -120,23 +120,22 @@ swift run --package-path app/MacAmbientJev MacAmbientJevProcessRecording \
 確定処理の区間規則は [Silero VAD の区間検出](windows.md#silero-vad-の区間検出) と同じです。4,096 sample / 256 ms chunk、開始閾値 0.50・終了閾値 0.35、pre-roll 0.10 秒、最大 speech range 14 秒、外側 segment span 30 秒、無音 0.75 秒、分割探索 2.0 秒、energy frame 0.02 秒、独立 speech range の最短 0.5 秒を使います。
 
 ```text
-MacAmbientJevTranscribeFile <audio-file> --silero-model <path> --asr-model-directory <dir> --asr-model-size <0.6b|1.7b> --threads <n> --output <file.json> --artifact-output <artifact.json>
+MacAmbientJevTranscribeFile <audio-file> --silero-model <path> --asr-model-directory <dir> --threads <n> --output <file.json> --artifact-output <artifact.json>
 ```
 
-`--help` だけを渡した場合は usage を表示して終了コード 0 で終了します。音声ファイルは必須の先頭位置引数です。6 個の option はそれぞれ必須で一度だけ指定し、option/value の組は任意の順に並べられます。
+`--help` だけを渡した場合は usage を表示して終了コード 0 で終了します。音声ファイルは必須の先頭位置引数です。5 個の option はそれぞれ必須で一度だけ指定し、option/value の組は任意の順に並べられます。
 
 | option | 内容 |
 | --- | --- |
 | `--silero-model <path>` | Silero VAD ONNX model file |
-| `--asr-model-directory <dir>` | 選択した Qwen3-ASR ONNX model の既存 directory |
-| `--asr-model-size <0.6b\|1.7b>` | 取得した model のサイズ |
+| `--asr-model-directory <dir>` | Haas-ja ONNX model の既存 directory |
 | `--threads <n>` | 正の Int32 範囲内の整数。ASR と VAD のすべての ONNX session の intra-op thread 数に使う |
 | `--output <file.json>` | 区間時刻と区間別 transcript を保存する primary JSON |
 | `--artifact-output <artifact.json>` | `MacAmbientJevEvaluateASR` 用 artifact v2 |
 
-認識言語は日本語 (`ja`) 固定で、detected-language field は出力しません。6 個の option に default や環境変数 override はありません。不明・重複・欠落 option、余分な引数、不正な値は非 0 で失敗します。入力、Silero model、ASR model directory は読み取り可能な既存の通常ファイル / directory でなければなりません。出力先の親 directory は事前に存在する必要があります。`--output` と `--artifact-output` は既存 path を指定すると、処理開始前に非 0 で拒否されます。入力、primary 出力、artifact 出力は、path 標準化と symlink 解決後に互いに異なる必要があります。
+認識言語は日本語 (`ja`) 固定で、detected-language field は出力しません。5 個の option に default や環境変数 override はありません。不明・重複・欠落 option、余分な引数、不正な値は非 0 で失敗します。入力、Silero model、ASR model directory は読み取り可能な既存の通常ファイル / directory でなければなりません。出力先の親 directory は事前に存在する必要があります。`--output` と `--artifact-output` は既存 path を指定すると、処理開始前に非 0 で拒否されます。入力、primary 出力、artifact 出力は、path 標準化と symlink 解決後に互いに異なる必要があります。
 
-音声 import と VAD の前に、CLI は Silero model の pinned SHA-256 を検証し、選択した ASR model manifest が列挙する6ファイルの存在・通常ファイル型・readability・正確な byte 数を確認します。この preflight は VAD 区間が空の場合も実行しますが、ASR model ファイルの SHA-256 は検証しません。preflight は測定時間に含まれません。VAD が空の区間一覧を返した場合も処理は成功し、primary の `segments` は空、artifact の hypothesis は空文字です。この場合 ASR model の load / inference は行いません。
+音声 import と VAD の前に、CLI は Silero model の pinned SHA-256 と、`HaasASRModel.manifest()` に列挙された Haas-ja model の7ファイルを検証します。`ModelVerifier.verify` は通常ファイルと directory path、正確な byte 数、SHA-256 を確認します。この preflight は VAD 区間が空の場合も実行され、測定時間に含まれません。VAD が空の区間一覧を返した場合も処理は成功し、primary の `segments` は空、artifact の hypothesis は空文字です。この場合 ASR model の load / inference は行いません。
 
 `MacAmbientJevTranscribeFile` は PortableRuntime の [`PortableAudioFileImporter.open(inputURL:sessionURL:)`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableAudioFileImporter.swift) を呼びます。Core の [`AudioImporter`](../app/MacAmbientJev/Sources/MacAmbientJevCore/AudioImporter.swift) が入力を一度だけ `sessionURL/audio/original.*` にコピーし、[`PortableImportedAudioTimelineBuilder`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableImportedAudioTimelineBuilder.swift) は保存済み original を再コピーせず、[`SessionLayout.processingDirectory`](../app/MacAmbientJev/Sources/MacAmbientJevCore/SessionLayout.swift)（audio directory 内の processing subdirectory）に processing timeline を作ります。共通 Core の [`ImportedAudioTimelineBuilding`](../app/MacAmbientJev/Sources/MacAmbientJevCore/ImportedAudioTimelineBuilding.swift) contract を使い、読み込み buffer は最大 8,192 frame、processing timeline は5秒単位の durable chunk に保存します。Linux は [`CMiniaudio`](../app/MacAmbientJev/Sources/CMiniaudio/README.md) 0.11.23 で WAV / FLAC / MP3 を読み、入力がすでに16 kHz mono であることを要求します。Linux では channel mixing と sample-rate conversion をせず、非対応形式・非 canonical 入力・decoder error は既存の明示エラーとして返し、別 decoder へ fallback しません。Windows は既存の WindowsSupport [`AudioFileTimelineBuilder`](../app/MacAmbientJev/Sources/MacAmbientJevWindowsSupport/AudioFileTimelineBuilder.swift) に decode と SRC を委譲し、WAV / FLAC / MP3 / M4A / AAC を扱います。AAC encoder priming と canonical frame boundary の規則は [音声 import API](windows.md#音声-import-api) を参照してください。
 
@@ -158,7 +157,7 @@ primary の区間別時刻が発話境界を表し、評価 artifact の区間�
 
 ### Linux release build と実行
 
-Python 3.12 以上、Swift 6.2 系、ONNX Runtime SDK、Silero model が必要です。Linux では入力音声を 16 kHz mono に用意してください。以下の `/absolute/path/...` は置換する例であり、既定 path ではありません。指定した入力、model directory、出力親 directory は事前に存在させます。
+Python 3.12 以上、Swift 6.2 系、ONNX Runtime SDK、Silero model が必要です。Linux では入力音声を 16 kHz mono に用意してください。以下の `/absolute/path/...` は置換する例であり、既定 path ではありません。入力と出力親 directory は事前に存在させ、Haas-ja model directory は次の fetch command で取得します。
 
 `scripts/fetch_onnxruntime.py` は公式 [Microsoft.ML.OnnxRuntime 1.31.0 NuGet package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0) から version `1.31.0` に固定した SDK を `.build/onnxruntime/1.31.0/{linux-x64|linux-arm64}` に展開し、`include` と `lib` を使います。Linux SDK には `libonnxruntime.so`、SONAME symlink `libonnxruntime.so.1 -> libonnxruntime.so`、`libonnxruntime_providers_shared.so` が含まれます。package size と SHA-256 の pin は [ONNX Runtime](windows.md#onnx-runtime) を参照してください。
 
@@ -166,19 +165,19 @@ Python 3.12 以上、Swift 6.2 系、ONNX Runtime SDK、Silero model が必要�
 set -eu
 python3.12 scripts/fetch_onnxruntime.py
 SILERO_MODEL="$(python3.12 scripts/fetch_silero_vad.py)"
+HAAS_MODEL="$(python3.12 scripts/fetch_haas_asr_model.py --destination /absolute/path/to/models/haas-ja-onnx-int8dyn)"
 swift build --package-path app/MacAmbientJev -c release --product MacAmbientJevTranscribeFile
 BIN_DIR="$(swift build --package-path app/MacAmbientJev -c release --show-bin-path)"
 "$BIN_DIR/MacAmbientJevTranscribeFile" \
   "/absolute/path/to/audio-16k-mono.wav" \
   --silero-model "$SILERO_MODEL" \
-  --asr-model-directory "/absolute/path/to/models/qwen3-asr-0.6b-int4-4fc24a1402e74db89c4d2ef256875e71680128c4" \
-  --asr-model-size 0.6b \
+  --asr-model-directory "$HAAS_MODEL" \
   --threads 2 \
   --output "/absolute/path/to/output/segments.json" \
   --artifact-output "/absolute/path/to/output/asr-artifact.json"
 ```
 
-ASR model directory は対応する固定 repository / revision の model を事前に取得した directory です（[Qwen3-ASR ONNX model fetcher](windows.md#qwen3-asr-onnx-モデルの取得)）。Silero fetcher は Python 3.12 以上を要求します。
+ASR model directory は `scripts/fetch_haas_asr_model.py` が pinned manifest の repository / revision から取得した Haas-ja model directory です。Silero fetcher と Haas ASR fetcher は Python 3.12 以上を要求します。
 
 ONNX 発話文タガー（ClauseTagger.onnx、tokenizer.json、export.json、LICENSE.txt、LICENSE.md）は、Hugging Face の [Pokojaka/modernbert-ja-30m-utterance-tagger](https://huggingface.co/Pokojaka/modernbert-ja-30m-utterance-tagger/tree/5c0213592cf8d59fc0b665183ab7536ddde05d1f) の commit `5c0213592cf8d59fc0b665183ab7536ddde05d1f` から `CLAUSE_TAGGER="$(python3.12 scripts/fetch_clause_tagger.py --format onnx)"` で取得します。model ID は Pokojaka/modernbert-ja-30m-utterance-tagger、model revision は `90501ea32d56d71f34287039512346537e0aaa4c8fd830e0c3b5746d8fb544c9` です。検証済み directory は `.build/clause-tagger-onnx/5c0213592cf8d59fc0b665183ab7536ddde05d1f/clause-tagger-onnx/` で、stdout の絶対 path を Swift の `ClauseTaggerAssets` に渡します。実モデルを使う test はこの directory を必須の環境変数 `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` に設定して実行し、未設定や存在しない directory では skip せず失敗します。5ファイルの pin と検証、共有 manifest、取得処理の詳細は [windows.md](windows.md#発話文タガー-onnx-モデルの取得) を参照してください。Linux でも同じ manifest と fetcher を使います。
 

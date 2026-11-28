@@ -33,8 +33,6 @@ private struct SettingsFixture {
             schemaVersion: 1,
             source: .microphone,
             device: .default,
-            asrSize: .small,
-            executionProvider: .cpu,
             threads: threads,
             lowHeat: false,
             decisionsEnabled: decisions,
@@ -112,10 +110,10 @@ struct EngineSettingsStoreTests {
         let invalidFiles = [
             "not json",
             #"{"revision":"1"}"#,
-            #"{"revision":"1","settings":{"schema_version":2,"source":"microphone","device":{"kind":"default"},"asr_size":"0.6b","execution_provider":"cpu","threads":2,"low_heat":false,"decisions_enabled":true,"automatic_export":false,"export_destination_path":null}}"#,
-            #"{"revision":"1","settings":{"schema_version":1,"source":"microphone","device":{"kind":"default"},"asr_size":"0.6b","execution_provider":"cpu","threads":2,"low_heat":false,"decisions_enabled":true,"automatic_export":false,"export_destination_path":null,"extra":1}}"#,
+            #"{"revision":"1","settings":{"schema_version":2,"source":"microphone","device":{"kind":"default"},"threads":2,"low_heat":false,"decisions_enabled":true,"automatic_export":false,"export_destination_path":null}}"#,
+            #"{"revision":"1","settings":{"schema_version":1,"source":"microphone","device":{"kind":"default"},"threads":2,"low_heat":false,"decisions_enabled":true,"automatic_export":false,"export_destination_path":null,"extra":1}}"#,
             #"{"revision":"1","revision":"2","settings":{}}"#,
-            #"{"revision":"1","settings":{"schema_version":1,"source":"microphone","device":{"kind":"default"},"asr_size":"0.6b","execution_provider":"cpu","threads":2,"low_heat":false,"decisions_enabled":true}}"#,
+            #"{"revision":"1","settings":{"schema_version":1,"source":"microphone","device":{"kind":"default"},"threads":2,"low_heat":false,"decisions_enabled":true}}"#,
         ]
         for text in invalidFiles {
             let fixture = try SettingsFixture()

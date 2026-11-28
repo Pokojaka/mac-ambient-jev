@@ -16,7 +16,7 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
     private readonly IFolderRevealer _folderRevealer;
     private readonly Button _openLogs = new() { Content = "ログフォルダーを開く" };
     private readonly EngineCapabilities _capabilities;
-    private readonly ComboBox _schema = Box(), _source = Box(), _device = Box(), _asr = Box(), _provider = Box(), _threads = Box();
+    private readonly ComboBox _schema = Box(), _source = Box(), _device = Box(), _threads = Box();
     private readonly ComboBox _lowHeat = Box(), _decisions = Box(), _autoExport = Box(), _exportPath = Box();
     private readonly Button _save = new() { Content = "保存" }, _reload = new() { Content = "再読み込み", Visibility = Visibility.Collapsed };
     private readonly Button _privacy = new() { Content = "マイクのプライバシー設定を開く" }, _prepare = new() { Content = "モデルを準備" };
@@ -43,7 +43,7 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
         general.Children.Add(Text("マイクの音が入らないときは、Windows の［設定］→［プライバシーとセキュリティ］→［マイク］で「マイク アクセス」と「デスクトップ アプリにマイクへのアクセスを許可する」をオンにしてください。"));
         general.Children.Add(_privacy); general.Children.Add(Text("入力音量の自動調整: " + (_settings.AutomaticInputVolume ?? throw new InvalidOperationException("Capability is unavailable."))));
         general.Children.Add(Text("熱監視: " + (_settings.ThermalMonitoring ?? throw new InvalidOperationException("Capability is unavailable."))));
-        AddField(general, "音声認識モデル", _asr); AddField(general, "実行プロバイダー", _provider); AddField(general, "スレッド数", _threads);
+        AddField(general, "スレッド数", _threads);
         AddField(general, "低発熱ペーシング", _lowHeat); AddField(general, "発話文の判定", _decisions); AddField(general, "処理完了後に自動で書き出す", _autoExport);
         AddField(general, "書き出し先", _exportPath); general.Children.Add(_exportCurrent);
         general.Children.Add(_pickExport); general.Children.Add(Text("保存先 / 録音データ: LocalAppData/mac-ambient-jev/sessions（固定）"));
@@ -54,8 +54,8 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
         diag.Children.Add(Text("ログファイル: " + logPath)); diag.Children.Add(_openLogs); _openLogs.Click += OnOpenLogs; diag.Children.Add(_diagnosticError);
         var tabs = new TabView { IsAddTabButtonVisible = false, CanReorderTabs = false, MaxWidth = 620 };
         tabs.TabItems.Add(new TabViewItem { Header = "一般", Content = View(general), IsClosable = false }); tabs.TabItems.Add(new TabViewItem { Header = "診断", Content = View(diag), IsClosable = false }); Content = tabs; Hydrate(context.Store.State.SettingsDraft);
-        _schema.SelectionChanged += OnDraftChanged; _source.SelectionChanged += OnSourceChanged; _device.SelectionChanged += OnDraftChanged; _asr.SelectionChanged += OnDraftChanged;
-        _provider.SelectionChanged += OnDraftChanged; _threads.SelectionChanged += OnDraftChanged; _lowHeat.SelectionChanged += OnDraftChanged; _decisions.SelectionChanged += OnDraftChanged;
+        _schema.SelectionChanged += OnDraftChanged; _source.SelectionChanged += OnSourceChanged; _device.SelectionChanged += OnDraftChanged;
+        _threads.SelectionChanged += OnDraftChanged; _lowHeat.SelectionChanged += OnDraftChanged; _decisions.SelectionChanged += OnDraftChanged;
         _autoExport.SelectionChanged += OnDraftChanged; _exportPath.SelectionChanged += OnDraftChanged; _save.Click += OnSave; _reload.Click += OnReload; _privacy.Click += OnPrivacy; _prepare.Click += OnPrepare; _pickExport.Click += OnPickExport;
         ToolTipService.SetToolTip(_source, "録音元を選択すると、その録音元のデバイス一覧を更新します。"); ToolTipService.SetToolTip(_device, "既定のデバイスまたは一覧にあるデバイスを明示的に選択します。");
         ToolTipService.SetToolTip(_save, "全項目を選択してください。録音中または処理中は設定を保存できません。"); context.Refreshed += OnRefreshed; UpdateViews();
@@ -70,8 +70,6 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
     private static void Select(ComboBox box, object? value) { box.SelectedIndex = -1; for (var i = 0; i < box.Items.Count; i++) if (Equals(((ComboBoxItem)box.Items[i]).Tag, value)) { box.SelectedIndex = i; return; } }
     private void BuildChoices() {
         Add(_schema, 1L, "1"); foreach (var value in _capabilities.Sources) Add(_source, value, value switch { EngineSource.Microphone => "マイク", EngineSource.SystemAudio => "システム音声", _ => throw new InvalidOperationException($"Unknown source: {value}.") });
-        foreach (var value in _capabilities.AsrSizes) Add(_asr, value, value switch { EngineASRSize.Large => "1.7B", EngineASRSize.Small => "0.6B", _ => throw new InvalidOperationException($"Unknown ASR size: {value}.") });
-        foreach (var value in _capabilities.ExecutionProviders) Add(_provider, value, value switch { EngineExecutionProvider.Cpu => "CPU", _ => throw new InvalidOperationException($"Unknown provider: {value}.") });
         if (_capabilities.MaximumThreads is < 1 or > 4) throw new InvalidOperationException("Engine maximum thread capability is invalid.");
         for (long i = 1; i <= _capabilities.MaximumThreads; i++) Add(_threads, i, i.ToString(CultureInfo.InvariantCulture));
         foreach (var box in new[] { _lowHeat, _decisions, _autoExport }) { Add(box, true, "オン"); Add(box, false, "オフ"); }
@@ -79,14 +77,14 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
     private void Hydrate(EngineSettings? value) {
         var wasHydrating = _hydrating; _hydrating = true;
         try {
-            foreach (var box in new[] { _schema, _source, _device, _asr, _provider, _threads, _lowHeat, _decisions, _autoExport, _exportPath }) box.SelectedIndex = -1;
+            foreach (var box in new[] { _schema, _source, _device, _threads, _lowHeat, _decisions, _autoExport, _exportPath }) box.SelectedIndex = -1;
             SetDevices(value?.Source, value?.Device); SetExportChoices(value?.ExportDestinationPath, value is not null);
             if (value is not null)
             {
-                Select(_schema, value.SchemaVersion); Select(_source, value.Source); Select(_device, value.Device); Select(_asr, value.AsrSize);
-                Select(_provider, value.ExecutionProvider); Select(_threads, value.Threads); Select(_lowHeat, value.LowHeat); Select(_decisions, value.DecisionsEnabled);
+                Select(_schema, value.SchemaVersion); Select(_source, value.Source); Select(_device, value.Device);
+                Select(_threads, value.Threads); Select(_lowHeat, value.LowHeat); Select(_decisions, value.DecisionsEnabled);
                 Select(_autoExport, value.AutomaticExport); Select(_exportPath, value.ExportDestinationPath);
-                if (new[] { _schema, _source, _device, _asr, _provider, _threads, _lowHeat, _decisions, _autoExport, _exportPath }.Any(box => box.SelectedIndex < 0))
+                if (new[] { _schema, _source, _device, _threads, _lowHeat, _decisions, _autoExport, _exportPath }.Any(box => box.SelectedIndex < 0))
                     throw new InvalidOperationException("Settings draft contains a choice unavailable in current capabilities.");
             }
         } finally { _hydrating = wasHydrating; }
@@ -127,7 +125,7 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
         EngineSettings? draft = null;
         try
         {
-            draft = SettingsViewModel.CreateDraft(Value<long>(_schema), SelectedSource(), SelectedDevice(), Value<EngineASRSize>(_asr), Value<EngineExecutionProvider>(_provider),
+            draft = SettingsViewModel.CreateDraft(Value<long>(_schema), SelectedSource(), SelectedDevice(),
                 Value<long>(_threads), Value<bool>(_lowHeat), Value<bool>(_decisions), Value<bool>(_autoExport), export is not null, export?.Tag as string);
             if (draft is not null) _localError = null;
         }
@@ -276,8 +274,8 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
     }
     public void Dispose() {
         if (_disposed) return; _disposed = true; _context.Refreshed -= OnRefreshed;
-        _schema.SelectionChanged -= OnDraftChanged; _source.SelectionChanged -= OnSourceChanged; _device.SelectionChanged -= OnDraftChanged; _asr.SelectionChanged -= OnDraftChanged;
-        _provider.SelectionChanged -= OnDraftChanged; _threads.SelectionChanged -= OnDraftChanged; _lowHeat.SelectionChanged -= OnDraftChanged; _decisions.SelectionChanged -= OnDraftChanged; _autoExport.SelectionChanged -= OnDraftChanged; _exportPath.SelectionChanged -= OnDraftChanged;
+        _schema.SelectionChanged -= OnDraftChanged; _source.SelectionChanged -= OnSourceChanged; _device.SelectionChanged -= OnDraftChanged;
+        _threads.SelectionChanged -= OnDraftChanged; _lowHeat.SelectionChanged -= OnDraftChanged; _decisions.SelectionChanged -= OnDraftChanged; _autoExport.SelectionChanged -= OnDraftChanged; _exportPath.SelectionChanged -= OnDraftChanged;
         _save.Click -= OnSave; _reload.Click -= OnReload; _privacy.Click -= OnPrivacy; _prepare.Click -= OnPrepare; _pickExport.Click -= OnPickExport; _refresh.Click -= OnRefresh; _inspect.Click -= OnInspect; _openLogs.Click -= OnOpenLogs;
     }
 }

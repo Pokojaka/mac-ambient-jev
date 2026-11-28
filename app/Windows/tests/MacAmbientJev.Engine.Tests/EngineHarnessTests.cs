@@ -67,8 +67,8 @@ public sealed class EngineHarnessTests
         return path;
     }
     private static EngineSettings ExpectedSettings() => new(SchemaVersion: 1, Source: EngineSource.Microphone,
-        Device: new EngineDevice.Default(), AsrSize: EngineASRSize.Small, ExecutionProvider: EngineExecutionProvider.Cpu,
-        Threads: 1, LowHeat: false, DecisionsEnabled: false, AutomaticExport: false, ExportDestinationPath: null);
+        Device: new EngineDevice.Default(), Threads: 1, LowHeat: false, DecisionsEnabled: false,
+        AutomaticExport: false, ExportDestinationPath: null);
     private static async Task<string> StartRecordingAsync(EngineProcessClient client, CancellationToken token)
     {
         var start = Assert.IsType<EngineResult.RecordingStart>(await SendAsync(client,

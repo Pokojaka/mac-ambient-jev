@@ -255,16 +255,14 @@ public sealed class SettingsViewModel : ScreenViewModel
 
     /// <summary>Null drafts are incomplete; exportDestinationChosen distinguishes a chosen null path from an unanswered choice.</summary>
     public static EngineSettings? CreateDraft(
-        long? schemaVersion, EngineSource? source, EngineDevice? device, EngineASRSize? asrSize,
-        EngineExecutionProvider? executionProvider, long? threads, bool? lowHeat, bool? decisionsEnabled,
+        long? schemaVersion, EngineSource? source, EngineDevice? device, long? threads, bool? lowHeat, bool? decisionsEnabled,
         bool? automaticExport, bool exportDestinationChosen, string? exportDestinationPath)
     {
         if (schemaVersion is not long version || source is not EngineSource selectedSource || device is null ||
-            asrSize is not EngineASRSize selectedAsrSize || executionProvider is not EngineExecutionProvider selectedProvider ||
             threads is not long selectedThreads || lowHeat is not bool selectedLowHeat ||
             decisionsEnabled is not bool selectedDecisionsEnabled || automaticExport is not bool selectedAutomaticExport ||
             !exportDestinationChosen) return null;
-        var draft = new EngineSettings(version, selectedSource, device, selectedAsrSize, selectedProvider, selectedThreads,
+        var draft = new EngineSettings(version, selectedSource, device, selectedThreads,
             selectedLowHeat, selectedDecisionsEnabled, selectedAutomaticExport, exportDestinationPath);
         draft.Validate("$.settings");
         return draft;

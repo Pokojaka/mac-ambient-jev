@@ -19,13 +19,13 @@ struct EngineProtocolEventPayloadTests {
         #expect(throws: (any Error).self) { try EngineRecordingState(sessionID: "s", source: .microphone, device: .id(""), phase: .recording) }
 
         #expect(throws: (any Error).self) {
-            try EngineCapabilities(sources: [], asrSizes: [.small], executionProviders: [.cpu], maximumThreads: 1, automaticInputVolume: .none, thermalMonitoring: .none)
+            try EngineCapabilities(sources: [], maximumThreads: 1, automaticInputVolume: .none, thermalMonitoring: .none)
         }
         #expect(throws: (any Error).self) {
-            try EngineCapabilities(sources: [.microphone, .microphone], asrSizes: [.small], executionProviders: [.cpu], maximumThreads: 1, automaticInputVolume: .none, thermalMonitoring: .none)
+            try EngineCapabilities(sources: [.microphone, .microphone], maximumThreads: 1, automaticInputVolume: .none, thermalMonitoring: .none)
         }
         #expect(throws: (any Error).self) {
-            try EngineCapabilities(sources: [.microphone], asrSizes: [.small], executionProviders: [.cpu], maximumThreads: 5, automaticInputVolume: .none, thermalMonitoring: .none)
+            try EngineCapabilities(sources: [.microphone], maximumThreads: 5, automaticInputVolume: .none, thermalMonitoring: .none)
         }
 
         #expect(throws: (any Error).self) { _ = try encoder().encode(EngineDevice.id("")) }
