@@ -336,7 +336,6 @@ targets.append(.testTarget(
         "MacAmbientJevSpeechFixtures",
         "MacAmbientJevTestSupport"
     ],
-    resources: [.copy("Resources")],
     swiftSettings: onnxRuntimeIncludeSwiftSettings
 ))
 targets.append(.testTarget(
