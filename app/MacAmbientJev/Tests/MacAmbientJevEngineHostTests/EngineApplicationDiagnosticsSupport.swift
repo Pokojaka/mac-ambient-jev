@@ -173,7 +173,7 @@ final class DiagnosticsApplicationHarness {
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
                 paths: paths,
-                logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                logicalCPUCount: 4,
                 sleep: { _ in },
                 shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,

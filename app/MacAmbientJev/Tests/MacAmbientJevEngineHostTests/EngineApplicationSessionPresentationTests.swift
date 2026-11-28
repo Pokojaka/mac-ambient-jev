@@ -792,17 +792,6 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(!shuttingDown.canReprocess && !shuttingDown.canExport)
         core.isShuttingDown = false
 
-        harness.resources.setSignal(.pressure)
-        try core.processingCoordinator.enqueueReprocess(sessionID: sessionID)
-        await core.processingCoordinator.waitUntilIdle()
-        let held = try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)
-        #expect(!held.canReprocess)
-        #expect(!held.canRetryDecisions)
-        #expect(!held.canExport)
-        harness.resources.setSignal(.healthy)
-        core.processingCoordinator.resumeHeldProcessing()
-        await core.processingCoordinator.waitUntilIdle()
-
         #expect(core.savedSessionOperations.beginExport(readable, isMaintainingStorage: false) == .ready)
         #expect(!(try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canExport)
         core.savedSessionOperations.resetExportDestination()

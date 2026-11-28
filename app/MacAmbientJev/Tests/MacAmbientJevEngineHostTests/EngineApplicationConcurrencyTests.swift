@@ -242,7 +242,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         let transport = EngineTransport(source: source, sink: sink, limits: testLimits())
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: engineTestPaths(root: root), logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                paths: engineTestPaths(root: root), logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: FakeCapture(), inference: GatedInferenceProvider(gate: gate),
             events: EngineEventEmitter(transport: transport)
@@ -262,7 +262,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         let events = EngineEventEmitter(transport: transport)
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: engineTestPaths(root: root), logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                paths: engineTestPaths(root: root), logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(30), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,
             inference: GatedASRInferenceProvider(gate: gate, calls: calls),

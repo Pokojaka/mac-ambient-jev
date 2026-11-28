@@ -82,11 +82,8 @@ public final class SessionProcessingCoordinator {
         didSet { effects?.processingQueueDidChange(queue.snapshot) }
     }
     private let thermalMonitor: any ThermalMonitoring
-    private let resourceHolds: InferenceResourceHolds?
-    private var resourceObservation: (any InferenceResourceObservation)?
     private var thermalObservation: (any ThermalStateObservation)?
-    private var activeResourceHoldReason: InferenceHoldReason?
-    private var resourceRecoveryEnabled = true
+    private var thermalRecoveryEnabled = true
     /// The current request's live worker reported a durable failure while the request was being decided.
     private var liveFailureDuringAttempt: UUID?
     private var task: Task<Void, Never>?
@@ -94,21 +91,13 @@ public final class SessionProcessingCoordinator {
     public init(
         effects: any SessionProcessingEffects,
         processor: any SessionProcessingExecuting,
-        thermalMonitor: any ThermalMonitoring,
-        resourceHolds: InferenceResourceHolds?
+        thermalMonitor: any ThermalMonitoring
     ) {
         self.effects = effects
         self.processor = processor
         self.thermalMonitor = thermalMonitor
-        self.resourceHolds = resourceHolds
         thermalObservation = thermalMonitor.observeChanges { [weak self] in
-            self?.inferenceConditionsDidChange()
-        }
-        if let resourceHolds {
-            resourceObservation = resourceHolds.monitor.observeChanges { [weak self] in
-                self?.inferenceConditionsDidChange()
-            }
-            inferenceConditionsDidChange()
+            self?.thermalConditionsDidChange()
         }
         effects.processingQueueDidChange(queue.snapshot)
     }
@@ -117,7 +106,7 @@ public final class SessionProcessingCoordinator {
     public var queueSnapshot: ProcessingQueueSnapshot { queue.snapshot }
 
     public func requestPause() {
-        resourceRecoveryEnabled = false
+        thermalRecoveryEnabled = false
         task?.cancel()
     }
 
@@ -186,10 +175,7 @@ public final class SessionProcessingCoordinator {
 
     private func scheduleEnqueuedRequest(finalizesTranscript: Bool) {
         let effects = requiredEffects
-        let holdReason = currentHoldReason
-        if !effects.pausesProcessing,
-           finalizesTranscript,
-           holdReason == nil || holdReason == .thermal {
+        if !effects.pausesProcessing, finalizesTranscript {
             effects.prepareModels()
         }
 
@@ -208,35 +194,22 @@ public final class SessionProcessingCoordinator {
               !queue.isMaintainingStorage else {
             return
         }
-        resourceRecoveryEnabled = true
+        thermalRecoveryEnabled = true
         task = Task { [weak self] in
             await self?.drainProcessingQueue()
         }
     }
 
-    /// Thermal or resource conditions changed. The current attempt latches a resource hold; inference holds
-    /// that have ended move to the front of `pending` at once, even while a request runs, so older work is not
-    /// left behind the backlog. A running drain picks them up next; paused work stays held.
-    private func inferenceConditionsDidChange() {
-        if queue.currentSessionID != nil {
-            _ = holdReasonForAttempt()
-        }
-        if resourceRecoveryEnabled {
+    /// Thermal changes move cooled work to the front of `pending`, even while a request runs,
+    /// so older work is not left behind the backlog. Paused work stays held.
+    private func thermalConditionsDidChange() {
+        if thermalRecoveryEnabled {
             resumeEndedInferenceHolds()
         }
     }
 
     private var currentHoldReason: InferenceHoldReason? {
-        resourceHolds?.monitor.signal.holdReason
-            ?? (thermalMonitor.liveASRDecision == .suspendUntilCooled ? .thermal : nil)
-    }
-
-    private func holdReasonForAttempt() -> InferenceHoldReason? {
-        let reason = currentHoldReason
-        if let reason, reason != .thermal {
-            activeResourceHoldReason = reason
-        }
-        return activeResourceHoldReason ?? reason
+        thermalMonitor.liveASRDecision == .suspendUntilCooled ? .thermal : nil
     }
 
     /// Holds a request that did not finish: for `inferenceReason`, or as `.paused` when it is nil.
@@ -245,22 +218,10 @@ public final class SessionProcessingCoordinator {
     /// The request must already have left `current`, so a queue count sees it once.
     private func hold(_ request: PendingProcessing, for inferenceReason: InferenceHoldReason?) {
         let effects = requiredEffects
-        let monitorFailed: Bool
-        if let resourceHolds, case .monitorFailed = resourceHolds.monitor.signal {
-            monitorFailed = true
-        } else {
-            monitorFailed = false
-        }
-        let publishedInferenceReason: InferenceHoldReason?
-        if monitorFailed && (inferenceReason == .resourcePressure || inferenceReason == .monitorFailed) {
-            publishedInferenceReason = .monitorFailed
-        } else {
-            publishedInferenceReason = inferenceReason
-        }
         let reason: ProcessingHoldReason = if Task.isCancelled || effects.pausesProcessing {
             .paused
         } else {
-            publishedInferenceReason.map(ProcessingHoldReason.inference) ?? .paused
+            inferenceReason.map(ProcessingHoldReason.inference) ?? .paused
         }
         queue.hold(request, reason: reason)
         effects.processingDidChange(.held(queue.summary(
@@ -485,20 +446,12 @@ public final class SessionProcessingCoordinator {
 
     /// The stored side of the shared per-segment gate: serious paces, critical pauses.
     private func pauseReasonBeforeSegment(at point: InferenceGatePoint) async throws -> InferenceHoldReason? {
-        let thermal = try await thermalMonitor.inferenceGate(at: point, sleep: { try await Task.sleep(for: $0) })
-        return holdReasonForAttempt() ?? thermal
+        try await thermalMonitor.inferenceGate(at: point, sleep: { try await Task.sleep(for: $0) })
     }
 
     private func discardLiveWorker(sessionID: UUID) async {
         await processor.cancelLiveTranscription(sessionID: sessionID)
         requiredEffects.cleanupLiveASRState(sessionID: sessionID)
-    }
-
-    private func releaseHeldResources() async {
-        guard let resourceHolds else {
-            preconditionFailure("リソース監視中の一時停止に解放処理が設定されていません")
-        }
-        await resourceHolds.release()
     }
 
     private var requiredEffects: any SessionProcessingEffects {
@@ -514,7 +467,6 @@ public final class SessionProcessingCoordinator {
         while !effects.pausesProcessing,
               !Task.isCancelled,
               let request = queue.dequeue() {
-            activeResourceHoldReason = nil
             liveFailureDuringAttempt = nil
             let requestSessionID = request.sessionID
             var begun = false
@@ -559,15 +511,12 @@ public final class SessionProcessingCoordinator {
                 if !metadataPolicy.isReplacement || metadataPolicy.replacementGeneration != .notOpened {
                     knownFailure = await hasUnresolvedASRFailure(sessionID: sessionID)
                 }
-                // The hold inputs are read after the probe, so pressure that arrived during it counts.
-                // A held request moves from current to its hold list in one step before the worker cleanup
-                // awaits: a readiness or resume callback during the cleanup finds it there, and it is never
-                // counted twice.
-                let resourceReason = holdReasonForAttempt().flatMap { $0 == .thermal ? nil : $0 }
+                // A held request moves from current to its hold list in one step before live-worker cleanup
+                // awaits: a thermal-resume callback during cleanup finds it there, and it is never counted twice.
                 let stopped = Task.isCancelled || effects.pausesProcessing
                 // Heat that rose after dequeue parks the request with its live worker, which waits for cooling.
-                let keepsWorker = drainOutcome == .suspendedForCooling && resourceReason == nil && !stopped
-                if !knownFailure, resourceReason == nil, !stopped, !keepsWorker, !effects.modelsReady {
+                let keepsWorker = drainOutcome == .suspendedForCooling && !stopped
+                if !knownFailure, !stopped, !keepsWorker, !effects.modelsReady {
                     // Waiting for the models is not an outcome: the request finishes when it really runs.
                     queue.completeCurrent()
                     holdForModels(request)
@@ -575,11 +524,11 @@ public final class SessionProcessingCoordinator {
                     effects.refreshSavedSessions()
                     continue
                 }
-                if !knownFailure, stopped || resourceReason != nil || keepsWorker {
+                if !knownFailure, stopped || keepsWorker {
                     queue.completeCurrent()
                     isCurrent = false
                     // A pause wins: it waits for the explicit resume even while an inference hold applies too.
-                    let reason = stopped ? nil : keepsWorker ? InferenceHoldReason.thermal : resourceReason
+                    let reason = keepsWorker ? InferenceHoldReason.thermal : nil
                     hold(request, for: reason)
                     finalization = SessionProcessingResult(
                         disposition: .paused, metrics: nil, message: reason?.finalizationExplanation,
@@ -648,12 +597,6 @@ public final class SessionProcessingCoordinator {
                     }
                     effects.refreshSavedSessions()
                 }
-            }
-
-            if request.finalizesTranscript, finalization?.disposition == .paused,
-               let reason = holdReasonForAttempt(), reason != .thermal {
-                await releaseHeldResources()
-                queue.resourceCleanupDidFinish(requestID: request.requestID)
             }
 
             effects.processingDidChange(.finished(queue.summary(

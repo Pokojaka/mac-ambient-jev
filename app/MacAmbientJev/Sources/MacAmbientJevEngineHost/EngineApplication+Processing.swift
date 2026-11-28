@@ -19,13 +19,8 @@ extension EngineApplicationCore: SessionProcessingEffects {
                  .classifyingContent, .decisionDeferred:
                 return activity.text
             }
-        case let .paused(reason):
-            switch reason {
-            case .thermal:
-                preconditionFailure("Windows engine cannot present a thermal processor status")
-            case .resourcePressure, .monitorFailed:
-                return reason.finalizationExplanation
-            }
+        case .paused(.thermal):
+            preconditionFailure("Windows engine cannot present a thermal processor status")
         }
     }
 
@@ -122,14 +117,8 @@ extension EngineApplicationCore: SessionProcessingEffects {
         case let .held(item):
             presentation.processingState = .idle
             presentation.processingStatusText = "処理は中断されました。次回の起動時に再開できます"
-            if let reason = resourceHoldReason(sessionID: item.sessionID) {
-                presentation.processingStatusText = reason.finalizationExplanation
-            }
             if item.holdReason == .paused {
                 completions.finish(requestID: item.requestID, with: .paused)
-            } else if !isShuttingDown, item.kind == .replacement, isResourceHold(item),
-                      let error = monitorFailureError(sessionID: item.sessionID) {
-                completions.finish(requestID: item.requestID, with: error)
             }
             if item.sessionID == watchedSessionID { watchedSessionIsFinal = false }
         case let .heldForModels(item):
@@ -142,8 +131,6 @@ extension EngineApplicationCore: SessionProcessingEffects {
             if item.sessionID == watchedSessionID { watchedSessionIsFinal = false }
         case let .began(item):
             presentation.processingState = .running
-            resourceFinalizingSessionID = item.kind == .decisionRetry ? nil : item.sessionID
-            finalizationResourceHoldReason = nil
             if item.kind != .decisionRetry, item.sessionID == watchedSessionID { watchedSessionIsFinal = false }
         case let .liveFailed(message):
             let notice = "ライブ文字起こしは停止しました: \(message)"
@@ -164,8 +151,6 @@ extension EngineApplicationCore: SessionProcessingEffects {
                 presentation.processingState = .complete
             }
         case .drained:
-            resourceFinalizingSessionID = nil
-            finalizationResourceHoldReason = nil
             releaseIdleResourcesIfIdle()
         }
         stateDidChange()
@@ -173,8 +158,6 @@ extension EngineApplicationCore: SessionProcessingEffects {
 
     private func finished(_ item: ProcessingQueueItemSummary, result: SessionProcessingResult?) {
         processingCompletionEpoch += 1
-        resourceFinalizingSessionID = nil
-        finalizationResourceHoldReason = nil
         let sessionID = item.sessionID
         recoveryOutstanding.remove(sessionID)
         updateRecoveryStatus()
@@ -209,42 +192,13 @@ extension EngineApplicationCore: SessionProcessingEffects {
                 severity: .error, recoveryAction: item.kind == .decisionRetry ? .retryDecisions : .reprocess
             ))
         case .paused?, nil:
-            guard result?.disposition == .paused,
-                  let reason = resourceHoldReason(sessionID: sessionID) else { break }
-            presentation.processingState = .idle
-            presentation.processingStatusText = reason.finalizationExplanation
-        }
-        if !isShuttingDown,
-           result?.disposition == .paused,
-           item.kind == .replacement,
-           isResourceHold(item),
-           let error = monitorFailureError(sessionID: sessionID) {
-            completions.finish(requestID: item.requestID, with: error)
+            break
         }
         completions.finished(item, result: result, isShutdownCancellation: isShuttingDown)
     }
 
-    private func isResourceHold(_ item: ProcessingQueueItemSummary) -> Bool {
-        guard case let .inference(reason)? = item.holdReason else { return false }
-        return reason == .resourcePressure || reason == .monitorFailed
-    }
-
-    /// The resource reason a held request waits for, if it waits for one.
-    private func resourceHoldReason(sessionID: UUID) -> InferenceHoldReason? {
-        guard let hold = processingQueue.summaries.first(where: { $0.sessionID == sessionID })?.holdReason,
-              case .inference(let reason) = hold,
-              reason == .resourcePressure || reason == .monitorFailed else { return nil }
-        return reason
-    }
-
     private func processingStatusDidChange(_ text: String, sessionID: UUID) {
-        if resourceFinalizingSessionID == sessionID, let reason = finalizationResourceHoldReason {
-            // The coordinator's own paused status means the run has already stopped.
-            presentation.processingStatusText = text == reason.finalizationExplanation
-                ? text : reason.finalizationExplanation + "（実行中の処理の終了待ち）"
-        } else {
-            presentation.processingStatusText = text
-        }
+        presentation.processingStatusText = text
         stateDidChange()
         let stage: EngineStage
         switch text {

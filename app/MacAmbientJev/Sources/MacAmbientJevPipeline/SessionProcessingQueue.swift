@@ -250,7 +250,6 @@ struct SessionProcessingQueue: Sendable {
     private(set) var isMaintainingStorage = false
     private(set) var recoveryClaimedSessionIDs: Set<UUID> = []
     private var currentRequest: PendingProcessing?
-    private var resourceCleanupHolds: [UUID: InferenceHoldReason] = [:]
     private var terminalRequestIDs: Set<UUID> = []
     private var finalizationGate = SavedSessionReprocessGate()
 
@@ -280,9 +279,7 @@ struct SessionProcessingQueue: Sendable {
     var summaries: [ProcessingQueueItemSummary] {
         var result: [ProcessingQueueItemSummary] = []
         if let currentRequest { result.append(summary(for: currentRequest, holdReason: nil)) }
-        result += pending.map { request in
-            summary(for: request, holdReason: resourceCleanupHolds[request.requestID].map(ProcessingRequestHold.inference) ?? .pending)
-        }
+        result += pending.map { summary(for: $0, holdReason: .pending) }
         result += held.map { entry in
             summary(for: entry.request, holdReason: holdSummary(entry.reason))
         }
@@ -291,9 +288,7 @@ struct SessionProcessingQueue: Sendable {
     }
 
     var pendingSummaries: [ProcessingQueueItemSummary] {
-        pending.map { request in
-            summary(for: request, holdReason: resourceCleanupHolds[request.requestID].map(ProcessingRequestHold.inference) ?? .pending)
-        }
+        pending.map { summary(for: $0, holdReason: .pending) }
     }
 
     var heldSummaries: [ProcessingQueueItemSummary] {
@@ -351,9 +346,7 @@ struct SessionProcessingQueue: Sendable {
             return holdSummary(entry.reason)
         }
         if modelHeld.contains(where: { $0.requestID == requestID }) { return .models }
-        if pending.contains(where: { $0.requestID == requestID }) {
-            return resourceCleanupHolds[requestID].map(ProcessingRequestHold.inference) ?? .pending
-        }
+        if pending.contains(where: { $0.requestID == requestID }) { return .pending }
         return nil
     }
 
@@ -432,17 +425,10 @@ struct SessionProcessingQueue: Sendable {
 
     mutating func hold(_ request: PendingProcessing, reason: ProcessingHoldReason) {
         held.append((request: request, reason: reason))
-        if case .inference(let reason) = reason, reason != .thermal {
-            resourceCleanupHolds[request.requestID] = reason
-        }
     }
 
     mutating func holdForModels(_ request: PendingProcessing) {
         modelHeld.append(request)
-    }
-
-    mutating func resourceCleanupDidFinish(requestID: UUID) {
-        resourceCleanupHolds.removeValue(forKey: requestID)
     }
 
     /// Moves the model-held work to the front of `pending` in its original order.

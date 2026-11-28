@@ -6,7 +6,6 @@ import MacAmbientJevPipeline
 public struct EngineApplicationConfiguration: Sendable {
     public let paths: AppPaths
     public let logicalCPUCount: Int
-    public let resourceMonitor: any InferenceResourceMonitoring
     /// The pacing sleep of live transcription.
     public let sleep: @MainActor @Sendable (Duration) async throws -> Void
     /// How long shutdown waits for running finalization to stop at its next boundary before it fails.
@@ -17,14 +16,12 @@ public struct EngineApplicationConfiguration: Sendable {
     public init(
         paths: AppPaths,
         logicalCPUCount: Int,
-        resourceMonitor: any InferenceResourceMonitoring,
         sleep: @escaping @MainActor @Sendable (Duration) async throws -> Void,
         shutdownPauseTimeout: Duration,
         timeZone: TimeZone
     ) {
         self.paths = paths
         self.logicalCPUCount = logicalCPUCount
-        self.resourceMonitor = resourceMonitor
         self.sleep = sleep
         self.shutdownPauseTimeout = shutdownPauseTimeout
         self.timeZone = timeZone
@@ -129,7 +126,6 @@ final class EngineApplicationCore {
 
     let paths: AppPaths
     let logicalCPUCount: Int
-    let resourceMonitor: any InferenceResourceMonitoring
     let settingsStore: EngineSettingsStore
     let capture: any EngineCaptureProviding
     let inferenceProvider: any EngineInferenceProviding
@@ -162,11 +158,6 @@ final class EngineApplicationCore {
     var automaticPreparationFailed = false
     var modelPreparationFailure: EngineCommandError?
     var presentation = EnginePresentation()
-    /// The finalizing request that is running and the resource hold it will pause for at its next boundary.
-    var resourceFinalizingSessionID: UUID?
-    var finalizationResourceHoldReason: InferenceHoldReason?
-    private var resourceObservation: (any InferenceResourceObservation)?
-    private var loggedResourceMonitorFailures: Set<String> = []
     var isShuttingDown = false
     private(set) var mutationTasks: [UUID: Task<Void, Never>] = [:]
 
@@ -207,7 +198,6 @@ final class EngineApplicationCore {
 
     // State publication
     var failures: [EngineFailure] = []
-    var monitorFailureEntry: EngineFailure?
     var stateRevision: UInt64 = 1
     var publishedState: EngineState?
     var eventsEnabled = false
@@ -218,13 +208,10 @@ final class EngineApplicationCore {
     var onBackgroundEventStateChange: (@MainActor () -> Void)?
 
     lazy var processingCoordinator = SessionProcessingCoordinator(
-        effects: self, processor: gateway, thermalMonitor: thermalMonitor,
-        resourceHolds: InferenceResourceHolds(
-            monitor: resourceMonitor, release: { [gateway] in await gateway.releaseIdleResources() })
+        effects: self, processor: gateway, thermalMonitor: thermalMonitor
     )
     lazy var liveCoordinator = LiveTranscriptionCoordinator(
-        state: liveTranscription, effects: self, processor: gateway, thermalMonitor: thermalMonitor,
-        resourceMonitor: resourceMonitor, sleep: sleep
+        state: liveTranscription, effects: self, processor: gateway, thermalMonitor: thermalMonitor, sleep: sleep
     )
 
     struct StartAttempt {
@@ -247,7 +234,6 @@ final class EngineApplicationCore {
     ) {
         paths = configuration.paths
         logicalCPUCount = configuration.logicalCPUCount
-        resourceMonitor = configuration.resourceMonitor
         settingsStore = EngineSettingsStore(paths: configuration.paths, logicalCPUCount: configuration.logicalCPUCount)
         self.capture = capture
         inferenceProvider = inference
@@ -261,32 +247,6 @@ final class EngineApplicationCore {
         shutdownPauseTimeout = configuration.shutdownPauseTimeout
         timeZone = configuration.timeZone
         loadSettings()
-        resourceObservation = resourceMonitor.observeChanges { [weak self] in
-            self?.resourceMonitorDidChange()
-        }
-        monitorFailureEntry = logResourceMonitorFailureIfNew()
-    }
-
-    private func logResourceMonitorFailureIfNew() -> EngineFailure? {
-        guard case .monitorFailed(let detail) = resourceMonitor.signal,
-              loggedResourceMonitorFailures.insert(detail).inserted else { return nil }
-        EngineLog.write("resource monitor failed: \(detail)")
-        return EngineFailures.failure(
-            code: .internalError, message: monitorFailureMessage(detail: detail), stage: .finalization,
-            sessionID: nil, severity: .error, recoveryAction: .restart
-        )
-    }
-
-    private func monitorFailureMessage(detail: String) -> String {
-        "Windows の推論リソース監視に失敗しました（\(detail)）。アプリを再起動してください。"
-    }
-
-    func monitorFailureError(sessionID: UUID) -> EngineCommandError? {
-        guard case .monitorFailed(let detail) = resourceMonitor.signal else { return nil }
-        return EngineFailures.commandError(
-            .internalError, monitorFailureMessage(detail: detail),
-            stage: .finalization, sessionID: sessionID, recoveryAction: .restart
-        )
     }
 
     func modelPreparationError(sessionID: UUID) -> EngineCommandError? {
@@ -296,35 +256,6 @@ final class EngineApplicationCore {
             severity: failure.severity, recoveryAction: failure.recoveryAction,
             details: failure.details, cleanupErrors: failure.cleanupErrors
         )
-    }
-
-    private func resourceMonitorDidChange() {
-        guard !isShuttingDown else { return }
-        if let failure = logResourceMonitorFailureIfNew() {
-            monitorFailureEntry = failure
-            trimOrdinaryFailures()
-            report(failure, includeInFailureHistory: false)
-        }
-        if case .monitorFailed = resourceMonitor.signal {
-            finishHeldReprocessWaitersForMonitorFailure()
-        }
-        if let currentSessionID = processingQueue.currentSessionID,
-           currentSessionID == resourceFinalizingSessionID,
-           let reason = resourceMonitor.signal.holdReason {
-            finalizationResourceHoldReason = reason
-            presentation.processingStatusText = reason.finalizationExplanation + "（実行中の処理の終了待ち）"
-        }
-        stateDidChange()
-    }
-
-    private func finishHeldReprocessWaitersForMonitorFailure() {
-        for item in processingQueue.summaries {
-            guard item.kind == .replacement,
-                  item.holdReason == .inference(.resourcePressure)
-                    || item.holdReason == .inference(.monitorFailed),
-                  let error = monitorFailureError(sessionID: item.sessionID) else { continue }
-            completions.finish(requestID: item.requestID, with: error)
-        }
     }
 
     func performMutation<T: Sendable>(
@@ -471,15 +402,9 @@ final class EngineApplicationCore {
 
     /// Records a failure no request awaits and, once the client has said hello, sends it as an `error` event.
     func report(_ failure: EngineFailure) {
-        report(failure, includeInFailureHistory: true)
-    }
-
-    private func report(_ failure: EngineFailure, includeInFailureHistory: Bool) {
         guard !pendingFailureEvents.contains(failure), inFlightFailureEvent != failure else { return }
-        if includeInFailureHistory {
-            failures.append(failure)
-            trimOrdinaryFailures()
-        }
+        failures.append(failure)
+        trimFailures()
         stateDidChange()
         guard eventsEnabled, !eventsClosed else { return }
 
@@ -493,14 +418,12 @@ final class EngineApplicationCore {
         }
     }
 
-    private func trimOrdinaryFailures() {
-        let ordinaryLimit = Self.failureLimit - (monitorFailureEntry == nil ? 0 : 1)
-        if failures.count > ordinaryLimit { failures.removeFirst(failures.count - ordinaryLimit) }
+    private func trimFailures() {
+        if failures.count > Self.failureLimit { failures.removeFirst(failures.count - Self.failureLimit) }
     }
 
     private func failureSnapshot() -> [EngineFailure] {
-        guard let monitorFailureEntry else { return Array(failures.suffix(Self.failureLimit)) }
-        return [monitorFailureEntry] + Array(failures.suffix(Self.failureLimit - 1))
+        Array(failures.suffix(Self.failureLimit))
     }
 
     private func drainFailureEvents() async {
@@ -574,7 +497,7 @@ final class EngineApplicationCore {
         !hasRunnableOrRunningProcessing && !processingQueue.summaries.contains { $0.holdReason == .models }
     }
 
-    /// Finalizing work that is queued, resource-held, draining, running or claimed. Work that only waits
+    /// Finalizing work that is queued, thermally held, draining, running or claimed. Work that only waits
     /// for the models is not running, so a recording may start while it waits.
     var hasRunnableOrRunningProcessing: Bool {
         processingQueue.summaries.contains { $0.holdReason != .models }

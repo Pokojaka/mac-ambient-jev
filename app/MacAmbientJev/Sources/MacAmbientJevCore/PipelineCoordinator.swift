@@ -117,7 +117,7 @@ private extension ASRFailureKind {
 }
 
 public enum InferenceHoldReason: Sendable, Equatable {
-    case thermal, resourcePressure, monitorFailed
+    case thermal
 }
 
 /// Where recognition asks whether it may go on with a segment.

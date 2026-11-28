@@ -571,7 +571,6 @@ func criticalLiveDrainWaitsWithoutDequeueThenResumesFIFOUsingLatestCheckpoint() 
         effects: effects,
         processor: processor,
         thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             await sleepGate.wait()
@@ -632,7 +631,6 @@ func liveASRKeepsWaitingForCoolingAfterStop() async throws {
     let secondRecheck = OneShotAsyncGate()
     let coordinator = LiveTranscriptionCoordinator(
         state: LiveTranscriptionState(), effects: effects, processor: processor, thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             if sleepLog.durations.count == 1 {
@@ -682,7 +680,6 @@ func heatDuringABatchStopsItAtTheSegmentAndContinuesAfterCooling() async throws 
     let sleepLog = CoordinatorSleepLog()
     let coordinator = LiveTranscriptionCoordinator(
         state: LiveTranscriptionState(), effects: effects, processor: processor, thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             #expect(await processor.processingRecords().isEmpty)
@@ -724,7 +721,6 @@ func seriousLiveDrainWaitsOnceFor750Milliseconds() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             await sleepGate.wait()
@@ -775,7 +771,6 @@ func failureDuringRegistrationDoesNotResurrectDroppedBacklog() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("登録競合テストで待機してはいけません") }
     )
     let enqueue = Task {
@@ -825,7 +820,6 @@ func failureDuringRegistrationDoesNotResurrectDroppedBacklog() async throws {
         effects: retainedEffects,
         processor: retainedProcessor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("登録失敗テストで待機してはいけません") }
     )
 
@@ -859,7 +853,7 @@ func finishingFailedVADDoesNotStopNextRecordingVAD() async throws {
     let firstSleep = CancellationAwareSleepGate(), lastSleep = CancellationAwareSleepGate()
     let sleeps = Mutex(0)
     let coordinator = LiveTranscriptionCoordinator(state: state, effects: effects, processor: processor,
-        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal), resourceMonitor: nil) { _ in
+        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal)) { _ in
         let number = sleeps.withLock { $0 += 1; return $0 }
         switch number {
         case 1: try await firstSleep.wait()
@@ -876,7 +870,7 @@ func finishingFailedVADDoesNotStopNextRecordingVAD() async throws {
     let finishEffects = RecordingFinishEffectsFake(state: state, sessionID: a, stopPlan: .succeed(stop), orderLog: finishLog)
     let finishExecutor = FinishTestExecutor(state: state, sessionID: a, orderLog: finishLog)
     let processing = SessionProcessingCoordinator(effects: finishEffects, processor: finishExecutor,
-        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal), resourceHolds: nil)
+        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal))
     try await coordinator.startVAD(sessionID: a, checkpoint: checkpoint) { _ in vadA }
     await firstSleep.waitUntilEntered()
     state.vadFailureText = "VAD failure"
@@ -953,7 +947,6 @@ func pollingDeliversMicProgressBeforeASREnqueueAndStopOwnsPolling() async throws
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             await pollGate.wait()
@@ -1040,7 +1033,6 @@ func stopVADPollingDuringRegistrationKeepsPollAndFinalSegmentsQueued() async thr
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             await pollSleepGate.wait()
@@ -1126,7 +1118,6 @@ func stopVADPollingCancelsSleepWithoutPollingAgain() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { duration in
             sleepLog.append(duration)
             try await sleepGate.wait()
@@ -1180,7 +1171,6 @@ func cancelAndWaitCancelsQueuedDrainAndCleansSuppliedIdleSessions() async throws
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("キャンセルテストで待機してはいけません") }
     )
     let firstBatch = [makeSegment("seg_cancel_first", at: 0)]
@@ -1239,7 +1229,6 @@ func cleanupCancelsInFlightProcessingAndAllowsSuccess() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("成功処理テストで待機してはいけません") }
     )
     let batch = [makeSegment("seg_cleanup_success", at: 0)]
@@ -1303,7 +1292,6 @@ func cancelAndWaitFindsRetiredDrainAfterCleanup() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("退役ドレインのキャンセルテストで待機してはいけません") }
     )
     let batch = [makeSegment("seg_retired_cancel_and_wait", at: 0)]
@@ -1360,7 +1348,6 @@ func cleanupSuppressesFailureFromInFlightProcessing() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("失敗処理テストで待機してはいけません") }
     )
     let batch = [makeSegment("seg_cleanup_failure", at: 0)]
@@ -1427,7 +1414,6 @@ func cleanupOldDrainCannotReplaceStateOrRemoveNewSameSessionDrain() async throws
         effects: effects,
         processor: processor,
         thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-        resourceMonitor: nil,
         sleep: { _ in preconditionFailure("同一セッションの排他テストで待機してはいけません") }
     )
     let oldBatch = [makeSegment("seg_cleanup_old", at: 0)]
@@ -1518,7 +1504,6 @@ func measureLatestCheckpointRetentionDuringThermalStall() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { _ in await thermalGate.wait() }
     )
     var chunkFiles: [String] = []
@@ -1608,7 +1593,6 @@ func criticalHeatSuspendsLiveRecognitionUntilCooled() async throws {
         effects: effects,
         processor: processor,
         thermalMonitor: thermal,
-        resourceMonitor: nil,
         sleep: { _ in await sleepGate.wait() }
     )
     let segments = [
@@ -1646,49 +1630,6 @@ func criticalHeatSuspendsLiveRecognitionUntilCooled() async throws {
 }
 
 @MainActor
-@Test(arguments: [InferenceResourceSignal.pressure, .monitorFailed("QueryMemoryResourceNotification failed (Win32 1234)")])
-func inferenceResourceLiveSuspensionLatchesWithoutStoppingRecording(_ signal: InferenceResourceSignal) async throws {
-    let sessionID = UUID()
-    let state = LiveTranscriptionState()
-    state.begin(sessionID: sessionID)
-    let checkpoint = makeCheckpoint(100)
-    let orderLog = SharedCoordinatorOrderLog()
-    let effects = FakeLiveTranscriptionEffects(recordingSessionID: sessionID, checkpoint: checkpoint, orderLog: orderLog, stopsRecordingOnVADEnqueue: false)
-    let gate = OneShotAsyncGate()
-    let processor = FakeLiveTranscriptionExecutor(startRunID: "asr_resource_test", registrationScript: [.succeed, .succeed], processingScript: [.suspend(gate, outcome: .succeed)], orderLog: orderLog)
-    let monitor = TestInferenceResourceMonitor(.healthy)
-    let coordinator = LiveTranscriptionCoordinator(state: state, effects: effects, processor: processor, thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal), resourceMonitor: monitor, sleep: { _ in preconditionFailure("リソース停止テストで待機してはいけません") })
-    let firstBatch = [makeSegment("seg_resource_first", at: 0)]
-    await coordinator.enqueue(sessionID: sessionID, segments: firstBatch, checkpoint: checkpoint)
-    await gate.waitUntilEntered()
-    await coordinator.enqueue(sessionID: sessionID, segments: [makeSegment("seg_resource_second", at: 1)], checkpoint: checkpoint)
-    #expect(state.pendingSegmentCount(sessionID: sessionID) == 1)
-
-    monitor.setSignal(signal)
-    let message = signal.holdReason!.liveExplanation
-    #expect(state.failure(sessionID: sessionID) == message)
-    #expect(state.queuedBatchCount(sessionID: sessionID) == 0)
-    #expect(effects.recordingSessionID == sessionID)
-    #expect(await processor.cancelledSessions().isEmpty)
-    #expect(effects.events.contains(.recognitionFailed(sessionID, message)))
-    _ = try await effects.committedLiveCheckpoint()
-    #expect(effects.committedCheckpoints == [checkpoint])
-
-    monitor.setSignal(.healthy)
-    await coordinator.enqueue(sessionID: sessionID, segments: [makeSegment("seg_resource_third", at: 2)], checkpoint: checkpoint)
-    #expect(state.queuedBatchCount(sessionID: sessionID) == 0)
-    await gate.release()
-    await coordinator.waitForDrain(sessionID: sessionID)
-
-    #expect(await processor.processingRecords() == [RecordedLiveASRBatch(segments: firstBatch, checkpoint: checkpoint)])
-    #expect(state.queuedBatchCount(sessionID: sessionID) == 0)
-    #expect(await processor.cancelledSessions().isEmpty)
-    #expect(state.failure(sessionID: sessionID) == message)
-    coordinator.cleanup(sessionID: sessionID)
-    #expect(state.failure(sessionID: sessionID) == nil)
-}
-
-@MainActor
 private struct ModelGateFixture {
     let sessionID = UUID()
     let state = LiveTranscriptionState()
@@ -1716,8 +1657,7 @@ private struct ModelGateFixture {
             effects: effects,
             processor: processor,
             thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal),
-            resourceMonitor: nil,
-            sleep: { _ in }
+                sleep: { _ in }
         )
     }
 }

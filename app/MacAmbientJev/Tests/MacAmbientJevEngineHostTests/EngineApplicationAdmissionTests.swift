@@ -12,7 +12,6 @@ import MacAmbientJevEngineProtocol
         let root: URL
         let app: EngineApplication
         let inference: FakeInferenceProvider
-        let resources: FakeResourceMonitor
         let context: EngineRequestContext
     }
 
@@ -50,15 +49,14 @@ import MacAmbientJevEngineProtocol
         let transport = EngineTransport(source: ScriptedSource(), sink: ScriptedSink(), limits: testLimits())
         let events = EngineEventEmitter(transport: transport)
         let inference = FakeInferenceProvider()
-        let resources = FakeResourceMonitor()
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: engineTestPaths(root: root), logicalCPUCount: 4, resourceMonitor: resources,
+                paths: engineTestPaths(root: root), logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: FakeCapture(), inference: inference, events: events
         )
         let context = EngineRequestContext(requestID: try EngineID(1), events: events, terminalReplyClaim: {})
-        return Fixture(root: root, app: app, inference: inference, resources: resources, context: context)
+        return Fixture(root: root, app: app, inference: inference, context: context)
     }
 
     private func start(_ fixture: Fixture) async {
@@ -382,41 +380,6 @@ import MacAmbientJevEngineProtocol
             #expect(error.stage == .finalization)
         }
         #expect(fixture.app.core.processingQueue.pending.isEmpty)
-    }
-
-    @Test func reprocessReturnsBusyWithoutChangingExistingQueuedWork() async throws {
-        let fixture = try fixture()
-        defer { try? FileManager.default.removeItem(at: fixture.root) }
-        await start(fixture)
-        try await setDecisionsEnabled(fixture)
-        await fixture.app.core.awaitModelPreparation()
-        let input = fixture.root.appending(path: "busy-target.wav")
-        try Data("fake wav".utf8).write(to: input)
-        let imported = try await fixture.app.core.importSession(
-            try EngineImportPayload(inputPath: input.path), context: fixture.context
-        )
-        await fixture.app.core.processingCoordinator.waitUntilIdle()
-        let sessionID = try #require(UUID(uuidString: imported.sessionID))
-        let existing = PendingProcessing.finalize(sessionID: sessionID, metadataPolicy: .reject)
-        fixture.resources.setSignal(.pressure)
-        fixture.app.core.processingCoordinator.enqueue(existing)
-        await fixture.app.core.processingCoordinator.waitUntilIdle()
-        #expect(fixture.app.core.processingQueue.held.contains {
-            $0.sessionID == sessionID && $0.holdReason == .inference(.resourcePressure)
-        })
-        let payload = try EngineSessionPayload(sessionID: imported.sessionID)
-
-        do {
-            _ = try await fixture.app.core.reprocess(payload, context: fixture.context)
-            Issue.record("reprocess should reject its already queued session")
-        } catch let error as EngineCommandError {
-            #expect(error.code == .busy)
-            #expect(error.stage == .finalization)
-        }
-
-        #expect(fixture.app.core.processingQueue.summaries.contains { $0.requestID == existing.requestID })
-        #expect(fixture.app.core.processingQueue.claimedSessionIDs.isEmpty)
-        #expect(fixture.app.core.processingQueue.containsProcessing(sessionID))
     }
 
     @Test func retryDecisionsRejectsAlreadyQueuedSession() async throws {

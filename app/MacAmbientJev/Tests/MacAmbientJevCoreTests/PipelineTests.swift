@@ -196,10 +196,9 @@ func lowHeatRestsAfterPersistedCompletionOnlyBetweenSegments() async throws {
     }
 }
 
-@Test(arguments: [InferenceHoldReason.thermal, .resourcePressure, .monitorFailed])
-func resourcePauseInPipelineCoordinatorPreservesReasonBeforeRemainingSegments(
-    _ reason: InferenceHoldReason
-) async throws {
+@Test
+func thermalPauseInPipelineCoordinatorPreservesReasonBeforeRemainingSegments() async throws {
+    let reason = InferenceHoldReason.thermal
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let audioDirectory = root.appending(path: "audio/processing")

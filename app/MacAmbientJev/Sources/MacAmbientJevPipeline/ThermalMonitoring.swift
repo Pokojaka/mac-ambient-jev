@@ -10,6 +10,14 @@ public protocol ThermalMonitoring: Sendable {
     ) -> any ThermalStateObservation
 }
 
+public extension InferenceHoldReason {
+    var finalizationExplanation: String {
+        switch self {
+        case .thermal: UserFacingStatus.finalizationPausedForHeat.text
+        }
+    }
+}
+
 extension ThermalMonitoring {
     /// The thermal gate for each segment, for live and stored recognition alike. Critical returns `.thermal` at
     /// either point so the caller suspends or pauses; serious waits and rechecks only at dispatch.

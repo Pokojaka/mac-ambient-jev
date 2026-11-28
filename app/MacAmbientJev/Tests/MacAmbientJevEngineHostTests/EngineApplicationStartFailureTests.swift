@@ -20,7 +20,7 @@ import MacAmbientJevEngineProtocol
         let events = EngineEventEmitter(transport: transport)
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: engineTestPaths(root: root), logicalCPUCount: 4, resourceMonitor: FakeResourceMonitor(),
+                paths: engineTestPaths(root: root), logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture, inference: FakeInferenceProvider(), events: events
         )
@@ -135,12 +135,11 @@ import MacAmbientJevEngineProtocol
         await startGate.arm()
         defer { Task { await prepareGate.release(); await startGate.release() } }
         let capture = GatedFailingStartCapture(gate: startGate)
-        let resources = FakeResourceMonitor()
         let transport = EngineTransport(source: ScriptedSource(), sink: ScriptedSink(), limits: testLimits())
         let events = EngineEventEmitter(transport: transport)
         let app = EngineApplication(
             configuration: EngineApplicationConfiguration(
-                paths: engineTestPaths(root: root), logicalCPUCount: 4, resourceMonitor: resources,
+                paths: engineTestPaths(root: root), logicalCPUCount: 4,
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(20),
                 timeZone: TimeZone(identifier: "Asia/Tokyo")!
             ),
