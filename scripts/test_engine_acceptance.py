@@ -714,10 +714,22 @@ class FullModelInputTests(unittest.TestCase):
                     Path("missing-engine"), Path("missing-process-recording"), Path("missing-fixture.wav"), 1
                 )
 
-    def test_model_environment_is_required(self) -> None:
+    def test_haas_model_environment_is_required(self) -> None:
         helper = acceptance._load_process_recording_acceptance()
-        with self.assertRaisesRegex(helper.AcceptanceFailure, "MAC_AMBIENT_JEV_SILERO_MODEL is required"):
-            helper.require_model_environment({})
+        with tempfile.TemporaryDirectory() as temporary:
+            owner = Path(temporary)
+            silero = owner / "silero.onnx"
+            silero.write_bytes(b"model")
+            clause_tagger = owner / "clause-tagger"
+            clause_tagger.mkdir()
+            environment = {
+                helper.SILERO_VARIABLE: str(silero),
+                helper.CLAUSE_TAGGER_VARIABLE: str(clause_tagger),
+            }
+            with self.assertRaisesRegex(
+                helper.AcceptanceFailure, "HAAS_ASR_ONNX_MODEL_DIRECTORY is required"
+            ):
+                helper.require_model_environment(environment)
 
     def test_pcm16_conversion_is_exact_and_windows_upsampling_repeats_samples(self) -> None:
         samples = [-32_768, -1, 0, 32_767]

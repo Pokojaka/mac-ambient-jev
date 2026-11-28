@@ -2083,11 +2083,11 @@ def run_full_model(
     helper = _load_process_recording_acceptance()
     try:
         environment = os.environ.copy()
-        models = helper.require_model_environment(environment)
+        helper.require_model_environment(environment)
         fixture_frames, duration_ms, _ = _validate_speech_fixture(helper, fixture)
         executable = _resolve_executable(executable)
         process_recording = helper.require_executable(process_recording.resolve(strict=True), "ProcessRecording executable")
-        expected_model = helper.expected_asr_model(models[helper.QWEN3_SIZE_VARIABLE])
+        expected_model = helper.expected_asr_model()
     except helper.AcceptanceFailure as error:
         raise AcceptanceError(str(error)) from error
     if threads <= 0:

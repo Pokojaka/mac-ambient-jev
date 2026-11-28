@@ -6,34 +6,20 @@ import pathlib
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
-from common.artifact import (
-    ASR_BACKEND,
-    ASR_ENGINE_NAME,
-    validate_asr_artifact,
-    validate_engine,
-)
+from common.artifact import validate_asr_artifact, validate_engine
 from common.files import sha256_file, write_json_atomic
-from common.runtime_metrics import is_cuda_device
 
 
 SCHEMA_VERSION = 2
 
-ENGINES = (ASR_ENGINE_NAME, ASR_BACKEND)
 CONDITION_KEYS = {"normalizer_version"}
 CORPUS_KEYS = {"audio", "reference"}
 RUNTIME_METRICS = {"rtf": "rtf", "model_load_seconds": "model_load_seconds"}
-CUDA_RUNTIME_METRICS = {
-    "resident_vram_mb": "resident_vram_mb",
-    "peak_vram_mb": "peak_vram_mb",
-}
 ASR_EVALUATION_METRICS = {"cer": ("cer", "rate")}
 
 
-def expected_metric_names(device: str) -> set[str]:
-    names = set(ASR_EVALUATION_METRICS) | set(RUNTIME_METRICS)
-    if is_cuda_device(device):
-        names |= set(CUDA_RUNTIME_METRICS)
-    return names
+def expected_metric_names() -> set[str]:
+    return set(ASR_EVALUATION_METRICS) | set(RUNTIME_METRICS)
 
 
 def _require_sha256(value: object, name: str) -> None:
@@ -58,8 +44,7 @@ class BaselineRecord:
     def validate(self) -> None:
         if self.schema_version != SCHEMA_VERSION:
             raise ValueError("unsupported schema_version")
-        engine_name, backend = ENGINES
-        validate_engine(self.engine, name=engine_name, backend=backend)
+        validate_engine(self.engine)
 
         if set(self.conditions) != CONDITION_KEYS:
             raise ValueError(
@@ -77,7 +62,7 @@ class BaselineRecord:
         for name, digest in self.corpus.items():
             _require_sha256(digest, f"corpus.{name}")
 
-        expected = expected_metric_names(self.engine["device"])
+        expected = expected_metric_names()
         if set(self.metrics) != expected:
             raise ValueError(
                 f"metrics must be exactly {sorted(expected)}, "
@@ -158,10 +143,7 @@ def _collect_metrics(
 
 def _runtime_metrics(artifact: dict[str, Any]) -> dict[str, Any]:
     runtime = artifact["runtime"]
-    mapping = dict(RUNTIME_METRICS)
-    if is_cuda_device(artifact["engine"]["device"]):
-        mapping |= CUDA_RUNTIME_METRICS
-    return {name: runtime[key] for name, key in mapping.items()}
+    return {name: runtime[key] for name, key in RUNTIME_METRICS.items()}
 
 
 def build_asr_baseline_record(

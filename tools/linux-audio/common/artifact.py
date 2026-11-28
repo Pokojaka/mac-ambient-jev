@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import importlib.metadata
 import math
-from collections.abc import Iterable
+import re
 from typing import Any
-
-from common.runtime_metrics import RuntimeMeasurement, is_cuda_device
 
 
 SCHEMA_VERSION = 2
-ASR_ENGINE_NAME = "qwen3-asr"
-ASR_BACKEND = "transformers"
+ASR_ENGINE_NAME = "onnxruntime-haas-tdt"
+ASR_BACKEND = "onnxruntime"
+ASR_MODEL = "Sanami/haas-ja-onnx/int8dyn"
+ASR_REVISION = re.compile(r"haas-ja-v1\.0@[0-9a-f]{40}\+onnxruntime@1\.31\.0")
 ENGINE_KEYS = {
     "name",
     "model",
@@ -20,21 +19,33 @@ ENGINE_KEYS = {
     "package_versions",
     "inference_config",
 }
-CUDA_RUNTIME_KEYS = {"resident_vram_mb", "peak_vram_mb"}
-BASE_RUNTIME_KEYS = {
+INFERENCE_CONFIG_KEYS = {
+    "language",
+    "minimum_input_seconds",
+    "maximum_input_seconds",
+    "decoding",
+    "max_symbols_per_frame",
+    "intra_op_threads",
+    "segmentation",
+}
+RUNTIME_KEYS = {
     "audio_seconds",
     "model_load_seconds",
     "inference_seconds",
     "rtf",
 }
-ASR_SEGMENT_KEYS = {"start_ms", "end_ms", "text", "language"}
+SEGMENT_KEYS = {"start_ms", "end_ms", "text", "language"}
 
 
-def installed_package_versions(names: Iterable[str]) -> dict[str, str]:
-    return {
-        name: importlib.metadata.version(name)
-        for name in names
-    }
+def _require_keys(value: dict, expected: set[str], name: str) -> None:
+    if set(value) != expected:
+        raise ValueError(f"{name} keys must be {sorted(expected)}, got {sorted(value)}")
+
+
+def _require_object(value: object, name: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be an object")
+    return value
 
 
 def _is_number(value: object) -> bool:
@@ -49,286 +60,82 @@ def _is_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _require_keys(value: dict, expected: set[str], name: str) -> None:
-    if set(value) != expected:
-        raise ValueError(
-            f"{name} keys must be {sorted(expected)}, "
-            f"got {sorted(value)}"
-        )
-
-
-def _require_object(value: object, name: str) -> dict:
-    if not isinstance(value, dict):
-        raise ValueError(f"{name} must be an object")
-    return value
-
-
-def _require_text(value: object, name: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name} must be a non-empty string")
-    return value
-
-
-def build_engine(
-    *,
-    name: str,
-    model: str,
-    revision: str,
-    backend: str,
-    device: str,
-    package_versions: dict[str, str],
-    inference_config: dict[str, Any],
-) -> dict[str, Any]:
-    return {
-        "name": name,
-        "model": model,
-        "revision": revision,
-        "backend": backend,
-        "device": device,
-        "package_versions": package_versions,
-        "inference_config": inference_config,
-    }
-
-
-def build_runtime(
-    *,
-    device: str,
-    audio_seconds: float,
-    measurement: RuntimeMeasurement,
-) -> dict[str, float]:
-    if audio_seconds <= 0:
-        raise ValueError("audio_seconds must be positive")
-    runtime = {
-        "audio_seconds": audio_seconds,
-        "model_load_seconds": measurement.model_load_seconds,
-        "inference_seconds": measurement.inference_seconds,
-        "rtf": measurement.inference_seconds / audio_seconds,
-    }
-    if is_cuda_device(device):
-        if (
-            measurement.resident_vram_mb is None
-            or measurement.peak_vram_mb is None
-        ):
-            raise ValueError(
-                f"device {device!r} requires measured resident and "
-                "peak VRAM"
-            )
-        runtime["resident_vram_mb"] = measurement.resident_vram_mb
-        runtime["peak_vram_mb"] = measurement.peak_vram_mb
-    elif (
-        measurement.resident_vram_mb is not None
-        or measurement.peak_vram_mb is not None
-    ):
-        raise ValueError("VRAM is not measured on cpu")
-    return runtime
-
-
-def validate_engine(
-    engine: object,
-    *,
-    name: str,
-    backend: str,
-) -> dict:
+def validate_engine(engine: object) -> dict[str, Any]:
     engine = _require_object(engine, "engine")
     _require_keys(engine, ENGINE_KEYS, "engine")
-    if engine["name"] != name:
-        raise ValueError(f"engine.name must be {name!r}")
-    if engine["backend"] != backend:
-        raise ValueError(f"engine.backend must be {backend!r}")
-    for key in ("model", "revision", "device"):
-        _require_text(engine[key], f"engine.{key}")
-    is_cuda_device(engine["device"])
+    if engine["name"] != ASR_ENGINE_NAME:
+        raise ValueError(f"engine.name must be {ASR_ENGINE_NAME!r}")
+    if engine["backend"] != ASR_BACKEND:
+        raise ValueError(f"engine.backend must be {ASR_BACKEND!r}")
+    if engine["model"] != ASR_MODEL:
+        raise ValueError(f"engine.model must be {ASR_MODEL!r}")
+    revision = engine["revision"]
+    if not isinstance(revision, str) or ASR_REVISION.fullmatch(revision) is None:
+        raise ValueError("engine.revision must identify the pinned Haas model and ONNX Runtime")
+    if engine["device"] != "cpu":
+        raise ValueError("engine.device must be 'cpu'")
 
-    package_versions = _require_object(
-        engine["package_versions"],
-        "engine.package_versions",
-    )
-    if not package_versions:
-        raise ValueError("engine.package_versions must not be empty")
-    for package, version in package_versions.items():
-        _require_text(package, "engine.package_versions key")
-        _require_text(version, f"engine.package_versions.{package}")
+    package_versions = _require_object(engine["package_versions"], "engine.package_versions")
+    if package_versions != {"onnxruntime": "1.31.0"}:
+        raise ValueError("engine.package_versions must identify ONNX Runtime 1.31.0")
 
-    inference_config = _require_object(
-        engine["inference_config"],
-        "engine.inference_config",
-    )
-    if not inference_config:
-        raise ValueError("engine.inference_config must not be empty")
+    configuration = _require_object(engine["inference_config"], "engine.inference_config")
+    _require_keys(configuration, INFERENCE_CONFIG_KEYS, "engine.inference_config")
+    for key, expected in {
+        "language": "ja",
+        "decoding": "tdt-greedy",
+        "segmentation": "silero-final-transcript",
+    }.items():
+        if configuration[key] != expected:
+            raise ValueError(f"engine.inference_config.{key} must be {expected!r}")
+    for key, expected in {
+        "minimum_input_seconds": 0.02,
+        "maximum_input_seconds": 30.0,
+    }.items():
+        if not _is_number(configuration[key]) or configuration[key] != expected:
+            raise ValueError(f"engine.inference_config.{key} must be {expected}")
+    if not _is_int(configuration["max_symbols_per_frame"]) or configuration["max_symbols_per_frame"] != 10:
+        raise ValueError("engine.inference_config.max_symbols_per_frame must be 10")
+    threads = configuration["intra_op_threads"]
+    if not _is_int(threads) or not 1 <= threads <= 2**31 - 1:
+        raise ValueError("engine.inference_config.intra_op_threads must be a positive Int32 integer")
     return engine
 
 
-def _validate_runtime(runtime: object, *, device: str) -> dict:
+def _validate_runtime(runtime: object) -> dict[str, Any]:
     runtime = _require_object(runtime, "runtime")
-    cuda = is_cuda_device(device)
-    expected = BASE_RUNTIME_KEYS | (CUDA_RUNTIME_KEYS if cuda else set())
-    _require_keys(runtime, expected, "runtime")
-    for key in expected:
-        value = runtime[key]
+    _require_keys(runtime, RUNTIME_KEYS, "runtime")
+    for key, value in runtime.items():
         if not _is_number(value) or value < 0:
-            raise ValueError(
-                f"runtime.{key} must be finite and non-negative"
-            )
+            raise ValueError(f"runtime.{key} must be finite and non-negative")
     if runtime["audio_seconds"] == 0:
         raise ValueError("runtime.audio_seconds must be positive")
     expected_rtf = runtime["inference_seconds"] / runtime["audio_seconds"]
     if not math.isclose(runtime["rtf"], expected_rtf, rel_tol=1e-9):
-        raise ValueError(
-            "runtime.rtf must equal inference_seconds / audio_seconds"
-        )
+        raise ValueError("runtime.rtf must equal inference_seconds / audio_seconds")
     return runtime
 
 
-def build_asr_artifact(
-    *,
-    engine: dict[str, Any],
-    runtime: dict[str, float],
-    text: str,
-    language: str,
-) -> dict[str, Any]:
-    artifact = {
-        "schema_version": SCHEMA_VERSION,
-        "engine": engine,
-        "segments": [{
-            "start_ms": 0,
-            "end_ms": round(runtime["audio_seconds"] * 1000),
-            "text": text,
-            "language": language,
-        }],
-        "runtime": runtime,
-    }
-    validate_asr_artifact(artifact)
-    return artifact
-
-
-def _validate_onnx_asr_config(inference_config: dict) -> None:
-    expected_keys = {
-        "language",
-        "quantization",
-        "minimum_input_seconds",
-        "mel_variant",
-        "max_new_tokens",
-        "no_repeat_ngram",
-        "intra_op_threads",
-        "inter_op_threads",
-        "cpu_memory_arena",
-        "segmentation",
-        "graph_optimization_level",
-    }
-    _require_keys(
-        inference_config,
-        expected_keys,
-        "engine.inference_config",
-    )
-
-    expected_values = {
-        "language": "ja",
-        "quantization": "int4",
-        "mel_variant": (
-            "whisper-slaney-128-nfft400-hop160-reflect-global-log10"
-        ),
-        "no_repeat_ngram": (
-            "3 when input_seconds > 15; disabled otherwise"
-        ),
-        "segmentation": "silero-final-transcript",
-        "graph_optimization_level": "ORT_ENABLE_ALL",
-    }
-    for key, expected in expected_values.items():
-        if inference_config[key] != expected:
-            raise ValueError(
-                f"engine.inference_config.{key} must be {expected!r}"
-            )
-
-    minimum_input_seconds = inference_config["minimum_input_seconds"]
-    if (
-        not _is_number(minimum_input_seconds)
-        or minimum_input_seconds != 0.02
-    ):
-        raise ValueError(
-            "engine.inference_config.minimum_input_seconds must be 0.02"
-        )
-
-    max_new_tokens = inference_config["max_new_tokens"]
-    if not _is_int(max_new_tokens) or max_new_tokens != 448:
-        raise ValueError("engine.inference_config.max_new_tokens must be 448")
-
-    intra_op_threads = inference_config["intra_op_threads"]
-    if not _is_int(intra_op_threads) or not 1 <= intra_op_threads <= 2**31 - 1:
-        raise ValueError(
-            "engine.inference_config.intra_op_threads must be a positive "
-            "Int32 integer"
-        )
-
-    inter_op_threads = inference_config["inter_op_threads"]
-    if not _is_int(inter_op_threads) or inter_op_threads != 1:
-        raise ValueError("engine.inference_config.inter_op_threads must be 1")
-
-    if inference_config["cpu_memory_arena"] is not False:
-        raise ValueError(
-            "engine.inference_config.cpu_memory_arena must be false"
-        )
-
-
-def validate_asr_artifact(artifact: dict[str, Any]) -> None:
-    """The ASR artifact carries one segment spanning the whole audio.
-
-    The segment is the envelope for CER, not a timing claim.
-    """
+def validate_asr_artifact(artifact: object) -> None:
+    """Validate the Haas TranscribeFile artifact contract."""
+    artifact = _require_object(artifact, "ASR artifact")
     if artifact.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("unsupported schema_version")
-    _require_keys(
-        artifact,
-        {"schema_version", "engine", "segments", "runtime"},
-        "ASR artifact",
-    )
-    engine_data = _require_object(artifact["engine"], "engine")
-    backend = engine_data.get("backend")
-    if backend == ASR_BACKEND:
-        engine = validate_engine(
-            engine_data,
-            name=ASR_ENGINE_NAME,
-            backend=ASR_BACKEND,
-        )
-    elif backend == "onnxruntime":
-        engine = validate_engine(
-            engine_data,
-            name=ASR_ENGINE_NAME,
-            backend="onnxruntime",
-        )
-        if engine["device"] != "cpu":
-            raise ValueError("onnxruntime ASR requires device 'cpu'")
-        if "onnxruntime" not in engine["package_versions"]:
-            raise ValueError(
-                "onnxruntime ASR requires package_versions.onnxruntime"
-            )
-    else:
-        raise ValueError(f"unsupported ASR backend {backend!r}")
-
-    runtime = _validate_runtime(
-        artifact["runtime"],
-        device=engine["device"],
-    )
-    if backend == "onnxruntime":
-        _validate_onnx_asr_config(engine["inference_config"])
+    _require_keys(artifact, {"schema_version", "engine", "segments", "runtime"}, "ASR artifact")
+    engine = validate_engine(artifact["engine"])
+    runtime = _validate_runtime(artifact["runtime"])
 
     segments = artifact["segments"]
     if not isinstance(segments, list) or len(segments) != 1:
-        raise ValueError(
-            "segments must hold exactly one whole-audio segment"
-        )
+        raise ValueError("segments must hold exactly one whole-audio segment")
     segment = _require_object(segments[0], "segment")
-    _require_keys(segment, ASR_SEGMENT_KEYS, "segment")
-    if segment["start_ms"] != 0 or not _is_int(segment["start_ms"]):
+    _require_keys(segment, SEGMENT_KEYS, "segment")
+    if not _is_int(segment["start_ms"]) or segment["start_ms"] != 0:
         raise ValueError("segment.start_ms must be 0")
     expected_end = round(runtime["audio_seconds"] * 1000)
-    if (
-        not _is_int(segment["end_ms"])
-        or segment["end_ms"] != expected_end
-    ):
-        raise ValueError(
-            "segment.end_ms must equal the audio duration in ms"
-        )
+    if not _is_int(segment["end_ms"]) or segment["end_ms"] != expected_end:
+        raise ValueError("segment.end_ms must equal the audio duration in ms")
     if not isinstance(segment["text"], str):
         raise ValueError("segment.text must be a string")
-    if not isinstance(segment["language"], str):
-        raise ValueError("segment.language must be a string")
+    if segment["language"] != "ja":
+        raise ValueError("segment.language must be 'ja'")

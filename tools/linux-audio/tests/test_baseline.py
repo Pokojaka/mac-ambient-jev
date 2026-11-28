@@ -3,21 +3,15 @@ import json
 
 import pytest
 
-from common.artifact import build_asr_artifact, build_engine, build_runtime
 from common.baseline import (
     build_asr_baseline_record,
     compare_baseline,
     load_baseline,
 )
-from common.runtime_metrics import RuntimeMeasurement
 
 
-CUDA_MEASUREMENT = RuntimeMeasurement(
-    model_load_seconds=20.0,
-    inference_seconds=2.0,
-    resident_vram_mb=3000.0,
-    peak_vram_mb=3500.0,
-)
+MODEL = "Sanami/haas-ja-onnx/int8dyn"
+REVISION = "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0"
 
 
 def cer(rate: float) -> dict:
@@ -37,37 +31,48 @@ def write_json(path, payload):
     return path
 
 
-def asr_inputs(tmp_path, *, cer_rate=0.0, dtype="bfloat16"):
+def asr_inputs(tmp_path, *, cer_rate=0.0, threads=2):
     audio = tmp_path / "audio.wav"
     audio.write_bytes(b"audio")
     reference = tmp_path / "reference.txt"
     reference.write_text("今日は音声認識です。\n", encoding="utf-8")
-    artifact = build_asr_artifact(
-        engine=build_engine(
-            name="qwen3-asr",
-            model="Qwen/Qwen3-ASR-1.7B",
-            revision="model-rev",
-            backend="transformers",
-            device="cuda:0",
-            package_versions={"qwen-asr": "0.0.6", "torch": "2.10.0"},
-            inference_config={"dtype": dtype, "language": "Japanese"},
-        ),
-        runtime=build_runtime(
-            device="cuda:0",
-            audio_seconds=10.0,
-            measurement=CUDA_MEASUREMENT,
-        ),
-        text="今日は音声認識です",
-        language="Japanese",
-    )
+    artifact = {
+        "schema_version": 2,
+        "engine": {
+            "name": "onnxruntime-haas-tdt",
+            "model": MODEL,
+            "revision": REVISION,
+            "backend": "onnxruntime",
+            "device": "cpu",
+            "package_versions": {"onnxruntime": "1.31.0"},
+            "inference_config": {
+                "language": "ja",
+                "minimum_input_seconds": 0.02,
+                "maximum_input_seconds": 30.0,
+                "decoding": "tdt-greedy",
+                "max_symbols_per_frame": 10,
+                "intra_op_threads": threads,
+                "segmentation": "silero-final-transcript",
+            },
+        },
+        "segments": [{
+            "start_ms": 0,
+            "end_ms": 10_000,
+            "text": "今日は音声認識です",
+            "language": "ja",
+        }],
+        "runtime": {
+            "audio_seconds": 10.0,
+            "model_load_seconds": 20.0,
+            "inference_seconds": 2.0,
+            "rtf": 0.2,
+        },
+    }
     return {
-        "artifact_path": write_json(tmp_path / "qwen3-asr.json", artifact),
+        "artifact_path": write_json(tmp_path / "haas-asr.json", artifact),
         "evaluation_path": write_json(
             tmp_path / "asr-evaluation.json",
-            {
-                "cer": cer(cer_rate),
-                "normalizer_version": "1",
-            },
+            {"cer": cer(cer_rate), "normalizer_version": "1"},
         ),
         "audio_path": audio,
         "reference_path": reference,
@@ -82,16 +87,10 @@ def asr_record(tmp_path, **kwargs):
 def test_asr_baseline_records_engine_conditions_and_metrics(tmp_path):
     record = asr_record(tmp_path)
 
-    assert record.engine["package_versions"]["qwen-asr"] == "0.0.6"
-    assert record.engine["inference_config"]["dtype"] == "bfloat16"
+    assert record.engine["name"] == "onnxruntime-haas-tdt"
+    assert record.engine["inference_config"]["intra_op_threads"] == 2
     assert record.conditions == {"normalizer_version": "1"}
-    assert record.metrics == {
-        "cer": 0.0,
-        "rtf": 0.2,
-        "model_load_seconds": 20.0,
-        "resident_vram_mb": 3000.0,
-        "peak_vram_mb": 3500.0,
-    }
+    assert record.metrics == {"cer": 0.0, "rtf": 0.2, "model_load_seconds": 20.0}
     assert set(record.corpus) == {"audio", "reference"}
 
 
@@ -136,7 +135,7 @@ def test_compare_rejects_different_inference_config(tmp_path):
     with pytest.raises(ValueError, match="engine"):
         compare_baseline(
             asr_record(tmp_path / "a"),
-            asr_record(tmp_path / "b", dtype="float16"),
+            asr_record(tmp_path / "b", threads=1),
         )
 
 
@@ -154,7 +153,7 @@ def test_compare_rejects_different_normalizer_version(tmp_path):
 def test_record_with_missing_metric_is_invalid(tmp_path):
     baseline = asr_record(tmp_path)
     metrics = dict(baseline.metrics)
-    del metrics["peak_vram_mb"]
+    del metrics["model_load_seconds"]
 
     with pytest.raises(ValueError, match="metrics must be exactly"):
         dataclasses.replace(baseline, metrics=metrics).validate()

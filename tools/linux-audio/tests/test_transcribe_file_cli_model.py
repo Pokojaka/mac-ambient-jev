@@ -9,9 +9,6 @@ import sys
 
 import pytest
 
-from common.artifact import validate_asr_artifact
-
-
 @pytest.mark.skipif(
     sys.platform == "darwin",
     reason="The portable release CLI is tested on Linux and Windows, not macOS.",
@@ -34,19 +31,15 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
         return value
 
     model_directory_value = required_environment_value(
-        "QWEN3_ASR_ONNX_MODEL_DIRECTORY"
+        "HAAS_ASR_ONNX_MODEL_DIRECTORY"
     )
     model_directory = Path(model_directory_value)
     if not model_directory.is_absolute():
-        pytest.fail("QWEN3_ASR_ONNX_MODEL_DIRECTORY must be an absolute path")
+        pytest.fail("HAAS_ASR_ONNX_MODEL_DIRECTORY must be an absolute path")
     if not model_directory.is_dir() or not os.access(model_directory, os.R_OK):
         pytest.fail(
-            "QWEN3_ASR_ONNX_MODEL_DIRECTORY must name an existing readable directory"
+            "HAAS_ASR_ONNX_MODEL_DIRECTORY must name an existing readable directory"
         )
-
-    model_size = required_environment_value("QWEN3_ASR_ONNX_MODEL_SIZE")
-    if model_size not in {"0.6b", "1.7b"}:
-        pytest.fail("QWEN3_ASR_ONNX_MODEL_SIZE must be exactly 0.6b or 1.7b")
 
     silero_model = Path(
         required_environment_value("MAC_AMBIENT_JEV_SILERO_MODEL")
@@ -103,7 +96,7 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
 
     fixture = (
         app_directory
-        / "Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_long.wav"
+        / "Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_long.wav"
     )
     assert fixture.is_file(), f"Missing long model fixture: {fixture}"
     primary_path = tmp_path / "segments.json"
@@ -116,8 +109,6 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
             str(silero_model),
             "--asr-model-directory",
             str(model_directory),
-            "--asr-model-size",
-            model_size,
             "--threads",
             "2",
             "--output",
@@ -135,25 +126,29 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
 
     primary = json.loads(primary_path.read_text(encoding="utf-8"))
     artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
-    validate_asr_artifact(artifact)
 
     manifest_path = (
         app_directory
-        / "Sources/MacAmbientJevPortableRuntime/Resources/qwen3_asr_models.json"
+        / "Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
     )
     model_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    expected_model = model_manifest[model_size]
-    repository = expected_model["repository"]
-    commit = expected_model["commit"]
+    repository = model_manifest["repository"]
+    commit = model_manifest["commit"]
+    model = f"{repository}/int8dyn"
+    version = f"haas-ja-v1.0@{commit}+onnxruntime@1.31.0"
 
     assert primary["schema_version"] == 1
-    assert primary["asr"]["engine"] == "onnxruntime-qwen3-asr"
+    assert primary["asr"]["engine"] == "onnxruntime-haas-tdt"
     assert primary["vad"]["engine"] == "onnxruntime-silero-vad"
-    assert primary["asr"]["model"] == f"{repository}@{commit}"
-    assert artifact["engine"]["name"] == "qwen3-asr"
+    assert primary["asr"]["model"] == model
+    assert primary["asr"]["version"] == version
+    assert artifact["schema_version"] == 2
+    assert artifact["engine"]["name"] == "onnxruntime-haas-tdt"
     assert artifact["engine"]["backend"] == "onnxruntime"
-    assert artifact["engine"]["model"] == repository
-    assert artifact["engine"]["revision"] == commit
+    assert artifact["engine"]["model"] == model
+    assert artifact["engine"]["revision"] == version
+    assert artifact["engine"]["inference_config"]["intra_op_threads"] == 2
+    assert artifact["engine"]["inference_config"]["decoding"] == "tdt-greedy"
     assert artifact["runtime"]["audio_seconds"] == 18.464
     assert primary["runtime"] == artifact["runtime"]
 
@@ -208,7 +203,7 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
     runtime = artifact["runtime"]
     print(
         "TranscribeFile model CLI diagnostics "
-        f"size={model_size} duration_seconds={runtime['audio_seconds']} "
+        f"model={model} duration_seconds={runtime['audio_seconds']} "
         f"rtf={runtime['rtf']} cer={cer} "
         f"segments={len(segments)} primary={primary_path} artifact={artifact_path} "
         f"reference={reference_path} report={report_path}"

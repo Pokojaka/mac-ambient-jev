@@ -258,8 +258,8 @@ try {
     }
 
     $resourcePaths = @(
-        'MacAmbientJev_MacAmbientJevPortableRuntime.resources/Resources/clause_tagger_model.json',
-        'MacAmbientJev_MacAmbientJevPortableRuntime.resources/Resources/qwen3_asr_models.json'
+        'MacAmbientJev_MacAmbientJevHaasASR.resources/Resources/haas_asr_model.json',
+        'MacAmbientJev_MacAmbientJevPortableRuntime.resources/Resources/clause_tagger_model.json'
     )
     foreach ($resourcePath in $resourcePaths) {
         $resourceSource = Join-Path -Path $releaseBinDirectory -ChildPath $resourcePath

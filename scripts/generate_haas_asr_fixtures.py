@@ -75,7 +75,7 @@ def main() -> None:
     fixture_path = (
         repository_root
         / "app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/"
-        "qwen3_asr_voicevox_short.wav"
+        "voicevox_short.wav"
     )
     audio, sample_rate = sf.read(fixture_path, dtype="float32", frames=16000)
     if sample_rate != 16000 or audio.ndim != 1 or audio.shape != (16000,):
@@ -133,7 +133,7 @@ def main() -> None:
     reference_tokenizer = reference.Tokenizer(str(tokenizer_path))
     clips = []
     for name in ("short", "long"):
-        resource_name = f"qwen3_asr_voicevox_{name}"
+        resource_name = f"voicevox_{name}"
         audio = reference.load_wav(
             repository_root
             / "app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources"

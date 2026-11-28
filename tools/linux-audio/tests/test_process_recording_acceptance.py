@@ -15,7 +15,7 @@ import fake_process_recording as fake
 TESTS_DIRECTORY = Path(__file__).resolve().parent
 FIXTURE = (
     acceptance.REPOSITORY_ROOT
-    / "app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/qwen3_asr_voicevox_long.wav"
+    / "app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_long.wav"
 )
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="fake executables are POSIX scripts")
@@ -40,14 +40,13 @@ def environment(tmp_path: Path) -> dict[str, str]:
     silero = tmp_path / "silero.onnx"
     silero.write_bytes(b"x")
     directories = {}
-    for name in ("qwen", "tagger"):
+    for name in ("haas", "tagger"):
         directories[name] = tmp_path / name
         directories[name].mkdir()
     return {
         **os.environ,
         acceptance.SILERO_VARIABLE: str(silero),
-        acceptance.QWEN3_DIRECTORY_VARIABLE: str(directories["qwen"]),
-        acceptance.QWEN3_SIZE_VARIABLE: "0.6b",
+        acceptance.HAAS_DIRECTORY_VARIABLE: str(directories["haas"]),
         acceptance.CLAUSE_TAGGER_VARIABLE: str(directories["tagger"]),
     }
 
@@ -94,12 +93,12 @@ def test_missing_model_variable_fails(environment, name):
 
 
 def test_empty_and_relative_model_variables_fail(environment):
-    with pytest.raises(AcceptanceFailure, match="MODEL_SIZE"):
-        acceptance.require_model_environment({**environment, acceptance.QWEN3_SIZE_VARIABLE: "2b"})
+    with pytest.raises(AcceptanceFailure, match="required"):
+        acceptance.require_model_environment({**environment, acceptance.HAAS_DIRECTORY_VARIABLE: ""})
+    with pytest.raises(AcceptanceFailure, match="absolute"):
+        acceptance.require_model_environment({**environment, acceptance.HAAS_DIRECTORY_VARIABLE: "haas"})
     with pytest.raises(AcceptanceFailure, match="absolute"):
         acceptance.require_model_environment({**environment, acceptance.SILERO_VARIABLE: "silero.onnx"})
-    with pytest.raises(AcceptanceFailure, match="required"):
-        acceptance.require_model_environment({**environment, acceptance.SILERO_VARIABLE: ""})
 
 
 def test_missing_executable_fails(tmp_path):
