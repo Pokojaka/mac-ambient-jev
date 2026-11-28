@@ -390,16 +390,16 @@ public sealed partial class ShellStoreTests
         Assert.Equal("01:05, こんにちは🌸\n次の行", live.Rows[1].AccessibleName);
         Assert.Equal("00:02, 追加", live.Rows[2].AccessibleName);
         Assert.Same(stable, live.Rows[1]); Assert.NotSame(oldD, live.Rows[0]);
-        async Task RenderScreen(EngineScreen screen, ulong revision, string expected)
+        async Task RenderScreen(EngineScreen screen, ulong revision, string? expected)
         {
             engine.EmitBatch(new EngineOutput(1, new EngineID(revision), null,
                 new EngineEvent.State(State(EngineSetupStatus.Ready, revision) with { Screen = screen })));
             await ChangedTo(store, state => state.Engine?.Revision == new EngineID(revision));
             await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run(); Assert.Equal(expected, live.BadgeText);
         }
-        await RenderScreen(EngineScreen.Live, 2, "ライブ（暫定）");
-        await RenderScreen(EngineScreen.Finalizing, 3, "確定処理中");
-        await RenderScreen(EngineScreen.Finalized, 4, "確定済み");
+        await RenderScreen(EngineScreen.Live, 2, null);
+        await RenderScreen(EngineScreen.Finalizing, 3, "残りを処理中");
+        await RenderScreen(EngineScreen.Finalized, 4, null);
         var failure = new EngineClientFailure("process exited", 7, Failure(EngineErrorCode.DeviceFailure, "final engine error", EngineRecoveryAction.Retry),
             new StderrSnapshot(System.Text.Encoding.UTF8.GetBytes("stderr details"), 0));
         engine.SignalFailure(failure); engine.CompleteFailure(failure);
