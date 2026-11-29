@@ -84,6 +84,7 @@ struct WindowsCaptureReconnectTests {
         #expect(resumedCheckpoint.gapEvents.isEmpty && resumedCheckpoint.committedFrames == 1_024)
         #expect(resumedAudio.prefix(512).allSatisfy { abs($0 - 0.25) < 0.0001 })
         #expect(resumedAudio.suffix(512).allSatisfy { abs($0 + 0.5) < 0.0001 })
+        #expect(resumedHarness.probe.dropoutCounts.allSatisfy { $0 == 0 })
         #expect(resumedHarness.probe.deviceLostCount == 0 && resumedHarness.probe.failures.isEmpty)
         #expect(resumedResult.errors.isEmpty && !resumedResult.healthyPrefixOnly)
 
@@ -101,6 +102,7 @@ struct WindowsCaptureReconnectTests {
         let waitingCheckpoint = try #require(waitingResult.checkpoint)
         #expect(waitingCheckpoint.gapEvents.isEmpty && waitingCheckpoint.committedFrames == 512)
         #expect(waitingResult.errors.isEmpty && !waitingResult.healthyPrefixOnly)
+        #expect(waitingHarness.probe.dropoutCounts.allSatisfy { $0 == 0 })
         #expect(waitingHarness.probe.failures.isEmpty)
     }
 

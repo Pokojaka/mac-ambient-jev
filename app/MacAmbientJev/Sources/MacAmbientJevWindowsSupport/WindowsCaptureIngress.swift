@@ -114,7 +114,8 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         let readQPC: UInt64
         let frameCount: Int
         let flags: UInt32
-        let plan: PacketPlan
+        let timeStatus: TimeStatus
+        let prefixFrameCount: Int64
         let payloadStartFrame: Int64
         var expectedOffset: Int
     }
@@ -453,8 +454,9 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             packetState = InFlightPacket(
                 position: packet.devicePosition, qpc: packet.qpc100ns,
                 readQPC: packet.readQPC100ns, frameCount: packet.packetFrames,
-                flags: packet.flags, plan: plan, payloadStartFrame: sink.lastEndFrame,
-                expectedOffset: 0
+                flags: packet.flags, timeStatus: plan.timeStatus,
+                prefixFrameCount: plan.prefix.frameCount,
+                payloadStartFrame: sink.lastEndFrame, expectedOffset: 0
             )
             if reconnectStartFrame != nil { reconnectStartFrame = nil }
         }
@@ -497,7 +499,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             inFlightPacket = current
         }
         let readinessQPC: UInt64
-        if case .nativeTimestampError = current.plan.timeStatus {
+        if case .nativeTimestampError = current.timeStatus {
             readinessQPC = packet.readQPC100ns
         } else {
             readinessQPC = packet.qpc100ns
@@ -685,7 +687,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         let priorHostFrame = previousHostFrame
         let priorPacketFrames = previousPacketFrames
 
-        switch state.plan.timeStatus {
+        switch state.timeStatus {
         case .trusted(let frame), .regression(let frame):
             previousHostFrame = frame
             previousQPC100ns = state.qpc
@@ -695,7 +697,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         case .nativeTimestampError:
             if let priorHostFrame, let priorPacketFrames {
                 let (advance, advanceOverflow) = priorPacketFrames.addingReportingOverflow(
-                    state.plan.prefix.frameCount
+                    state.prefixFrameCount
                 )
                 let (predicted, hostOverflow) = priorHostFrame.addingReportingOverflow(advance)
                 previousHostFrame = advanceOverflow || hostOverflow ? nil : predicted

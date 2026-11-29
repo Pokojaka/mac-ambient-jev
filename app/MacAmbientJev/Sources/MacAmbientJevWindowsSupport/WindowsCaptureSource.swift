@@ -756,7 +756,6 @@ public final class WindowsCaptureSource {
             return
         }
         let waitDropouts = max(currentSegment?.ring.dropoutCount ?? 0, 1)
-        reportDropouts(waitDropouts)
         let (waitingDropouts, waitingDropoutsOverflow) = cumulativeDropouts.addingReportingOverflow(waitDropouts)
         if now < waitingDeadline,
            let waitingHealthMonitor,
@@ -1377,7 +1376,6 @@ public final class WindowsCaptureSource {
         latestDrain = gapSegment.drain
         ingress = nil
         waitingGapFinalized = true
-        reportDropouts(1)
     }
 
     private func scheduleTerminalFailure(_ message: String) {
