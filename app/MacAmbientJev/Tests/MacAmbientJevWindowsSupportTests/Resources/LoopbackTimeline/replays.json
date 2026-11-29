@@ -1,0 +1,891 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "issue140-a-idle",
+      "provenance": "pr141.diff:204–236,247–262 and issue-140.md:19–23 describe QPC values from loopbackQPC(frame)=10,000,000+round(frame*10,000,000/48,000), a synthetic 130 ms read lag and monotonic delivery times, and synthetic injected idle health after packet one.",
+      "sampleRate": 48000,
+      "channels": 8,
+      "loopback": true,
+      "epochQPC100ns": 10000000,
+      "startMillis": 10000,
+      "events": [
+        {
+          "kind": "packet",
+          "millis": 10000,
+          "flags": 2,
+          "devicePosition": 2779200,
+          "qpc100ns": 10069875,
+          "readQPC100ns": 11369875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "health",
+          "millis": 10000,
+          "watermarkQPC100ns": 10069875,
+          "outputState": 0,
+          "error": 0
+        },
+        {
+          "kind": "packet",
+          "millis": 10010,
+          "flags": 3,
+          "devicePosition": 2780640,
+          "qpc100ns": 10369875,
+          "readQPC100ns": 11669875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10020,
+          "flags": 2,
+          "devicePosition": 2781120,
+          "qpc100ns": 10469875,
+          "readQPC100ns": 11769875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10030,
+          "flags": 2,
+          "devicePosition": 2781600,
+          "qpc100ns": 10569875,
+          "readQPC100ns": 11869875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10040,
+          "flags": 2,
+          "devicePosition": 2782080,
+          "qpc100ns": 10669875,
+          "readQPC100ns": 11969875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10050,
+          "flags": 3,
+          "devicePosition": 2782560,
+          "qpc100ns": 10790708,
+          "readQPC100ns": 12090708,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10060,
+          "flags": 0,
+          "devicePosition": 2783040,
+          "qpc100ns": 10869875,
+          "readQPC100ns": 12169875,
+          "frames": 480,
+          "samples": {
+            "fill": 0.25
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10070,
+          "flags": 2,
+          "devicePosition": 2783520,
+          "qpc100ns": 10969875,
+          "readQPC100ns": 12269875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10080,
+          "flags": 2,
+          "devicePosition": 2784000,
+          "qpc100ns": 11069875,
+          "readQPC100ns": 12369875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10090,
+          "flags": 2,
+          "devicePosition": 2784480,
+          "qpc100ns": 11169875,
+          "readQPC100ns": 12469875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10100,
+          "flags": 1,
+          "devicePosition": 2784480,
+          "qpc100ns": 11169729,
+          "readQPC100ns": 12469729,
+          "frames": 480,
+          "samples": {
+            "fill": 0.5
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10110,
+          "flags": 0,
+          "devicePosition": 2784960,
+          "qpc100ns": 11269729,
+          "readQPC100ns": 12569729,
+          "frames": 480,
+          "samples": {
+            "fill": 0.75
+          }
+        }
+      ],
+      "expected": {
+        "stops": false,
+        "pcmFrames": 1440,
+        "pcmFills": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "gaps": [],
+        "silenceFrames": null
+      }
+    },
+    {
+      "id": "issue140-a-active",
+      "provenance": "pr141.diff:204–236,247–262 and issue-140.md:19–23 describe QPC values from loopbackQPC(frame)=10,000,000+round(frame*10,000,000/48,000), a synthetic 130 ms read lag and monotonic delivery times.",
+      "sampleRate": 48000,
+      "channels": 8,
+      "loopback": true,
+      "epochQPC100ns": 10000000,
+      "startMillis": 10000,
+      "events": [
+        {
+          "kind": "packet",
+          "millis": 10000,
+          "flags": 2,
+          "devicePosition": 2779200,
+          "qpc100ns": 10069875,
+          "readQPC100ns": 11369875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10010,
+          "flags": 3,
+          "devicePosition": 2780640,
+          "qpc100ns": 10369875,
+          "readQPC100ns": 11669875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10020,
+          "flags": 2,
+          "devicePosition": 2781120,
+          "qpc100ns": 10469875,
+          "readQPC100ns": 11769875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10030,
+          "flags": 2,
+          "devicePosition": 2781600,
+          "qpc100ns": 10569875,
+          "readQPC100ns": 11869875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10040,
+          "flags": 2,
+          "devicePosition": 2782080,
+          "qpc100ns": 10669875,
+          "readQPC100ns": 11969875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10050,
+          "flags": 3,
+          "devicePosition": 2782560,
+          "qpc100ns": 10790708,
+          "readQPC100ns": 12090708,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10060,
+          "flags": 0,
+          "devicePosition": 2783040,
+          "qpc100ns": 10869875,
+          "readQPC100ns": 12169875,
+          "frames": 480,
+          "samples": {
+            "fill": 0.25
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10070,
+          "flags": 2,
+          "devicePosition": 2783520,
+          "qpc100ns": 10969875,
+          "readQPC100ns": 12269875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10080,
+          "flags": 2,
+          "devicePosition": 2784000,
+          "qpc100ns": 11069875,
+          "readQPC100ns": 12369875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10090,
+          "flags": 2,
+          "devicePosition": 2784480,
+          "qpc100ns": 11169875,
+          "readQPC100ns": 12469875,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10100,
+          "flags": 1,
+          "devicePosition": 2784480,
+          "qpc100ns": 11169729,
+          "readQPC100ns": 12469729,
+          "frames": 480,
+          "samples": {
+            "fill": 0.5
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10110,
+          "flags": 0,
+          "devicePosition": 2784960,
+          "qpc100ns": 11269729,
+          "readQPC100ns": 12569729,
+          "frames": 480,
+          "samples": {
+            "fill": 0.75
+          }
+        }
+      ],
+      "expected": {
+        "stops": false,
+        "pcmFrames": 1440,
+        "pcmFills": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "gaps": [
+          {
+            "frames": 960,
+            "reason": "missingCallback"
+          }
+        ],
+        "silenceFrames": null
+      }
+    },
+    {
+      "id": "issue140-b-idle",
+      "provenance": "pr141.diff:204–246,257–262 and issue-140.md:22–23 describe QPC values from loopbackQPC(frame)=10,000,000+round(frame*10,000,000/48,000), a synthetic 130 ms read lag and monotonic delivery times, and synthetic injected idle health after packet one.",
+      "sampleRate": 48000,
+      "channels": 8,
+      "loopback": true,
+      "epochQPC100ns": 10000000,
+      "startMillis": 10000,
+      "events": [
+        {
+          "kind": "packet",
+          "millis": 10000,
+          "flags": 2,
+          "devicePosition": 5558880,
+          "qpc100ns": 10135250,
+          "readQPC100ns": 11435250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "health",
+          "millis": 10000,
+          "watermarkQPC100ns": 10135250,
+          "outputState": 0,
+          "error": 0
+        },
+        {
+          "kind": "packet",
+          "millis": 10010,
+          "flags": 3,
+          "devicePosition": 5560320,
+          "qpc100ns": 10505250,
+          "readQPC100ns": 11805250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10020,
+          "flags": 2,
+          "devicePosition": 5560800,
+          "qpc100ns": 10605250,
+          "readQPC100ns": 11905250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10030,
+          "flags": 2,
+          "devicePosition": 5561280,
+          "qpc100ns": 10705250,
+          "readQPC100ns": 12005250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10040,
+          "flags": 2,
+          "devicePosition": 5561760,
+          "qpc100ns": 10805250,
+          "readQPC100ns": 12105250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10050,
+          "flags": 2,
+          "devicePosition": 5562240,
+          "qpc100ns": 10905250,
+          "readQPC100ns": 12205250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10060,
+          "flags": 2,
+          "devicePosition": 5562720,
+          "qpc100ns": 11005250,
+          "readQPC100ns": 12305250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10070,
+          "flags": 2,
+          "devicePosition": 5563200,
+          "qpc100ns": 11105250,
+          "readQPC100ns": 12405250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10080,
+          "flags": 2,
+          "devicePosition": 5563680,
+          "qpc100ns": 11205250,
+          "readQPC100ns": 12505250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10090,
+          "flags": 2,
+          "devicePosition": 5564160,
+          "qpc100ns": 11305250,
+          "readQPC100ns": 12605250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10100,
+          "flags": 0,
+          "devicePosition": 5564640,
+          "qpc100ns": 11335250,
+          "readQPC100ns": 12635250,
+          "frames": 480,
+          "samples": {
+            "fill": 0.25
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10110,
+          "flags": 2,
+          "devicePosition": 5565120,
+          "qpc100ns": 11435250,
+          "readQPC100ns": 12735250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10120,
+          "flags": 2,
+          "devicePosition": 5565600,
+          "qpc100ns": 11535250,
+          "readQPC100ns": 12835250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10130,
+          "flags": 2,
+          "devicePosition": 5566080,
+          "qpc100ns": 11635250,
+          "readQPC100ns": 12935250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10140,
+          "flags": 2,
+          "devicePosition": 5566560,
+          "qpc100ns": 11735250,
+          "readQPC100ns": 13035250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10150,
+          "flags": 2,
+          "devicePosition": 5567040,
+          "qpc100ns": 11835250,
+          "readQPC100ns": 13135250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10160,
+          "flags": 2,
+          "devicePosition": 5567520,
+          "qpc100ns": 11935250,
+          "readQPC100ns": 13235250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10170,
+          "flags": 2,
+          "devicePosition": 5568000,
+          "qpc100ns": 12035250,
+          "readQPC100ns": 13335250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10180,
+          "flags": 1,
+          "devicePosition": 5568000,
+          "qpc100ns": 12035146,
+          "readQPC100ns": 13335146,
+          "frames": 480,
+          "samples": {
+            "fill": 0.5
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10190,
+          "flags": 0,
+          "devicePosition": 5568480,
+          "qpc100ns": 12135146,
+          "readQPC100ns": 13435146,
+          "frames": 480,
+          "samples": {
+            "fill": 0.75
+          }
+        }
+      ],
+      "expected": {
+        "stops": false,
+        "pcmFrames": 1440,
+        "pcmFills": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "gaps": [],
+        "silenceFrames": null
+      }
+    },
+    {
+      "id": "issue140-b-active",
+      "provenance": "pr141.diff:204–246,257–262 and issue-140.md:22–23 describe QPC values from loopbackQPC(frame)=10,000,000+round(frame*10,000,000/48,000), a synthetic 130 ms read lag and monotonic delivery times.",
+      "sampleRate": 48000,
+      "channels": 8,
+      "loopback": true,
+      "epochQPC100ns": 10000000,
+      "startMillis": 10000,
+      "events": [
+        {
+          "kind": "packet",
+          "millis": 10000,
+          "flags": 2,
+          "devicePosition": 5558880,
+          "qpc100ns": 10135250,
+          "readQPC100ns": 11435250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10010,
+          "flags": 3,
+          "devicePosition": 5560320,
+          "qpc100ns": 10505250,
+          "readQPC100ns": 11805250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10020,
+          "flags": 2,
+          "devicePosition": 5560800,
+          "qpc100ns": 10605250,
+          "readQPC100ns": 11905250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10030,
+          "flags": 2,
+          "devicePosition": 5561280,
+          "qpc100ns": 10705250,
+          "readQPC100ns": 12005250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10040,
+          "flags": 2,
+          "devicePosition": 5561760,
+          "qpc100ns": 10805250,
+          "readQPC100ns": 12105250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10050,
+          "flags": 2,
+          "devicePosition": 5562240,
+          "qpc100ns": 10905250,
+          "readQPC100ns": 12205250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10060,
+          "flags": 2,
+          "devicePosition": 5562720,
+          "qpc100ns": 11005250,
+          "readQPC100ns": 12305250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10070,
+          "flags": 2,
+          "devicePosition": 5563200,
+          "qpc100ns": 11105250,
+          "readQPC100ns": 12405250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10080,
+          "flags": 2,
+          "devicePosition": 5563680,
+          "qpc100ns": 11205250,
+          "readQPC100ns": 12505250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10090,
+          "flags": 2,
+          "devicePosition": 5564160,
+          "qpc100ns": 11305250,
+          "readQPC100ns": 12605250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10100,
+          "flags": 0,
+          "devicePosition": 5564640,
+          "qpc100ns": 11335250,
+          "readQPC100ns": 12635250,
+          "frames": 480,
+          "samples": {
+            "fill": 0.25
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10110,
+          "flags": 2,
+          "devicePosition": 5565120,
+          "qpc100ns": 11435250,
+          "readQPC100ns": 12735250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10120,
+          "flags": 2,
+          "devicePosition": 5565600,
+          "qpc100ns": 11535250,
+          "readQPC100ns": 12835250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10130,
+          "flags": 2,
+          "devicePosition": 5566080,
+          "qpc100ns": 11635250,
+          "readQPC100ns": 12935250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10140,
+          "flags": 2,
+          "devicePosition": 5566560,
+          "qpc100ns": 11735250,
+          "readQPC100ns": 13035250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10150,
+          "flags": 2,
+          "devicePosition": 5567040,
+          "qpc100ns": 11835250,
+          "readQPC100ns": 13135250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10160,
+          "flags": 2,
+          "devicePosition": 5567520,
+          "qpc100ns": 11935250,
+          "readQPC100ns": 13235250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10170,
+          "flags": 2,
+          "devicePosition": 5568000,
+          "qpc100ns": 12035250,
+          "readQPC100ns": 13335250,
+          "frames": 480,
+          "samples": null
+        },
+        {
+          "kind": "packet",
+          "millis": 10180,
+          "flags": 1,
+          "devicePosition": 5568000,
+          "qpc100ns": 12035146,
+          "readQPC100ns": 13335146,
+          "frames": 480,
+          "samples": {
+            "fill": 0.5
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10190,
+          "flags": 0,
+          "devicePosition": 5568480,
+          "qpc100ns": 12135146,
+          "readQPC100ns": 13435146,
+          "frames": 480,
+          "samples": {
+            "fill": 0.75
+          }
+        }
+      ],
+      "expected": {
+        "stops": false,
+        "pcmFrames": 1440,
+        "pcmFills": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "gaps": [
+          {
+            "frames": 960,
+            "reason": "missingCallback"
+          }
+        ],
+        "silenceFrames": null
+      }
+    },
+    {
+      "id": "issue130-dropout",
+      "provenance": "issue-130.md:18–27 describes a synthetic log-delta reconstruction rather than a raw trace, with synthetic origin, callback times, read QPC, channel count, and PCM fill patterns.",
+      "sampleRate": 48000,
+      "channels": 8,
+      "loopback": false,
+      "epochQPC100ns": 10000000,
+      "startMillis": 10000,
+      "events": [
+        {
+          "kind": "packet",
+          "millis": 10000,
+          "flags": 0,
+          "devicePosition": 0,
+          "qpc100ns": 10000000,
+          "readQPC100ns": 10000000,
+          "frames": 480,
+          "samples": {
+            "fill": 0.125
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10010,
+          "flags": 1,
+          "devicePosition": 1440,
+          "qpc100ns": 10300000,
+          "readQPC100ns": 10300000,
+          "frames": 480,
+          "samples": {
+            "fill": 0.25
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10020,
+          "flags": 0,
+          "devicePosition": 1920,
+          "qpc100ns": 10400000,
+          "readQPC100ns": 10400000,
+          "frames": 480,
+          "samples": {
+            "fill": 0.375
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10030,
+          "flags": 1,
+          "devicePosition": 2880,
+          "qpc100ns": 10600208,
+          "readQPC100ns": 10600208,
+          "frames": 480,
+          "samples": {
+            "fill": 0.5
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10040,
+          "flags": 0,
+          "devicePosition": 3360,
+          "qpc100ns": 10700208,
+          "readQPC100ns": 10700208,
+          "frames": 480,
+          "samples": {
+            "fill": 0.625
+          }
+        },
+        {
+          "kind": "packet",
+          "millis": 10050,
+          "flags": 1,
+          "devicePosition": 4320,
+          "qpc100ns": 10900417,
+          "readQPC100ns": 10900417,
+          "frames": 480,
+          "samples": {
+            "fill": 0.75
+          }
+        }
+      ],
+      "expected": {
+        "stops": false,
+        "pcmFrames": 2880,
+        "pcmFills": [
+          0.125,
+          0.25,
+          0.375,
+          0.5,
+          0.625,
+          0.75
+        ],
+        "gaps": [
+          {
+            "frames": 960,
+            "reason": "missingCallback"
+          },
+          {
+            "frames": 480,
+            "reason": "missingCallback"
+          },
+          {
+            "frames": 480,
+            "reason": "missingCallback"
+          }
+        ],
+        "silenceFrames": 0
+      }
+    }
+  ]
+}

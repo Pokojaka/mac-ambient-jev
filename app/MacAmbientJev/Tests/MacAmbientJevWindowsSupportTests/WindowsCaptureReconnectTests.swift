@@ -64,6 +64,48 @@ struct WindowsCaptureReconnectTests {
         #expect(result.errors.isEmpty)
     }
 
+    @Test func reconnectBeforeFinalPacketEndResumesWithoutLeadingGap() async throws {
+        let resumedHarness = try makeReconnectHarness(
+            source: .systemAudio, selection: .systemDefault,
+            endpoints: [endpoint("render-A", isDefault: true)], formats: [:], sampleValues: [:]
+        )
+        defer { removeReconnectTestDirectory(resumedHarness.root) }
+        try await resumedHarness.source.start()
+        let lostDevice = try #require(resumedHarness.factory.openedDevices.first)
+        lostDevice.emitHealthError(-11003)
+        resumedHarness.factory.nextSampleValue = -0.5
+        await resumedHarness.source.poll()
+        let resumedDevice = try #require(resumedHarness.factory.openedDevices.last)
+        #expect(resumedDevice !== lostDevice)
+        #expect(resumedHarness.probe.waitingFlags == [true, false])
+        let resumedResult = await resumedHarness.source.stop()
+        let resumedCheckpoint = try #require(resumedResult.checkpoint)
+        let resumedAudio = try readCommittedAudio(resumedCheckpoint, root: resumedHarness.root)
+        #expect(resumedCheckpoint.gapEvents.isEmpty && resumedCheckpoint.committedFrames == 1_024)
+        #expect(resumedAudio.prefix(512).allSatisfy { abs($0 - 0.25) < 0.0001 })
+        #expect(resumedAudio.suffix(512).allSatisfy { abs($0 + 0.5) < 0.0001 })
+        #expect(resumedHarness.probe.dropoutCounts.allSatisfy { $0 == 0 })
+        #expect(resumedHarness.probe.deviceLostCount == 0 && resumedHarness.probe.failures.isEmpty)
+        #expect(resumedResult.errors.isEmpty && !resumedResult.healthyPrefixOnly)
+
+        let waitingHarness = try makeReconnectHarness(
+            source: .microphone, selection: .endpointID("mic-A"),
+            endpoints: [endpoint("mic-A", isDefault: true)], formats: [:], sampleValues: [:]
+        )
+        defer { removeReconnectTestDirectory(waitingHarness.root) }
+        try await waitingHarness.source.start()
+        let waitingDevice = try #require(waitingHarness.factory.openedDevices.first)
+        waitingHarness.factory.endpoints = []
+        waitingDevice.emitHealthError(Int32(bitPattern: 0x88890004))
+        await waitingHarness.source.poll()
+        let waitingResult = await waitingHarness.source.stop()
+        let waitingCheckpoint = try #require(waitingResult.checkpoint)
+        #expect(waitingCheckpoint.gapEvents.isEmpty && waitingCheckpoint.committedFrames == 512)
+        #expect(waitingResult.errors.isEmpty && !waitingResult.healthyPrefixOnly)
+        #expect(waitingHarness.probe.dropoutCounts.allSatisfy { $0 == 0 })
+        #expect(waitingHarness.probe.failures.isEmpty)
+    }
+
     @Test(arguments: [ReconnectEnumerationFault.native, .malformed])
     fileprivate func enumerationFailureRetriesAndResumesSameSession(_ fault: ReconnectEnumerationFault) async throws {
         let harness = try makeReconnectHarness(

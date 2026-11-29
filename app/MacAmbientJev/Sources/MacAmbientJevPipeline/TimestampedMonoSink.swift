@@ -172,16 +172,18 @@ public final class TimestampedMonoSink: @unchecked Sendable {
         ring.noteMissing(startFrame: startFrame, frameCount: frameCount)
     }
 
-    /// Records a known startup timeline extent before the producer starts; it is not audio evidence.
-    public func timestampGap(frameCount: Int) {
+    /// Appends an invalid buffer at the producer's current tail.
+    public func appendInvalidBuffer(frameCount: Int) {
+        missing(startFrame: endFrame, frameCount: frameCount)
+    }
+
+    /// Appends a missing callback at the producer's current tail.
+    public func appendMissingCallback(frameCount: Int) {
         precondition(frameCount >= 0)
-        precondition(endFrame == 0)
-        if frameCount > 0 {
-            ring.noteTimestampGap(startFrame: 0, frameCount: frameCount)
-            advance(startFrame: 0, count: frameCount)
-        }
+        guard frameCount > 0 else { return }
         meter?.discardPartial()
-        silentSinceMillis.store(0, ordering: .releasing)
+        ring.noteMissingCallback(startFrame: endFrame, frameCount: frameCount)
+        advance(startFrame: endFrame, count: frameCount)
     }
 
     private func advance(startFrame: Int64, count: Int) {
@@ -214,6 +216,11 @@ public final class TimestampedMonoSink: @unchecked Sendable {
         if silentSinceMillis.load(ordering: .relaxed) == 0 {
             silentSinceMillis.store(millis, ordering: .relaxed)
         }
+    }
+
+    /// Appends captured silence at the producer's current tail.
+    public func appendSilence(frameCount: Int) {
+        silence(startFrame: endFrame, frameCount: frameCount)
     }
 
     /// Planar and packed Float32 share this channel-stride conversion. No callback allocation.

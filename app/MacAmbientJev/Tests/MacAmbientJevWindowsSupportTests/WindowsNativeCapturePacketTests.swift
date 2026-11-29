@@ -417,10 +417,9 @@ struct WindowsNativeCapturePacketTests {
         #expect(blocks.allSatisfy { $0.gap == nil && $0.gapBefore == nil })
     }
 
-    @Test("timestamp errors preserve native metadata and never fall back to contiguous frames")
-    func timestampErrorIsForwardedAndFatalToIngress() throws {
-        let harness = try NativeIngressHarness(sampleRate: 48_000, channels: 1)
-        let collector = NativePacketCollector(ingress: harness.ingress)
+    @Test("native packet callback forwards timestamp-error metadata")
+    func timestampErrorMetadataIsForwarded() {
+        let collector = NativePacketCollector()
         let samples: [Float] = [0.25, -0.5]
         let flags: UInt32 = 4
         let devicePosition: UInt64 = 77
@@ -449,85 +448,6 @@ struct WindowsNativeCapturePacketTests {
             packetOffset: 0,
             packetFrames: 2
         )])
-        #expect(harness.ingress.failure == .timestamp)
-        #expect(harness.ingress.timestampCheck == .nativeTimestampError)
-        #expect(harness.sink.lastEndFrame == 0)
-        #expect(drain(harness.ring).isEmpty)
-    }
-
-    @Test("trustworthy discontinuity restart preserves the QPC gap in the ring")
-    func trustworthyDeviceRestartKeepsHostTimelineGap() throws {
-        let harness = try NativeIngressHarness(sampleRate: 48_000, channels: 1)
-        let collector = NativePacketCollector(ingress: harness.ingress)
-        let firstResult = convertBorrowedFloatPacket(
-            [0.25, 0.25, 0.25, 0.25],
-            sampleRate: 48_000,
-            channels: 1,
-            packetFrames: 4,
-            flags: 0,
-            devicePosition: 100,
-            qpc100ns: 10_000_000,
-            collector: collector
-        )
-        let restartResult = convertBorrowedFloatPacket(
-            [0.5, 0.5, 0.5, 0.5],
-            sampleRate: 48_000,
-            channels: 1,
-            packetFrames: 4,
-            flags: 1,
-            devicePosition: 0,
-            qpc100ns: 20_000_000,
-            collector: collector
-        )
-
-        let blocks = drain(harness.ring)
-        #expect(firstResult == 0)
-        #expect(restartResult == 0)
-        #expect(collector.packets.map(\.devicePosition) == [100, 0])
-        #expect(collector.packets.map(\.qpc100ns) == [10_000_000, 20_000_000])
-        #expect(collector.packets.map(\.flags) == [0, 1])
-        #expect(harness.ingress.failure == nil)
-        #expect(harness.sink.lastEndFrame == 48_004)
-        #expect(blocks.map(\.startFrame) == [0, 48_000])
-        #expect(blocks.map(\.samples) == [[0.25, 0.25, 0.25, 0.25], [0.5, 0.5, 0.5, 0.5]])
-        #expect(harness.ring.dropoutCount > 0)
-    }
-
-    @Test("unflagged and untrustworthy device restarts fail without fallback")
-    func unflaggedOrUntrustworthyDeviceRestartIsFatal() throws {
-        for (restartFlags, restartQPC) in [(UInt32(0), UInt64(20_000_000)), (UInt32(1), UInt64(10_000_001))] {
-            let harness = try NativeIngressHarness(sampleRate: 48_000, channels: 1)
-            let collector = NativePacketCollector(ingress: harness.ingress)
-            let firstResult = convertBorrowedFloatPacket(
-                [0.25, 0.25, 0.25, 0.25],
-                sampleRate: 48_000,
-                channels: 1,
-                packetFrames: 4,
-                flags: 0,
-                devicePosition: 100,
-                qpc100ns: 10_000_000,
-                collector: collector
-            )
-            let restartResult = convertBorrowedFloatPacket(
-                [0.5, 0.5, 0.5, 0.5],
-                sampleRate: 48_000,
-                channels: 1,
-                packetFrames: 4,
-                flags: restartFlags,
-                devicePosition: 0,
-                qpc100ns: restartQPC,
-                collector: collector
-            )
-
-            #expect(firstResult == 0)
-            #expect(restartResult == 0)
-            #expect(collector.packets.count == 2)
-            #expect(harness.ingress.failure == .timestamp)
-            #expect(harness.sink.lastEndFrame == 4)
-            let blocks = drain(harness.ring)
-            #expect(blocks.map(\.startFrame) == [0])
-            #expect(blocks.flatMap(\.samples) == [0.25, 0.25, 0.25, 0.25])
-        }
     }
 
     @Test("invalid native format arguments fail without packet callbacks")
