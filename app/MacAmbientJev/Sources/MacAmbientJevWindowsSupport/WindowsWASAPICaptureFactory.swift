@@ -403,6 +403,11 @@ private final class WindowsWASAPICaptureDevice: WindowsCaptureDevice {
             + "bufferFrames: \(info.buffer_frames), periodFrames: \(info.period_frames), "
             + "mmcss: \(info.mmcss_registered != 0))\n"
         FileHandle.standardError.write(Data(message.utf8))
+        guard info.mmcss_registered != 0 else {
+            throw WindowsCaptureAdapterError.invalidConfiguration(
+                "The capture thread could not be registered with MMCSS (Pro Audio); capture was not started"
+            )
+        }
     }
 
     func stopJoin() throws {
