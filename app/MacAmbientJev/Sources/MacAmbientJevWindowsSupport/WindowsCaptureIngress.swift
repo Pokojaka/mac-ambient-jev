@@ -36,50 +36,11 @@ public struct WindowsCapturePacket {
 public enum WindowsCaptureIngressFailure: Int32, Sendable, Equatable {
     case none = 0
     case invalidPacket = 1
-    case timestamp = 2
     case unknownOutput = 3
     case workerStall = 4
     case activeOutputStall = 5
     case suspended = 6
     case native = 7
-}
-
-public enum WindowsCaptureTimestampCheck: Int32, Sendable, Equatable {
-    case unspecified = 0
-    case nativeTimestampError
-    case fragmentStart
-    case packetEnd
-    case pcmOverlap
-    case completedPacketEnd
-    case activeIntervalState
-    case reconnectWatermark
-    case activeTailWatermark
-    case activeTailCount
-    case reconnectIdleExtent
-    case packetQPC
-    case qpcRegression
-    case deviceReset
-    case qpcDelta
-    case clockMismatch
-    case anchorDevicePosition
-    case anchorDelta
-    case mappedFrame
-    case anchorFrame
-    case idleGapOrder
-    case idleGapExtent
-    case idleGapCount
-    case idleAnchorOverlap
-    case startupExtent
-    case missingGapExtent
-}
-
-/// Retained timestamp failure details consumed by `WindowsCaptureSource`.
-public struct WindowsCaptureTimestampDetails: Sendable, Equatable {
-    public let qpcDeltaFrames: Int64?
-    public let deviceDeltaFrames: Int64?
-    public let packetFlags: UInt32
-    public let idleObserved: Bool
-    public let fromHealth: Bool
 }
 
 public enum WindowsCaptureGapCheck: Int32, Sendable, Equatable {
@@ -296,16 +257,6 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         let raw = failureCode.load(ordering: .acquiring)
         guard raw != WindowsCaptureIngressFailure.none.rawValue else { return nil }
         return WindowsCaptureIngressFailure(rawValue: raw)
-    }
-
-    // Source retains this property for reporting externally latched timestamp failures.
-    public var timestampCheck: WindowsCaptureTimestampCheck { .unspecified }
-
-    public var timestampDetails: WindowsCaptureTimestampDetails {
-        WindowsCaptureTimestampDetails(
-            qpcDeltaFrames: nil, deviceDeltaFrames: nil, packetFlags: 0,
-            idleObserved: false, fromHealth: false
-        )
     }
 
     /// Single control-lane consumer only; also drain after fencing the native producer.

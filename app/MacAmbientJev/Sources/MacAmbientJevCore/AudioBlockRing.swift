@@ -168,8 +168,8 @@ public final class AudioBlockRing: @unchecked Sendable {
         noteGap(startFrame: startFrame, frameCount: frameCount, reason: .invalidBuffer)
     }
 
-    /// Records a known timestamp gap even if there is no sample data.
-    public func noteTimestampGap(startFrame: Int64, frameCount: Int) {
+    /// Records a dropout of known length even if there is no sample data.
+    public func noteMissingCallback(startFrame: Int64, frameCount: Int) {
         noteGap(startFrame: startFrame, frameCount: frameCount, reason: .missingCallback)
     }
 

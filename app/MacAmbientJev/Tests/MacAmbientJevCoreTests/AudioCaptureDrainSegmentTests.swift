@@ -92,7 +92,7 @@ private final class CountingIdentityConverter: CanonicalAudioConverting, @unchec
     let secondRing = AudioBlockRing(capacity: 4, blockFrameCapacity: 4, sampleRate: CanonicalAudio.sampleRate)
     let secondConverter = CountingIdentityConverter()
     let secondDrain = AudioCaptureDrain(ring: secondRing, writer: writer, converter: secondConverter)
-    secondRing.noteTimestampGap(startFrame: 0, frameCount: 2)
+    secondRing.noteMissingCallback(startFrame: 0, frameCount: 2)
     #expect(pushSegmentSamples([5, 6], at: 2, into: secondRing))
     #expect(pushSegmentSamples([7], at: 4, into: secondRing))
     secondRing.finish(tailFrame: 5)

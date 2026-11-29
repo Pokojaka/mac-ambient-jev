@@ -182,20 +182,8 @@ public final class TimestampedMonoSink: @unchecked Sendable {
         precondition(frameCount >= 0)
         guard frameCount > 0 else { return }
         meter?.discardPartial()
-        ring.noteTimestampGap(startFrame: endFrame, frameCount: frameCount)
+        ring.noteMissingCallback(startFrame: endFrame, frameCount: frameCount)
         advance(startFrame: endFrame, count: frameCount)
-    }
-
-    /// Records a known startup timeline extent before the producer starts; it is not audio evidence.
-    public func timestampGap(frameCount: Int) {
-        precondition(frameCount >= 0)
-        precondition(endFrame == 0)
-        if frameCount > 0 {
-            ring.noteTimestampGap(startFrame: 0, frameCount: frameCount)
-            advance(startFrame: 0, count: frameCount)
-        }
-        meter?.discardPartial()
-        silentSinceMillis.store(0, ordering: .releasing)
     }
 
     private func advance(startFrame: Int64, count: Int) {

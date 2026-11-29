@@ -462,7 +462,7 @@ public final class WindowsCaptureSource {
             meter: nil
         )
         if let gapFrameCount {
-            sink.timestampGap(frameCount: gapFrameCount)
+            sink.appendMissingCallback(frameCount: gapFrameCount)
         }
         let converter = try CanonicalAudioResampler(sampleRate: sampleRate)
         let drain = AudioCaptureDrain(ring: ring, writer: writer, converter: converter)
@@ -664,14 +664,7 @@ public final class WindowsCaptureSource {
 
     private func pollWaitingForDevice() async throws {
         guard case .waitingForDevice = state, !stopRequested else { return }
-        let nowQPC100ns: UInt64
-        do {
-            nowQPC100ns = try qpc100ns()
-        } catch {
-            throw WindowsCaptureAdapterError.timestamp(
-                "Windows capture reconnect timestamp failed: \(Self.message(for: error))"
-            )
-        }
+        let nowQPC100ns = try qpc100ns()
         let now = clock.now()
         guard var policy = reconnectPolicy,
               let deadlineQPC100ns else {
@@ -863,14 +856,7 @@ public final class WindowsCaptureSource {
                 "Windows capture reconnect deadline is missing"
             )
         }
-        let nowQPC100ns: UInt64
-        do {
-            nowQPC100ns = try qpc100ns()
-        } catch {
-            throw WindowsCaptureAdapterError.timestamp(
-                "Windows capture reconnect timestamp failed: \(Self.message(for: error))"
-            )
-        }
+        let nowQPC100ns = try qpc100ns()
         return nowQPC100ns >= deadlineQPC100ns
     }
 
@@ -1495,9 +1481,7 @@ public final class WindowsCaptureSource {
         guard sampleRate.isFinite, sampleRate > 0 else {
             throw WindowsCaptureAdapterError.timestamp("Capture segment sample rate is invalid")
         }
-        guard endQPC >= startQPC else {
-            throw WindowsCaptureAdapterError.timestamp("Capture QPC moved before the segment epoch")
-        }
+        guard endQPC >= startQPC else { return 0 }
         let frameValue = (Double(endQPC - startQPC) * sampleRate / qpcUnitsPerSecond).rounded()
         guard frameValue.isFinite, frameValue >= 0, frameValue < Double(Int.max) else {
             throw WindowsCaptureAdapterError.timestamp("Capture timestamp gap exceeds Int bounds")
@@ -1526,7 +1510,7 @@ public final class WindowsCaptureSource {
 
     private static func isFatalCandidateFailure(_ failure: WindowsCaptureIngressFailure) -> Bool {
         switch failure {
-        case .invalidPacket, .timestamp, .unknownOutput, .activeOutputStall, .suspended:
+        case .invalidPacket, .unknownOutput, .activeOutputStall, .suspended:
             true
         case .none, .workerStall, .native:
             false
@@ -1546,7 +1530,7 @@ public final class WindowsCaptureSource {
         return switch failure {
         case .workerStall, .activeOutputStall, .native, .suspended:
             true
-        case .none, .invalidPacket, .timestamp, .unknownOutput:
+        case .none, .invalidPacket, .unknownOutput:
             false
         }
     }
@@ -1560,19 +1544,6 @@ public final class WindowsCaptureSource {
             return "Windows capture reported an empty failure state"
         case .invalidPacket:
             return "Windows capture received an invalid audio packet"
-        case .timestamp:
-            let details = ingress.timestampDetails
-            if details.fromHealth {
-                return "Windows capture received an invalid health timestamp "
-                    + "(check: \(ingress.timestampCheck), origin: health, "
-                    + "idleObserved: \(details.idleObserved))"
-            }
-            let qpcDelta = details.qpcDeltaFrames.map { String($0) } ?? "unavailable"
-            let deviceDelta = details.deviceDeltaFrames.map { String($0) } ?? "unavailable"
-            return "Windows capture received an invalid packet timestamp "
-                + "(check: \(ingress.timestampCheck), qpcDeltaFrames: \(qpcDelta), "
-                + "deviceDeltaFrames: \(deviceDelta), packetFlags: \(details.packetFlags), "
-                + "idleObserved: \(details.idleObserved))"
         case .unknownOutput:
             return "Windows loopback capture reported an unknown output state"
         case .workerStall:
