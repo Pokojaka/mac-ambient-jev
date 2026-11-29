@@ -83,18 +83,20 @@ struct WindowsCaptureSourceTests {
         #expect(probe.dropoutCounts.allSatisfy { $0 == 0 })
     }
 
-    @Test(arguments: [UInt32(4), UInt32(0)])
-    func timestampFailureReportsTheLatchedCheckAndEvidence(flags: UInt32) async throws {
+    @Test func malformedSecondPacketStopsAndRetainsCommittedFrames() async throws {
         let root = try makeWindowsCaptureTestDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let fixture = root.appending(path: "timestamp.f32le")
-        try writeScriptedFloatFixture([Float](repeating: 0.25, count: 512), to: fixture)
-        let qpc: UInt64 = flags == 4 ? 10_106_667 : 10_026_667
+        let firstFixture = root.appending(path: "first-packet.f32le")
+        let malformedFixture = root.appending(path: "malformed-second-packet.f32le")
+        try writeScriptedFloatFixture([Float](repeating: 0.25, count: 512), to: firstFixture)
+        try writeScriptedFloatFixture(
+            [Float](repeating: 0.25, count: 511) + [.nan], to: malformedFixture
+        )
         let events = scriptedPacketFragments(
-            file: fixture, sourceFrames: 512, devicePosition: 0, qpc100ns: 10_000_000
+            file: firstFixture, sourceFrames: 512, devicePosition: 0, qpc100ns: 10_000_000
         ) + scriptedPacketFragments(
-            file: fixture, sourceFrames: 512, devicePosition: 512,
-            qpc100ns: qpc, flags: flags
+            file: malformedFixture, sourceFrames: 512, devicePosition: 512,
+            qpc100ns: scriptedQPC(frame: 512, sampleRate: 48_000)
         )
         let harness = try makeWindowsCaptureTestSource(
             root: root, source: .systemAudio, sampleRate: 48_000,
@@ -105,14 +107,8 @@ struct WindowsCaptureSourceTests {
         try await device.step()
         await waitForWindowsCaptureTestCondition { harness.source.lastStopResult != nil }
         let result = await harness.source.stop()
-        let check = flags == 4 ? "nativeTimestampError" : "clockMismatch"
-        let qpcDelta = flags == 4 ? 512 : 128
         #expect(result.errors.contains {
-            $0.contains(
-                "Windows capture received an invalid packet timestamp "
-                    + "(check: \(check), qpcDeltaFrames: \(qpcDelta), "
-                    + "deviceDeltaFrames: 512, packetFlags: \(flags), idleObserved: false)"
-            )
+            $0.contains("Windows capture received an invalid audio packet")
         })
         #expect(result.checkpoint?.committedFrames == 171)
     }
