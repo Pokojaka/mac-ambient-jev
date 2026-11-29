@@ -817,7 +817,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
         try await h.replaceSettings(changedSettings, expectedRevision: 1)
-        try await h.sink.changes.wait("model profile preparation starts") {
+        try await h.inference.calls.changes.wait("model profile preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
         h.inference.releasePrepare()
@@ -854,7 +854,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
         try await h.replaceSettings(changedSettings, expectedRevision: 1)
-        try await h.sink.changes.wait("automatic model preparation starts") {
+        try await h.inference.calls.changes.wait("automatic model preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
         h.inference.releasePrepare()
