@@ -22,7 +22,8 @@ public sealed partial class MainWindow : Window
     private SettingsViewModel? _settings; private DiagnosticsViewModel? _diagnostics; private SettingsDialog? _settingsDialog;
     private readonly ShellLog _log;
     private bool _closeStarted, _allowFinalClose;
-    private bool _toastRegistered, _deviceLostDialogInFlight, _focusDeviceSelector;
+    private ToastRegistration? _toastRegistration;
+    private bool _deviceLostDialogInFlight, _focusDeviceSelector;
     private DeviceLostNotice? _toastedDeviceLostNotice; private ContentDialog? _deviceLostDialog;
 
     public MainWindow(ShellLog log)
@@ -33,8 +34,13 @@ public sealed partial class MainWindow : Window
         _log.WriteFailed += OnLogWriteFailed;
         if (_log.StartupFailure is { } startupFailure) ShowFailure(startupFailure);
         else if (_log.Failure is { } logFailure) ShowFailure(logFailure);
-        try { AppNotificationManager.Default.Register(); _toastRegistered = true; }
-        catch (Exception exception) { ShowFailure(exception); }
+        try { AppNotificationManager.Default.Register(); _toastRegistration = new ToastRegistration.Registered(); }
+        catch (Exception exception)
+        {
+            _toastRegistration = new ToastRegistration.Unavailable(exception);
+            _log.Error("window failure: " + exception);
+            WindowFailure.Text = _toastRegistration.RegistrationNotice; WindowFailureScroller.Visibility = Visibility.Visible;
+        }
         AppIcon.Apply(AppWindow);
         Root.Loaded += OnRootLoaded;
         try
@@ -88,7 +94,6 @@ public sealed partial class MainWindow : Window
 
     private void ShowDeviceLostToast(DeviceLostNotice notice)
     {
-        if (!_toastRegistered) throw new InvalidOperationException("アプリ通知の登録に失敗しているため、録音停止の通知を表示できません。");
         var notification = new AppNotificationBuilder().AddText("録音デバイスが切断されました").AddText(notice.Message).BuildNotification();
         AppNotificationManager.Default.Show(notification);
         if (notification.Id == 0) throw new InvalidOperationException("録音停止の通知を表示できませんでした。");
@@ -99,7 +104,7 @@ public sealed partial class MainWindow : Window
         if (_closeStarted || !Root.IsLoaded || _store is not { } store) return;
         var notice = store.State.DeviceLostNotice;
         if (notice is null) return;
-        if (!ReferenceEquals(_toastedDeviceLostNotice, notice))
+        if (_toastRegistration is { ShowDeviceLostToast: true } && !ReferenceEquals(_toastedDeviceLostNotice, notice))
         {
             try { ShowDeviceLostToast(notice); }
             catch (Exception exception) { ShowFailure(exception, _client?.Failure); }
@@ -306,7 +311,7 @@ public sealed partial class MainWindow : Window
     private async Task ShutDownAsync()
     {
         if (_deviceLostDialog is { } deviceLostDialog) { try { deviceLostDialog.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } }
-        if (_toastRegistered) try { AppNotificationManager.Default.Unregister(); _toastRegistered = false; }
+        if (_toastRegistration is ToastRegistration.Registered) try { AppNotificationManager.Default.Unregister(); _toastRegistration = null; }
         catch (Exception exception) { ShowFailure(exception, _client?.Failure); }
         if (_settingsDialog is { } settingsDialog)
         { try { settingsDialog.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } finally { settingsDialog.Dispose(); _settingsDialog = null; } }
