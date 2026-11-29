@@ -180,7 +180,7 @@ import MacAmbientJevEngineProtocol
             threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
         try await h.replaceSettings(changedSettings, expectedRevision: 1)
-        try await h.sink.changes.wait("model profile preparation starts") {
+        try await h.inference.calls.changes.wait("model profile preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
 

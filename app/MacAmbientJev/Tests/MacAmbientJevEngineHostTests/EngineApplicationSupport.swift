@@ -57,11 +57,13 @@ actor EngineApplicationTestGate {
 final class CallCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var counts: [String: Int] = [:]
+    let changes = ChangeSignal()
 
     func increment(_ name: String) {
         lock.lock()
         counts[name, default: 0] += 1
         lock.unlock()
+        changes.signal()
     }
 
     func count(_ name: String) -> Int {

@@ -116,7 +116,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
         try await h.replaceSettings(changedSettings, expectedRevision: 1)
-        try await h.sink.changes.wait("replacement-profile preparation starts") {
+        try await h.inference.calls.changes.wait("replacement-profile preparation starts") {
             h.inference.calls.count("prepare") == 2
         }
 
@@ -229,7 +229,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
         try await h.replaceSettings(changedSettings, expectedRevision: 1)
-        try await h.sink.changes.wait("model profile preparation started") {
+        try await h.inference.calls.changes.wait("model profile preparation started") {
             h.inference.calls.count("prepare") == 2
         }
 
@@ -295,7 +295,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             threads: 2, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
         )
         try await h.replaceSettings(changedSettings, expectedRevision: 1)
-        try await h.sink.changes.wait("cancelled model profile preparation started") {
+        try await h.inference.calls.changes.wait("cancelled model profile preparation started") {
             h.inference.calls.count("prepare") == 2
         }
 
