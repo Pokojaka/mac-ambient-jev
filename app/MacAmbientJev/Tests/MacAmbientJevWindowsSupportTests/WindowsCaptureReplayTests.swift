@@ -80,10 +80,6 @@ private final class ReplayClock: CaptureClock, @unchecked Sendable {
     func set(_ value: Int64) { millis.store(value, ordering: .releasing) }
 }
 
-private let stopsOnCurrentIngress: Set<String> = [
-    "issue140-a-idle", "issue140-a-active", "issue140-b-idle", "issue140-b-active"
-]
-
 struct WindowsCaptureReplayTests {
     @Test(arguments: replayCases.map(\.id))
     func replaysCaptureCase(_ id: String) throws {
@@ -166,17 +162,10 @@ struct WindowsCaptureReplayTests {
                 }
             }
         }
-        let check = {
-            #expect(stop == fixture.expected.stops)
-            #expect(pcmFrames == fixture.expected.pcmFrames)
-            #expect(pcmFills == fixture.expected.pcmFills)
-            #expect(gaps == fixture.expected.gaps)
-            if let expectedSilence = fixture.expected.silenceFrames { #expect(silence == expectedSilence) }
-        }
-        if stopsOnCurrentIngress.contains(id) {
-            withKnownIssue("#149: the current ingress stops on this real trace", isIntermittent: false) { check() }
-        } else {
-            check()
-        }
+        #expect(stop == fixture.expected.stops)
+        #expect(pcmFrames == fixture.expected.pcmFrames)
+        #expect(pcmFills == fixture.expected.pcmFills)
+        #expect(gaps == fixture.expected.gaps)
+        if let expectedSilence = fixture.expected.silenceFrames { #expect(silence == expectedSilence) }
     }
 }
