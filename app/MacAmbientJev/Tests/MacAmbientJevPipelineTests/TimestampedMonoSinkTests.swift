@@ -5,6 +5,34 @@ import MacAmbientJevCore
 import MacAmbientJevPipeline
 
 @Suite struct TimestampedMonoSinkTests {
+    @Test("Tail appends preserve explicit dropout and audio positions")
+    func appendAtTail() {
+        let (sink, ring) = meteredSink(channels: 1, sampleRate: 48_000)
+        push(sink, [[Float](repeating: 0.5, count: 480)], at: 0)
+        sink.appendMissingCallback(frameCount: 1)
+        #expect(sink.invalidBufferCount.load(ordering: .relaxed) == 0)
+        #expect(sink.lastBufferMillis.load(ordering: .relaxed) == 10_000)
+        #expect(sink.silentSinceMillis.load(ordering: .relaxed) == 0)
+        push(sink, [[Float](repeating: 0.25, count: 480)], at: sink.lastEndFrame)
+        sink.appendSilence(frameCount: 240)
+        sink.appendInvalidBuffer(frameCount: 100)
+        push(sink, [[Float](repeating: 0.75, count: 10)], at: sink.lastEndFrame)
+
+        let blocks = drainRing(ring, tail: sink.lastEndFrame)
+        let gaps = blocks.flatMap { [$0.gapBefore, $0.gap].compactMap { $0 } }
+        #expect(gaps == [AudioGap(startFrame: 480, frameCount: 1, reason: .missingCallback),
+                         AudioGap(startFrame: 1_201, frameCount: 100, reason: .invalidBuffer)])
+        let audio = blocks.filter { !$0.samples.isEmpty }
+        #expect(audio.map(\.startFrame) == [0, 481, 961, 1_301])
+        #expect(audio.map(\.samples) == [[Float](repeating: 0.5, count: 480),
+                                        [Float](repeating: 0.25, count: 480),
+                                        [Float](repeating: 0, count: 240),
+                                        [Float](repeating: 0.75, count: 10)])
+        #expect(sink.lastEndFrame == 1_311)
+        #expect(sink.invalidBufferCount.load(ordering: .relaxed) == 1)
+        #expect(ring.dropoutCount == 2)
+    }
+
     @Test("One clipping channel is counted even when the mono downmix hides it")
     func meterSeesClippingHiddenByDownmix() {
         let (sink, ring) = meteredSink(channels: 2, sampleRate: 16_000)
