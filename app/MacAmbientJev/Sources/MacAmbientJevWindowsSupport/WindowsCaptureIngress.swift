@@ -83,8 +83,6 @@ public struct WindowsCaptureTimestampDetails: Sendable, Equatable {
 }
 
 public enum WindowsCaptureGapCheck: Int32, Sendable, Equatable {
-    case qpcForward
-    case deviceReset
     case knownMissing
     case activeTail
     case packetTimeline
@@ -134,12 +132,12 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     private enum Prefix {
         case none
         case silence(Int64)
-        case missing(Int64, WindowsCaptureGapCheck)
+        case missing(Int64)
 
         var frameCount: Int64 {
             switch self {
             case .none: 0
-            case .silence(let count), .missing(let count, _): count
+            case .silence(let count), .missing(let count): count
             }
         }
     }
@@ -147,6 +145,17 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     private struct PacketPlan {
         let timeStatus: TimeStatus
         let prefix: Prefix
+    }
+
+    private struct InFlightPacket {
+        let position: UInt64
+        let qpc: UInt64
+        let readQPC: UInt64
+        let frameCount: Int
+        let flags: UInt32
+        let plan: PacketPlan
+        let payloadStartFrame: Int64
+        var expectedOffset: Int
     }
 
     private enum DeviceEnd: Equatable {
@@ -217,15 +226,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     private var previousQPC100ns: UInt64?
     private var previousHostFrame: Int64?
     private var previousPacketFrames: Int64?
-    private var currentPacketPosition: UInt64 = 0
-    private var currentPacketQPC: UInt64 = 0
-    private var currentPacketReadQPC: UInt64 = 0
-    private var currentPacketFrames = 0
-    private var currentPacketFlags: UInt32 = 0
-    private var currentPacketPlan: PacketPlan?
-    private var currentPacketPayloadStartFrame: Int64?
-    private var expectedPacketOffset = 0
-    private var packetInProgress = false
+    private var inFlightPacket: InFlightPacket?
     private var producerActivity = false
     private var reconnectStartFrame: Int64?
     private var activeOutput = false
@@ -235,7 +236,11 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     private var packetQPCDeltaFrames: Int64?
     private var packetDeviceDeltaFrames: Int64?
     private var packetDiagnosticFlags: UInt32 = 0
-    private var packetReadLagMilliseconds: Int64 = 0
+    private var packetReadLagMilliseconds: Int64?
+
+    private var threeSecondFrameLimit: Int64 {
+        Int64((sampleRate * CaptureHealth.stallInterval).rounded(.up))
+    }
 
     public init(
         sink: TimestampedMonoSink, sampleRate: Double, channels: Int,
@@ -402,7 +407,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
                 "Reconnect timeline has already been prepared"
             )
         }
-        guard !producerActivity, !packetInProgress,
+        guard !producerActivity, inFlightPacket == nil,
               previousDeviceEnd == nil,
               sink.lastEndFrame == 0,
               sink.lastBufferMillis.load(ordering: .acquiring) == 0,
@@ -446,8 +451,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
               packet.packetFrames >= 1, packet.packetFrames <= Self.maximumPacketFrames,
               packet.packetOffset >= 0,
               packet.packetOffset <= packet.packetFrames,
-              packet.frameCount <= packet.packetFrames - packet.packetOffset,
-              packet.packetOffset.addingReportingOverflow(packet.frameCount).overflow == false else {
+              packet.frameCount <= packet.packetFrames - packet.packetOffset else {
             fail(.invalidPacket)
             return
         }
@@ -458,19 +462,21 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         }
 
         let isNewPacket = packet.packetOffset == 0
-        var existingPlan: PacketPlan?
+        var packetState: InFlightPacket?
         if isNewPacket {
-            guard !packetInProgress else { fail(.invalidPacket); return }
+            guard inFlightPacket == nil else { fail(.invalidPacket); return }
         } else {
-            guard packetInProgress,
-                  packet.devicePosition == currentPacketPosition,
-                  packet.qpc100ns == currentPacketQPC,
-                  packet.readQPC100ns == currentPacketReadQPC,
-                  packet.packetFrames == currentPacketFrames,
-                  packet.flags == currentPacketFlags,
-                  packet.packetOffset == expectedPacketOffset,
-                  let currentPacketPlan else { fail(.invalidPacket); return }
-            existingPlan = currentPacketPlan
+            guard let current = inFlightPacket,
+                  packet.devicePosition == current.position,
+                  packet.qpc100ns == current.qpc,
+                  packet.readQPC100ns == current.readQPC,
+                  packet.packetFrames == current.frameCount,
+                  packet.flags == current.flags,
+                  packet.packetOffset == current.expectedOffset else {
+                fail(.invalidPacket)
+                return
+            }
+            packetState = current
         }
 
         let isSilent = packet.flags & Self.silentFlag != 0
@@ -480,43 +486,30 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
                 fail(.invalidPacket)
                 return
             }
-            let (sampleCount, overflow) = packet.frameCount.multipliedReportingOverflow(by: channels)
-            guard !overflow else {
-                fail(.invalidPacket)
-                return
-            }
-            for index in 0..<sampleCount where !samples[index].isFinite {
+            for index in 0..<(packet.frameCount * channels) where !samples[index].isFinite {
                 fail(.invalidPacket)
                 return
             }
         }
 
         packetReadLagMilliseconds = Self.readLagMilliseconds(
-            readQPC100ns: packet.readQPC100ns, packetQPC100ns: packet.qpc100ns
+            readQPC100ns: packet.readQPC100ns, packetQPC100ns: packet.qpc100ns,
+            flags: packet.flags
         )
-        let plan: PacketPlan
         if isNewPacket {
-            guard let newPlan = makePacketPlan(packet) else { return }
-            plan = newPlan
-        } else if let existingPlan {
-            plan = existingPlan
-        } else {
+            guard let plan = makePacketPlan(packet) else { return }
+            guard apply(plan.prefix) else { return }
+            packetState = InFlightPacket(
+                position: packet.devicePosition, qpc: packet.qpc100ns,
+                readQPC: packet.readQPC100ns, frameCount: packet.packetFrames,
+                flags: packet.flags, plan: plan, payloadStartFrame: sink.lastEndFrame,
+                expectedOffset: 0
+            )
+            if reconnectStartFrame != nil { reconnectStartFrame = nil }
+        }
+        guard var current = packetState else {
             fail(.invalidPacket)
             return
-        }
-
-        if isNewPacket {
-            guard apply(plan.prefix) else { return }
-            currentPacketPosition = packet.devicePosition
-            currentPacketQPC = packet.qpc100ns
-            currentPacketReadQPC = packet.readQPC100ns
-            currentPacketFrames = packet.packetFrames
-            currentPacketFlags = packet.flags
-            currentPacketPlan = plan
-            currentPacketPayloadStartFrame = sink.lastEndFrame
-            expectedPacketOffset = 0
-            packetInProgress = true
-            if reconnectStartFrame != nil { reconnectStartFrame = nil }
         }
 
         guard canAppend(packet.frameCount) else {
@@ -546,12 +539,14 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             )
         }
 
-        expectedPacketOffset += packet.frameCount
-        if expectedPacketOffset == packet.packetFrames {
-            completePacket(packet, plan: plan, isKnownMissing: isKnownMissing)
+        current.expectedOffset += packet.frameCount
+        if current.expectedOffset == packet.packetFrames {
+            completePacket(state: current, isKnownMissing: isKnownMissing)
+        } else {
+            inFlightPacket = current
         }
         let readinessQPC: UInt64
-        if case .nativeTimestampError = plan.timeStatus {
+        if case .nativeTimestampError = current.plan.timeStatus {
             readinessQPC = packet.readQPC100ns
         } else {
             readinessQPC = packet.qpc100ns
@@ -602,16 +597,13 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         let prefix: Prefix
         if reconnectStartFrame != nil {
             if let hostFrame {
-                prefix = .missing(max(0, hostFrame - tail), .packetTimeline)
+                prefix = .missing(max(0, hostFrame - tail))
             } else {
                 prefix = .none
             }
         } else if loopbackIdle, let hostFrame {
             let count = max(0, hostFrame - tail)
-            let threeSecondFrames = Int64(
-                (sampleRate * CaptureHealth.stallInterval).rounded(.up)
-            )
-            guard count < threeSecondFrames else {
+            guard count < threeSecondFrameLimit else {
                 fail(.suspended)
                 return nil
             }
@@ -620,13 +612,13 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
                   let hostFrame {
             let count = max(0, hostFrame - tail)
             prefix = packet.flags & Self.knownMissingFlag != 0
-                ? .missing(count, .packetTimeline)
+                ? .missing(count)
                 : .silence(count)
         } else if !isInitialCapture, previousDeviceEnd == nil, tail == 0,
                   let hostFrame {
-            prefix = .missing(max(0, hostFrame - tail), .packetTimeline)
-        } else if previousDeviceEnd != nil, !idleObservedSincePacket {
-            prefix = activePrefix(packet: packet, timeStatus: timeStatus)
+            prefix = .missing(max(0, hostFrame - tail))
+        } else if let deviceGap, !idleObservedSincePacket {
+            prefix = activePrefix(timeStatus: timeStatus, deviceGap: deviceGap)
         } else {
             prefix = .none
         }
@@ -641,9 +633,9 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         return PacketPlan(timeStatus: timeStatus, prefix: prefix)
     }
 
-    private func activePrefix(packet: WindowsCapturePacket, timeStatus: TimeStatus) -> Prefix {
-        guard let previousDeviceEnd else { return .none }
-        let deviceGap = Self.deviceGap(position: packet.devicePosition, previousEnd: previousDeviceEnd)
+    private func activePrefix(
+        timeStatus: TimeStatus, deviceGap: SignedDeviceGap
+    ) -> Prefix {
         let hostFrame = trustedFrame(timeStatus)
 
         if case .nativeTimestampError = timeStatus {
@@ -669,12 +661,11 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     }
 
     private func activeMissing(_ frameCount: UInt64) -> Prefix {
-        let cap = UInt64((sampleRate * CaptureHealth.stallInterval).rounded(.up))
-        guard frameCount < cap else {
+        guard frameCount < UInt64(threeSecondFrameLimit) else {
             fail(.activeOutputStall)
             return .none
         }
-        return .missing(Int64(frameCount), .packetTimeline)
+        return .missing(Int64(frameCount))
     }
 
     private func classifyTime(_ packet: WindowsCapturePacket) -> TimeStatus {
@@ -727,38 +718,33 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         case .silence(_):
             guard ensureReadinessDeadline() else { return false }
             sink.appendSilence(frameCount: count)
-        case .missing(_, let check):
-            recordGap(check, startFrame: start, endFrame: end)
+        case .missing(_):
+            recordGap(.packetTimeline, startFrame: start, endFrame: end)
             sink.appendMissingCallback(frameCount: count)
         }
         return true
     }
 
-    private func completePacket(
-        _ packet: WindowsCapturePacket, plan: PacketPlan, isKnownMissing: Bool
-    ) {
-        let (deviceEndValue, deviceEndOverflow) = packet.devicePosition.addingReportingOverflow(
-            UInt64(packet.packetFrames)
+    private func completePacket(state: InFlightPacket, isKnownMissing: Bool) {
+        let (deviceEndValue, deviceEndOverflow) = state.position.addingReportingOverflow(
+            UInt64(state.frameCount)
         )
         let deviceEnd: DeviceEnd = deviceEndOverflow
             ? .beyondMaximum : .value(deviceEndValue)
         let priorHostFrame = previousHostFrame
         let priorPacketFrames = previousPacketFrames
 
-        switch plan.timeStatus {
-        case .trusted(let frame):
+        switch state.plan.timeStatus {
+        case .trusted(let frame), .regression(let frame):
             previousHostFrame = frame
-            previousQPC100ns = packet.qpc100ns
-        case .regression(let frame):
-            previousHostFrame = frame
-            previousQPC100ns = packet.qpc100ns
+            previousQPC100ns = state.qpc
         case .beforeEpoch, .unrepresentable:
             previousHostFrame = nil
             previousQPC100ns = nil
         case .nativeTimestampError:
             if let priorHostFrame, let priorPacketFrames {
                 let (advance, advanceOverflow) = priorPacketFrames.addingReportingOverflow(
-                    plan.prefix.frameCount
+                    state.plan.prefix.frameCount
                 )
                 let (predicted, hostOverflow) = priorHostFrame.addingReportingOverflow(advance)
                 previousHostFrame = advanceOverflow || hostOverflow ? nil : predicted
@@ -768,18 +754,12 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         }
 
         previousDeviceEnd = deviceEnd
-        previousPacketFrames = Int64(packet.packetFrames)
-        if isKnownMissing, let start = currentPacketPayloadStartFrame {
-            recordGap(.knownMissing, startFrame: start, endFrame: sink.lastEndFrame)
-        }
-        currentPacketPayloadStartFrame = nil
-        if idleObservedSincePacket {
-            activeOutput = false
-            activeWithoutPacketsSince = nil
+        previousPacketFrames = Int64(state.frameCount)
+        if isKnownMissing {
+            recordGap(.knownMissing, startFrame: state.payloadStartFrame, endFrame: sink.lastEndFrame)
         }
         idleObservedSincePacket = false
-        packetInProgress = false
-        currentPacketPlan = nil
+        inFlightPacket = nil
         if !isKnownMissing { packetSinceHealth = true }
     }
 
@@ -795,7 +775,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             fail(.unknownOutput)
             return
         }
-        guard !packetInProgress else {
+        guard inFlightPacket == nil else {
             fail(.invalidPacket)
             return
         }
@@ -822,36 +802,29 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
 
         if outputState == 0 { idleObservedSincePacket = true }
         if outputState == 1 {
-            if hadPacket { activeWithoutPacketsSince = now }
-            if !activeOutput {
-                activeOutput = true
-                activeWithoutPacketsSince = now
-            } else if activeWithoutPacketsSince == nil {
+            if !activeOutput || hadPacket || activeWithoutPacketsSince == nil {
                 activeWithoutPacketsSince = now
             }
-            if let activeWithoutPacketsSince,
-               now - activeWithoutPacketsSince >= CaptureHealth.stallInterval {
-                fail(.activeOutputStall)
-            }
-            return
+            activeOutput = true
+        } else if activeOutput, hadPacket {
+            activeWithoutPacketsSince = now
         }
-
         if activeOutput {
-            if hadPacket { activeWithoutPacketsSince = now }
             guard let activeWithoutPacketsSince else {
                 fail(.activeOutputStall)
                 return
             }
-            let activeWithoutPacketsDuration = now - activeWithoutPacketsSince
-            guard activeWithoutPacketsDuration >= 0 else {
+            let duration = now - activeWithoutPacketsSince
+            guard duration >= 0 else {
                 fail(.suspended)
                 return
             }
-            guard activeWithoutPacketsDuration < CaptureHealth.stallInterval else {
+            guard duration < CaptureHealth.stallInterval else {
                 fail(.activeOutputStall)
                 return
             }
         }
+        if outputState == 1 { return }
         guard let settledFrame = settledFrame(forWatermark: watermarkQPC100ns) else {
             return
         }
@@ -898,8 +871,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         let endFrame = sink.lastEndFrame
         guard settledFrame > endFrame else { return }
         let uncoveredFrames = settledFrame - endFrame
-        let threeSecondFrames = Int64((sampleRate * CaptureHealth.stallInterval).rounded(.up))
-        guard uncoveredFrames < threeSecondFrames else {
+        guard uncoveredFrames < threeSecondFrameLimit else {
             fail(.suspended)
             return
         }
@@ -985,8 +957,7 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             let rhsMagnitude = UInt64(rhs)
             distance = lhs >= rhsMagnitude ? lhs - rhsMagnitude : rhsMagnitude - lhs
         } else {
-            let rhsMagnitude = UInt64(-(rhs + 1)) + 1
-            let (sum, overflow) = lhs.addingReportingOverflow(rhsMagnitude)
+            let (sum, overflow) = lhs.addingReportingOverflow(rhs.magnitude)
             guard !overflow else { return false }
             distance = sum
         }
@@ -994,8 +965,9 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     }
 
     private static func readLagMilliseconds(
-        readQPC100ns: UInt64, packetQPC100ns: UInt64
-    ) -> Int64 {
+        readQPC100ns: UInt64, packetQPC100ns: UInt64, flags: UInt32
+    ) -> Int64? {
+        guard flags & Self.timestampErrorFlag == 0, packetQPC100ns != 0 else { return nil }
         if readQPC100ns >= packetQPC100ns {
             return Int64((readQPC100ns - packetQPC100ns) / 10_000)
         }

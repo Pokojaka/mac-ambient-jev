@@ -339,40 +339,66 @@ struct WindowsCaptureIngressTests {
         #expect(harness.ingress.isReady)
     }
 
-    @Test func testFirstPacketAfterFreshIdleHealthFillsDeliveryGraceWithoutGap() throws {
-        let harness = try makeIngress(sampleRate: 16_000, loopback: true)
+    @Test func testFirstPacketAfterFreshIdleHealthFillsDeliveryGraceWithoutGap() async throws {
+        let harness = try makeIngress(
+            sampleRate: 16_000, channels: 1, loopback: true, epoch: 10_000_000,
+            ringCapacity: 64
+        )
+        let durable = try makeDurableIngressDrain(ring: harness.ring)
+        defer { try? FileManager.default.removeItem(at: durable.directory) }
+
         harness.ingress.health(watermarkQPC100ns: 15_000_000, outputState: 0, error: 0)
         receive(
             harness.ingress, samples: [0.25, -0.5], frameCount: 2,
             sampleRate: 16_000, qpc100ns: 15_000_000
         )
+
         #expect(harness.ingress.failure == nil)
         #expect(harness.sink.lastEndFrame == 8_002)
         #expect(harness.ring.dropoutCount == 0)
-        let blocks = drain(harness.ring)
-        #expect(blocks.compactMap(\.gap).isEmpty)
-        #expect(blocks.flatMap(\.samples).count == 8_002)
-        #expect(blocks.flatMap(\.samples)[..<8_000].allSatisfy { $0 == 0 })
-        #expect(Array(blocks.flatMap(\.samples)[8_000...]) == [0.25, -0.5])
+        let checkpoint = try await durable.drain.finish()
+        #expect(checkpoint.committedFrames == 8_002)
+        #expect(checkpoint.gapEvents.isEmpty)
+        #expect(harness.ring.dropoutCount == 0)
+        let samples = try ProcessingTimelineReader(
+            directory: durable.directory, checkpoint: checkpoint, sessionURL: durable.directory
+        ).readSamples(frameRange: 0..<8_002)
+        #expect(samples.count == 8_002)
+        #expect(samples[..<8_000].allSatisfy { $0 == 0 })
+        #expect(Array(samples[8_000...]) == [0.25, -0.5])
     }
 
-    @Test func testFirstPacketAfterPreparedReconnectHealthFillsGraceOnlyOnce() throws {
-        let harness = try makeIngress(sampleRate: 16_000, loopback: true)
+    @Test func testFirstPacketAfterPreparedReconnectHealthFillsDeliveryGrace() async throws {
+        let harness = try makeIngress(
+            sampleRate: 16_000, channels: 1, loopback: true, epoch: 10_000_000,
+            ringCapacity: 64
+        )
+        let durable = try makeDurableIngressDrain(ring: harness.ring)
+        defer { try? FileManager.default.removeItem(at: durable.directory) }
         try harness.ingress.prepareReconnect(startQPC100ns: 60_000_000)
+
         harness.ingress.health(watermarkQPC100ns: 65_000_000, outputState: 0, error: 0)
         #expect(harness.sink.lastEndFrame == 84_000)
         receive(
             harness.ingress, samples: [0.25, -0.5], frameCount: 2,
             sampleRate: 16_000, qpc100ns: 65_000_000
         )
-        let blocks = drain(harness.ring)
+
         #expect(harness.ingress.failure == nil)
         #expect(harness.sink.lastEndFrame == 88_002)
         #expect(harness.ring.dropoutCount == 1)
-        #expect(blocks.compactMap(\.gap) == [
-            AudioGap(startFrame: 0, frameCount: 80_000, reason: .missingCallback)
+        let checkpoint = try await durable.drain.finish()
+        #expect(checkpoint.committedFrames == 88_002)
+        #expect(checkpoint.gapEvents == [
+            AudioGapEvent(startFrame: 0, frameCount: 80_000, reason: .missingCallback)
         ])
-        #expect(Array(blocks.flatMap(\.samples).suffix(2)) == [0.25, -0.5])
+        #expect(harness.ring.dropoutCount == 1)
+        let samples = try ProcessingTimelineReader(
+            directory: durable.directory, checkpoint: checkpoint, sessionURL: durable.directory
+        ).readSamples(frameRange: 0..<88_002)
+        #expect(samples.count == 88_002)
+        #expect(samples[..<88_000].allSatisfy { $0 == 0 })
+        #expect(Array(samples[88_000...]) == [0.25, -0.5])
     }
 
     @Test func testUnknownOutputStateIsTerminal() throws {
@@ -428,8 +454,24 @@ struct WindowsCaptureIngressTests {
         #expect(harness.ingress.failure == .activeOutputStall)
     }
 
+    @Test func testIdleTransitionChecksActiveStarvationAtThreeSecondBoundary() throws {
+        for idleMillis in [Int64(12_999), Int64(13_000)] {
+            let harness = try makeIngress(loopback: true, startMillis: 10_000)
+            harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 1, error: 0)
+            harness.clock.setMillis(11_500)
+            harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 1, error: 0)
+            harness.clock.setMillis(idleMillis)
+            harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 0, error: 0)
+
+            #expect(harness.ingress.failure == (idleMillis == 12_999 ? nil : .activeOutputStall))
+            #expect(harness.sink.lastEndFrame == 0)
+            #expect(drain(harness.ring).isEmpty)
+        }
+    }
+
     @Test func testKnownMissingPacketDoesNotResetActiveOutputWatchdog() throws {
         let harness = try makeIngress(sampleRate: 16_000, loopback: true)
+        harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 0, error: 0)
         harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 1, error: 0)
         harness.clock.setMillis(11_500)
         receive(
@@ -566,6 +608,33 @@ struct WindowsCaptureIngressTests {
         ])
     }
 
+    @Test func testLateResumePacketPreservesActiveTailLossAfterIdleObservation() throws {
+        let harness = try makeIngress(sampleRate: 16_000, loopback: true)
+        harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 0, error: 0)
+        harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 1, error: 0)
+
+        harness.clock.setMillis(10_500)
+        receive(
+            harness.ingress, samples: [Float](repeating: 0.75, count: 160),
+            frameCount: 160, sampleRate: 16_000,
+            qpc100ns: qpc(8_000, sampleRate: 16_000)
+        )
+        #expect(harness.ingress.failure == nil)
+        #expect(harness.sink.lastEndFrame == 8_160)
+
+        harness.ingress.health(
+            watermarkQPC100ns: qpc(16_000, sampleRate: 16_000), outputState: 0, error: 0
+        )
+        let blocks = drain(harness.ring)
+        #expect(harness.ingress.failure == nil)
+        #expect(harness.sink.lastEndFrame == 12_000)
+        #expect(blocks.compactMap(\.gap) == [
+            AudioGap(startFrame: 8_160, frameCount: 3_840, reason: .invalidBuffer)
+        ])
+        #expect(blocks.flatMap(\.samples) == [Float](repeating: 0, count: 8_000)
+            + [Float](repeating: 0.75, count: 160))
+    }
+
     @Test func testSilentFragmentCompletionConsumesIdleEvidenceBeforeActiveLoss() throws {
         let harness = try makeIngress(sampleRate: 16_000, loopback: true)
         harness.ingress.health(watermarkQPC100ns: 10_000_000, outputState: 0, error: 0)
@@ -636,6 +705,34 @@ struct WindowsCaptureIngressTests {
                 }
             }
         }
+    }
+
+    @Test func testLoopbackResumesAfterIdleWithoutDiscontinuityFlag() throws {
+        let harness = try makeIngress(loopback: true, ringCapacity: 256)
+        receive(
+            harness.ingress, samples: [Float](repeating: 0.25, count: 480),
+            frameCount: 480, devicePosition: 0
+        )
+        harness.clock.setMillis(11_000)
+        harness.ingress.health(watermarkQPC100ns: 20_000_000, outputState: 0, error: 0)
+        // Two seconds of idle: QPC advanced, the device position advanced only by delivered frames.
+        receive(
+            harness.ingress, samples: [Float](repeating: 0.75, count: 480),
+            frameCount: 480, devicePosition: 480, qpc100ns: 30_000_000
+        )
+
+        #expect(harness.ingress.failure == nil)
+        #expect(harness.sink.lastEndFrame == 96_480)
+        #expect(harness.ring.overflowCount == 0)
+        #expect(harness.ring.dropoutCount == 0)
+        #expect(harness.sink.invalidBufferCount.load(ordering: .relaxed) == 0)
+        let blocks = drain(harness.ring)
+        #expect(blocks.allSatisfy { $0.gap == nil && $0.gapBefore == nil })
+        let samples = blocks.flatMap(\.samples)
+        #expect(samples.count == 96_480)
+        #expect(samples[..<480].allSatisfy { $0 == 0.25 })
+        #expect(samples[480..<96_000].allSatisfy { $0 == 0 })
+        #expect(samples[96_000..<96_480].allSatisfy { $0 == 0.75 })
     }
 
     @Test func testIdleResumeAtThreeSecondBoundaryUsesSuspendedFailure() throws {
@@ -735,7 +832,9 @@ struct WindowsCaptureIngressTests {
         receive(harness.ingress, samples: nil, frameCount: 160, sampleRate: 16_000, flags: 3)
         harness.clock.setMillis(11_000)
         harness.ingress.health(watermarkQPC100ns: 20_000_000, outputState: 0, error: 0)
-        let details = try #require(harness.ingress.takeGapDiagnostics().first)
+        let evidence = harness.ingress.takeGapDiagnostics()
+        #expect(evidence.count == 1)
+        let details = try #require(evidence.first)
         #expect(details.check == .activeTail)
         #expect(details.startFrame == 160)
         #expect(details.endFrame == 12_000)
@@ -747,6 +846,7 @@ struct WindowsCaptureIngressTests {
         let message = WindowsCaptureSource.describeGapDiagnostic(details, sampleRate: 16_000)
         #expect(message.contains("qpcDeltaFrames: unavailable, deviceDeltaFrames: unavailable"))
         #expect(message.contains("packetFlags: unavailable"))
+        #expect(message.contains("readLagMs: unavailable"))
         #expect(message.contains("origin: health"))
         #expect(harness.ring.dropoutCount == 1)
     }
@@ -954,16 +1054,39 @@ struct WindowsCaptureIngressTests {
         #expect(blocks.flatMap(\.samples) == [0.25, 0.5, 0.75])
     }
 
-    @Test func testRawQPCRegressionWithinOneRoundedFrameReSeedsWithoutGap() throws {
-        let harness = try makeIngress(loopback: true)
-        receive(harness.ingress, samples: [0.25], frameCount: 1, qpc100ns: 10_000_100)
-        receive(harness.ingress, samples: [0.5], frameCount: 1, devicePosition: 1, qpc100ns: 10_000_099)
-        receive(harness.ingress, samples: [0.75], frameCount: 1, devicePosition: 2, qpc100ns: 10_000_200)
+    @Test func testRawQPCRegressionWithinOneRoundedFrameReseedsBeforeIdlePrefix() throws {
+        let harness = try makeIngress(sampleRate: 16_000, loopback: true)
+        let roundedFrameQPC = qpc(8_000, sampleRate: 16_000)
+        receive(
+            harness.ingress, samples: [0.25], frameCount: 1, sampleRate: 16_000,
+            devicePosition: 0, qpc100ns: 0
+        )
+        receive(
+            harness.ingress, samples: [0.5], frameCount: 1, sampleRate: 16_000,
+            devicePosition: 1, qpc100ns: roundedFrameQPC + 100
+        )
+        receive(
+            harness.ingress, samples: [0.75], frameCount: 1, sampleRate: 16_000,
+            devicePosition: 2, qpc100ns: roundedFrameQPC + 98
+        )
+        harness.ingress.health(
+            watermarkQPC100ns: roundedFrameQPC, outputState: 0, error: 0
+        )
+        receive(
+            harness.ingress, samples: [-0.5], frameCount: 1, sampleRate: 16_000,
+            devicePosition: 3, qpc100ns: roundedFrameQPC + 99
+        )
+
         let blocks = drain(harness.ring)
+        let samples = blocks.flatMap(\.samples)
         #expect(harness.ingress.failure == nil)
-        #expect(harness.sink.lastEndFrame == 3)
+        #expect(harness.sink.lastEndFrame == 8_001)
         #expect(blocks.compactMap(\.gap).isEmpty)
-        #expect(blocks.flatMap(\.samples) == [0.25, 0.5, 0.75])
+        try #require(samples.count == 8_001)
+        #expect(Array(samples.prefix(3)) == [0.25, 0.5, 0.75])
+        #expect(samples[3..<8_000].allSatisfy { $0 == 0 })
+        #expect(samples[8_000] == -0.5)
+        #expect(harness.ingress.takePacketDiagnosticCounts().qpcRegressions == 1)
     }
 
     @Test func testUnflaggedZeroQPCIsUnusableTimeAndDoesNotStopCapture() throws {
@@ -1067,12 +1190,19 @@ struct WindowsCaptureIngressTests {
         receive(harness.ingress, samples: [Float](repeating: 0.25, count: 480), frameCount: 480)
         receive(
             harness.ingress, samples: [Float](repeating: 0.5, count: 480), frameCount: 480,
-            devicePosition: 960, qpc100ns: 0, readQPC100ns: 0
+            devicePosition: 960, qpc100ns: 0,
+            readQPC100ns: qpc(960)
         )
         receive(
             harness.ingress, samples: [Float](repeating: 0.75, count: 480), frameCount: 480,
             devicePosition: 1_440, qpc100ns: qpc(1_440)
         )
+        let diagnostics = harness.ingress.takeGapDiagnostics()
+        #expect(diagnostics.count == 1)
+        let details = try #require(diagnostics.first)
+        #expect(details.readLagMilliseconds == nil)
+        let message = WindowsCaptureSource.describeGapDiagnostic(details, sampleRate: 48_000)
+        #expect(message.contains("readLagMs: unavailable"))
         let blocks = drain(harness.ring)
         #expect(harness.ingress.failure == nil)
         #expect(harness.sink.lastEndFrame == 1_920)
@@ -1087,14 +1217,22 @@ struct WindowsCaptureIngressTests {
     @Test func testTimestampErrorUsesOnlyPositiveDeviceGapAndRecoveryDoesNotDoubleCount() throws {
         let harness = try makeIngress(loopback: true)
         receive(harness.ingress, samples: [Float](repeating: 0.25, count: 480), frameCount: 480)
+        let unusablePacketQPC = qpc(960)
         receive(
             harness.ingress, samples: [Float](repeating: 0.5, count: 480), frameCount: 480,
-            flags: 4, devicePosition: 960, qpc100ns: 0, readQPC100ns: 0
+            flags: 4, devicePosition: 960,
+            qpc100ns: unusablePacketQPC, readQPC100ns: unusablePacketQPC
         )
         receive(
             harness.ingress, samples: [Float](repeating: 0.75, count: 480), frameCount: 480,
             devicePosition: 1_440, qpc100ns: qpc(1_440)
         )
+        let diagnostics = harness.ingress.takeGapDiagnostics()
+        #expect(diagnostics.count == 1)
+        let details = try #require(diagnostics.first)
+        #expect(details.readLagMilliseconds == nil)
+        let message = WindowsCaptureSource.describeGapDiagnostic(details, sampleRate: 48_000)
+        #expect(message.contains("readLagMs: unavailable"))
         let blocks = drain(harness.ring)
         #expect(harness.ingress.failure == nil)
         #expect(harness.sink.lastEndFrame == 1_920)
