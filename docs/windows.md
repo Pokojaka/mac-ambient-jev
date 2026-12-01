@@ -496,7 +496,7 @@ Decisions は既定で無効です。`--with-decisions` のとき、認識テキ
 | `HAAS_ASR_ONNX_MODEL_DIRECTORY` | 絶対 path の既存 Haas-ja ONNX model directory |
 | `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` | `--with-decisions` の場合のみ必要な、絶対 path の既存 clause-tagger model directory |
 
-値に既定値はなく、CLI path option、暗黙 download、path / model fallback もありません。欠落・不正な設定は import bootstrap または resume の storage maintenance より前に失敗します。configuration は存在・file/directory type を確認しますが、全 model の hash を session mutation 前に一括検証するものではありません。各 model の pin 検証・load は engine 構築・prepare 時に行います。取得手順は [Haas ASR](#haas-asr)、[Silero VAD](#silero-vad-フレーム推論)、[clause tagger](#発話文タガー-onnx-モデルの取得) を参照してください。CLI は model を自動取得しません.
+値に既定値はなく、CLI path option、暗黙 download、path / model fallback もありません。configuration は path/type を確認します。import または inference が必要な resume（decision-only retry を含み bundle を構築する場合）は、ProcessRecording が bundle 構築前に既存 manifest の全 pinned Haas ASR file（NOTICE を含む）を regular file・byte 数・streaming SHA-256 で検証します。この確認は read-only で download / deletion を行わず、エラー時は path を示して非0で終了し、import bootstrap / resume storage maintenance より前に失敗します。他の model を含む全 model の preflight ではありません。取得手順は [Haas ASR](#haas-asr)、[Silero VAD](#silero-vad-フレーム推論)、[clause tagger](#発話文タガー-onnx-モデルの取得) を参照してください。CLI は model を自動取得しません.
 
 
 Windows import は [音声 import API](#音声-import-api) と同じ decoder を使い、WAV / FLAC / MP3 は miniaudio、AAC / M4A は Windows Media Foundation で decode し、canonical 16 kHz mono へ SRC します。Linux import は CMiniaudio の WAV / FLAC / MP3 のみで、入力は既に 16 kHz mono である必要があります。`--threads` や model environment は下記の `MacAmbientJevTranscribeFile` の設定とは別です。
@@ -915,7 +915,7 @@ PCM chunk 一覧は大文字に変換した名前でも一意である必要が�
 
 `PortableProcessingConfiguration.installed(layout:threads:logicalCPUCount:withDecisions:)` は設定から型付きの configuration を作ります。threads の検証は `resolve` と同じ関数を使い、パスの存在は確認しません。configuration は同梱モデルの案内文 `sileroGuidance` と `clauseTaggerGuidance` を持ち、`installed` は両方に「アプリの zip を展開し直してください」を設定します（同梱ファイルの欠落や破損はインストールの破損です）。`resolve`（環境変数で path を渡す CLI）は fetch スクリプトを実行して環境変数の場所へ置く案内文を設定します。
 
-engine の `models.prepare` は先に `PortableModelDownloads.fetchMissing` で、pinned Haas ASR のうち、ファイルが無いか pin のサイズと異なるものを取得します。ダウンロードは `ModelFetcher`（WinHTTP、`.partial` を Range で再開、SHA-256 検証）で、pin したサイズのファイルはこの時点では hash を計算せず、次の検証で確認します。ダウンロードしたファイルのサイズ・hash 不一致は、そのファイルを削除します。Silero VAD と発話文タガーはアプリに同梱されます。
+engine の `models.prepare` はネットワーク download 前に pinned Haas ASR の全 download target を確認します。無い target または pin size と異なる regular file は取得対象ですが、directory / link / nonregular target や file inspection / size error は path を示して download 前に停止します。取得は `PortableModelDownloads.fetchMissing` と `ModelFetcher`（WinHTTP、`.partial` を Range で再開、SHA-256 検証）で行います。pin-size の file はこの時点では hash を計算せず、後続の検証で確認します。download した file の size / hash 不一致はその file を削除します。Silero VAD と発話文タガーはアプリに同梱されます.
 
 続いて全モデルを検証してから読み込みます。順序は VAD、ASR、decisions が有効な場合の clause tagger です。検証は `ModelVerifier` で、存在、通常ファイル、サイズ、streaming SHA-256 を確認します。ファイルが無いときの `missing` は最初に無かったファイルの path（`<ディレクトリ>/<ファイル名>`）を返します。ASR のサイズ・hash 不一致は、そのファイルを削除してから `invalid` にします（VAD と tagger は削除しません）。読み込みでは Silero ONNX session、`HaasASREngine.prepare()`、`ONNXClauseTagger` の生成を行い、認識や decisions の request は作りません。読み込んだ model は次の model の前に解放するため、`prepare` は後続処理の engine を温めず、model を読み込めることを確認します。
 進捗は `PortableModelPreparationProgress`（`stage` は `validating` / `loading`、`model`、`completed`、`total`）です。各モデルの開始時に `completed` = 完了済みの数で通知し、各 stage の最後に `model == nil`、`completed == total` を通知します。単位はモデル数で、1 ファイル内の byte 進捗はありません。

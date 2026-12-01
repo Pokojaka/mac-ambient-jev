@@ -60,6 +60,25 @@ struct PortableModelDownloadsTests {
         #expect(transport.opened == [url])
     }
 
+    @Test func blockingDirectoryStopsBeforeOpeningTransport() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let layout = PortableInstalledModelLayout(bundledRoot: root, downloadedRoot: root)
+        let configuration = try PortableProcessingConfiguration.installed(layout: layout, threads: 1, logicalCPUCount: 4, withDecisions: false)
+        let blocked = configuration.haasModelDirectory.appending(path: "int8dyn/encoder.onnx.data", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let transport = FakeTransport([:])
+        do {
+            try await PortableModelDownloads.fetchMissing(configuration: configuration, transport: transport, onProgress: { _ in })
+            Issue.record("expected diskWrite")
+        } catch ModelDownloadError.diskWrite(let file, _) {
+            #expect(file == blocked.path)
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+        #expect(transport.opened.isEmpty)
+    }
+
     @Test func nothingMissingOpensNoTransportAndReportsNoProgress() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

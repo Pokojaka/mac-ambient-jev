@@ -82,7 +82,7 @@ Decisions は既定で無効です。`--with-decisions` のとき、認識テキ
 | `HAAS_ASR_ONNX_MODEL_DIRECTORY` | 絶対 path の既存 Haas-ja ONNX model directory |
 | `MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` | `--with-decisions` の場合のみ必要な、絶対 path の既存 clause-tagger model directory |
 
-値に default はありません。model path を指定する CLI option、暗黙 download、path / model の fallback もありません。欠落・不正な設定は import session の bootstrap または resume の storage maintenance より前に失敗します。configuration の path/type 検査は model integrity 全体の preflight ではありません。model の pin 検証・load は engine bundle 構築・prepare 時に行い、全 model の hash を session mutation 前に一括検証する契約ではありません。asset の取得方法は [Haas ASR](windows.md#haas-asr)、[Silero VAD](windows.md#silero-vad-フレーム推論)、[clause tagger](windows.md#発話文タガー-onnx-モデルの取得) を参照してください。CLI はそれらを自動実行しません.
+値に default はありません。model path を指定する CLI option、暗黙 download、path / model の fallback もありません。configuration は path/type を確認します。import または inference が必要な resume（decision-only retry を含み bundle を構築する場合）は、ProcessRecording が bundle 構築前に既存 manifest の全 pinned Haas ASR file（NOTICE を含む）を regular file・byte 数・streaming SHA-256 で検証します。この確認は read-only で download / deletion を行わず、エラー時は path を示して非0で終了し、import bootstrap / resume storage maintenance より前に失敗します。他の model を含む全 model の preflight ではありません。asset の取得方法は [Haas ASR](windows.md#haas-asr)、[Silero VAD](windows.md#silero-vad-フレーム推論)、[clause tagger](windows.md#発話文タガー-onnx-モデルの取得) を参照してください。CLI はそれらを自動実行しません.
 
 
 Linux import は既存の CMiniaudio decoder を使い、WAV / FLAC / MP3 のみを受け付け、入力は既に 16 kHz mono である必要があります。channel mixing や sample-rate conversion はしません。`--threads` や model environment は下記の `MacAmbientJevTranscribeFile` の設定とは別です。

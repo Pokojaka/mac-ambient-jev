@@ -694,6 +694,13 @@ parser policy の simulation は portable runtime / CLI composition を macOS �
 
 [ProcessRecordingSafetyTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevProcessRecordingTests/ProcessRecordingSafetyTests.swift) の measurement destination / sampling failure cases と [ThermalLineTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevProcessRecordingTests/ThermalLineTests.swift) は macOS 専用です。これらは RunMonitor の出力 alias、安全な書込み失敗、thermal JSONL を扱います。portable parser / fake service tests は測定済み run、実 model の end-to-end、または CI の実行内容変更を意味しません。
 
+Linux / Windows 専用の `processingASRVerificationRejectsAMissingNotice()` は、取得済み pinned Haas ASR assets を必要とする手動 opt-in test です。リポジトリ root から実行します。
+
+```bash
+RUN_MODEL_TESTS=1 HAAS_ASR_ONNX_MODEL_DIRECTORY=/absolute/path/to/haas-ja-onnx-int8dyn \
+swift test --package-path app/MacAmbientJev --filter processingASRVerificationRejectsAMissingNotice
+```
+
 ### 不正入力の smoke
 
 `scripts/verify_cli_inputs.py` は build 済み CLI のパスを一つ受け取り、重複 flag、未知 option、inspect/resume の余分な位置引数、計測引数の欠落等の 10 ケースを実行します。不正入力の非 0 終了に加えて、出力・計測ファイル・セッションが作成されないことを確認します。さらに実 named folder で inspect の正常・不在・完全 UUID の重複・同じ先頭 8 桁の別 ID・名前/日時/suffix/stem の不整合を検証し、実セッション内（symlink・大文字小文字の違いを含む）への resume 出力を拒否して原ファイルが変わらないことを確認します。これは実モデルの正常推論とは別の safety smoke です。
