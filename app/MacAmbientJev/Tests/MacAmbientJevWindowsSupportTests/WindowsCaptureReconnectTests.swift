@@ -1254,6 +1254,91 @@ struct WindowsCaptureReconnectTests {
         #expect(result.errors.isEmpty)
     }
 
+    @Test func maxQPCFirstPacketCannotResumeAfterTimelyPacket() async throws {
+        let harness = try makeReconnectHarness(
+            source: .systemAudio,
+            selection: .systemDefault,
+            endpoints: [endpoint("render-old", isDefault: true)],
+            formats: ["render-new": ReconnectDeviceFormat(sampleRate: 48_000, channels: 2)],
+            sampleValues: ["render-new": -0.5]
+        )
+        defer { removeReconnectTestDirectory(harness.root) }
+
+        try await harness.source.start()
+        let originalDevice = try #require(harness.factory.openedDevices.first)
+        harness.clock.set(seconds: 100.032)
+        originalDevice.emitHealthError(-11003)
+        harness.factory.endpoints = []
+        await harness.source.poll()
+
+        harness.clock.set(seconds: 128.032)
+        harness.factory.endpoints = [endpoint("render-new", isDefault: true)]
+        harness.factory.startsWithPacketForNextDevice = false
+        await harness.source.poll()
+        let candidate = try #require(harness.factory.openedDevices.last(where: { $0.endpointID == "render-new" }))
+        harness.clock.set(seconds: 129)
+        candidate.emitPacket(devicePosition: 0, qpc100ns: UInt64.max, flags: 0)
+        harness.clock.set(seconds: 129.02)
+        candidate.emitPacket(devicePosition: 512, qpc100ns: harness.clock.qpc100ns, flags: 0)
+        // Invalid flags discard a failed assertion's candidate before teardown.
+        do {
+            try #require(candidate.firstBufferQPC100ns == UInt64.max)
+        } catch {
+            candidate.emitPacket(
+                devicePosition: 1_024,
+                qpc100ns: harness.clock.qpc100ns,
+                flags: 16
+            )
+            await harness.source.poll()
+            _ = await harness.source.stop()
+            throw error
+        }
+
+        harness.clock.set(seconds: 130.032)
+        await harness.source.poll()
+        #expect(harness.probe.deviceLostCount == 1)
+        let result = await harness.source.stop()
+        let checkpoint = try #require(result.checkpoint)
+        #expect(checkpoint.gapEvents == [
+            AudioGapEvent(startFrame: 512, frameCount: 480_000, reason: .missingCallback)
+        ])
+        #expect(checkpoint.committedFrames == 480_512)
+    }
+
+    @Test func preEpochFirstPacketReadAtQPCDeadlineCannotResume() async throws {
+        let harness = try makeReconnectHarness(
+            source: .systemAudio,
+            selection: .systemDefault,
+            endpoints: [endpoint("render-old", isDefault: true)],
+            formats: ["render-new": ReconnectDeviceFormat(sampleRate: 16_000, channels: 1)],
+            sampleValues: ["render-new": -0.5]
+        )
+        defer { removeReconnectTestDirectory(harness.root) }
+
+        try await harness.source.start()
+        let originalDevice = try #require(harness.factory.openedDevices.first)
+        harness.clock.set(seconds: 101.032)
+        originalDevice.emitHealthError(-11003)
+        harness.factory.endpoints = []
+        await harness.source.poll()
+
+        harness.clock.set(seconds: 129.032)
+        harness.factory.endpoints = [endpoint("render-new", isDefault: true)]
+        harness.factory.startsWithPacketForNextDevice = false
+        await harness.source.poll()
+        let candidate = try #require(harness.factory.openedDevices.last(where: { $0.endpointID == "render-new" }))
+        harness.clock.set(seconds: 130.032)
+        candidate.emitPacket(devicePosition: 0, qpc100ns: 999_990_000, flags: 0)
+        await harness.source.poll()
+        #expect(harness.probe.deviceLostCount == 1)
+        let result = await harness.source.stop()
+        let checkpoint = try #require(result.checkpoint)
+        #expect(checkpoint.gapEvents == [
+            AudioGapEvent(startFrame: 512, frameCount: 480_000, reason: .missingCallback)
+        ])
+        #expect(checkpoint.committedFrames == 480_512)
+    }
+
     @Test func defaultOutputLoopbackReopensNewDefaultAndConvertsChangedFormat() async throws {
         let harness = try makeReconnectHarness(
             source: .systemAudio,
@@ -1937,7 +2022,7 @@ private final class ReconnectFakeDevice: WindowsCaptureDevice {
                 flags: flags,
                 devicePosition: devicePosition,
                 qpc100ns: qpc100ns,
-                readQPC100ns: qpc100ns,
+                readQPC100ns: clock.qpc100ns,
                 packetOffset: 0,
                 packetFrames: 512
             )
