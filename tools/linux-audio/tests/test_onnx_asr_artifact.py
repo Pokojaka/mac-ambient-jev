@@ -45,6 +45,7 @@ def test_valid_haas_artifact():
         (lambda a: a["engine"]["inference_config"].update(decoding="greedy"), "decoding"),
         (lambda a: a["engine"]["inference_config"].update(intra_op_threads=True), "intra_op_threads"),
         (lambda a: a["engine"]["inference_config"].update(extra=True), "inference_config keys"),
+        (lambda a: a["engine"].update(revision=f"haas-ja-v1.0@{'0' * 40}+onnxruntime@1.31.0"), r"engine\.revision must be"),
         (lambda a: a["runtime"].update(rtf=math.inf), "finite"),
         (lambda a: a["runtime"].update(rtf=0.5), "rtf"),
         (lambda a: a["segments"][0].update(end_ms=9_000), "end_ms"),

@@ -7,12 +7,17 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping
 
 from common.baseline import build_asr_baseline_record
 from common.files import write_json_atomic
+
+
+ASR_OUTPUT_NAMES = ("haas-asr.json", "haas-segments.json",
+                    "asr-evaluation.json", "haas-asr-current.json")
 
 
 class Status(str, Enum):
@@ -61,6 +66,15 @@ def summarize(checks: list[CheckResult]) -> SuiteSummary:
     return SuiteSummary(overall, code, tuple(checks))
 
 
+def report_summary(checks: list[CheckResult], output_path: pathlib.Path | None) -> int:
+    summary = summarize(checks)
+    payload = summary.to_dict()
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    if output_path:
+        write_json_atomic(output_path, payload)
+    return summary.exit_code
+
+
 def run_command(name: str, command: list[str], cwd: pathlib.Path) -> CheckResult:
     completed = subprocess.run(
         command,
@@ -92,7 +106,6 @@ def optional_command_check(
     cwd: pathlib.Path,
     *,
     executables: tuple[str, ...] = (),
-    paths: tuple[pathlib.Path, ...] = (),
     outputs: tuple[pathlib.Path, ...] = (),
 ) -> CheckResult:
     for executable in executables:
@@ -101,13 +114,6 @@ def optional_command_check(
                 name,
                 Status.SKIPPED_MISSING_DEPENDENCY,
                 f"Executable {executable!r} is not installed",
-            )
-    for path in paths:
-        if not path.is_file():
-            return CheckResult(
-                name,
-                Status.SKIPPED_MISSING_DEPENDENCY,
-                f"Required file {str(path)!r} is missing",
             )
     result = run_command(name, command, cwd)
     if result.status is not Status.PASS:
@@ -131,7 +137,6 @@ def asr_baseline_check(
     evaluation_path: pathlib.Path,
     output_path: pathlib.Path,
 ) -> CheckResult:
-    output_path.unlink(missing_ok=True)
     for path in (audio_path, reference_path, artifact_path, evaluation_path):
         if not path.is_file():
             return CheckResult(
@@ -152,6 +157,13 @@ def asr_baseline_check(
     return CheckResult(name, Status.PASS, str(output_path))
 
 
+def require_readable_path(path: pathlib.Path, label: str, *, directory: bool = False) -> None:
+    access = os.R_OK | (os.X_OK if directory else 0)
+    if not os.access(path, access) or not (path.is_dir() if directory else path.is_file()):
+        kind = "readable, searchable directory" if directory else "readable regular file"
+        raise ValueError(f"{label} must be an existing {kind}: {path}")
+
+
 def required_model_path(
     environment: Mapping[str, str], name: str, *, directory: bool
 ) -> pathlib.Path:
@@ -160,11 +172,8 @@ def required_model_path(
         raise ValueError(f"{name} is required for --full")
     path = pathlib.Path(value)
     if not path.is_absolute():
-        raise ValueError(f"{name} must be an absolute path")
-    valid = path.is_dir() if directory else path.is_file()
-    if not valid or not os.access(path, os.R_OK):
-        kind = "readable directory" if directory else "readable file"
-        raise ValueError(f"{name} must name an existing {kind}")
+        raise ValueError(f"{name} must be an absolute path: {path}")
+    require_readable_path(path, name, directory=directory)
     return path
 
 
@@ -173,92 +182,54 @@ def asr_model_checks(
     here: pathlib.Path,
     audio_path: pathlib.Path,
     reference_path: pathlib.Path,
-    work_root: pathlib.Path,
+    stage_root: pathlib.Path,
     threads: int,
-    environment: Mapping[str, str],
+    silero_model: pathlib.Path,
+    haas_directory: pathlib.Path,
 ) -> list[CheckResult]:
-    work_root.mkdir(parents=True, exist_ok=True)
-    asr_output = work_root / "haas-asr.json"
-    segments_output = work_root / "haas-segments.json"
-    evaluation_output = work_root / "asr-evaluation.json"
-    baseline_output = work_root / "haas-asr-current.json"
-    for output in (asr_output, segments_output, evaluation_output, baseline_output):
-        output.unlink(missing_ok=True)
-
-    try:
-        silero_model = required_model_path(
-            environment, "MAC_AMBIENT_JEV_SILERO_MODEL", directory=False
-        )
-        haas_directory = required_model_path(
-            environment, "HAAS_ASR_ONNX_MODEL_DIRECTORY", directory=True
-        )
-    except ValueError as error:
-        return [CheckResult("haas-asr-runner", Status.FAIL, str(error))]
-
+    asr_output, segments_output, evaluation_output, baseline_output = (
+        stage_root / name for name in ASR_OUTPUT_NAMES
+    )
     root = here.parents[1]
     package_path = root / "app" / "MacAmbientJev"
-    checks = [
-        optional_command_check(
-            "haas-asr-runner",
-            [
-                "swift",
-                "run",
-                "--package-path",
-                str(package_path),
-                "-c",
-                "release",
-                "MacAmbientJevTranscribeFile",
-                str(audio_path),
-                "--silero-model",
-                str(silero_model),
-                "--asr-model-directory",
-                str(haas_directory),
-                "--threads",
-                str(threads),
-                "--output",
-                str(segments_output),
-                "--artifact-output",
-                str(asr_output),
-            ],
-            root,
-            executables=("swift",),
-            paths=(audio_path,),
-            outputs=(segments_output, asr_output),
-        )
-    ]
-    checks.append(
-        optional_command_check(
-            "asr-evaluator",
-            [
-                "swift",
-                "run",
-                "--package-path",
-                str(package_path),
-                "-c",
-                "release",
-                "MacAmbientJevEvaluateASR",
-                str(reference_path),
-                str(asr_output),
-                "--output",
-                str(evaluation_output),
-            ],
-            root,
-            executables=("swift",),
-            paths=(reference_path, asr_output),
-            outputs=(evaluation_output,),
-        )
+    swift_command = ["swift", "run", "--package-path", str(package_path), "-c", "release"]
+    runner_check = optional_command_check(
+        "haas-asr-runner",
+        swift_command + [
+            "MacAmbientJevTranscribeFile", str(audio_path),
+            "--silero-model", str(silero_model),
+            "--asr-model-directory", str(haas_directory),
+            "--threads", str(threads),
+            "--output", str(segments_output),
+            "--artifact-output", str(asr_output),
+        ],
+        root, executables=("swift",), outputs=(segments_output, asr_output),
     )
-    checks.append(
-        asr_baseline_check(
-            name="asr-baseline",
-            audio_path=audio_path,
-            reference_path=reference_path,
-            artifact_path=asr_output,
-            evaluation_path=evaluation_output,
-            output_path=baseline_output,
-        )
+    if runner_check.status is not Status.PASS:
+        return [runner_check]
+    evaluator_check = optional_command_check(
+        "asr-evaluator",
+        swift_command + [
+            "MacAmbientJevEvaluateASR", str(reference_path), str(asr_output),
+            "--output", str(evaluation_output),
+        ],
+        root, executables=("swift",), outputs=(evaluation_output,),
     )
-    return checks
+    if evaluator_check.status is not Status.PASS:
+        return [runner_check, evaluator_check]
+    baseline = asr_baseline_check(
+        name="asr-baseline",
+        audio_path=audio_path,
+        reference_path=reference_path,
+        artifact_path=asr_output,
+        evaluation_path=evaluation_output,
+        output_path=baseline_output,
+    )
+    if baseline.status is Status.PASS:
+        baseline = CheckResult(
+            baseline.name, baseline.status, str(stage_root.parent / baseline_output.name)
+        )
+    return [runner_check, evaluator_check, baseline]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -278,17 +249,38 @@ def main(argv: list[str] | None = None) -> int:
         "--work-root": args.work_root,
         "--threads": args.threads,
     }
+    here = pathlib.Path(__file__).resolve().parent
+    root = here.parents[1]
     if args.full:
-        missing = [name for name, value in full_options.items() if value is None]
-        if missing:
-            parser.error(f"--full requires {', '.join(missing)}")
+        try:
+            missing = [name for name, value in full_options.items() if value is None]
+            if missing:
+                raise ValueError(f"--full requires {', '.join(missing)}")
+            silero_model = required_model_path(
+                os.environ, "MAC_AMBIENT_JEV_SILERO_MODEL", directory=False
+            )
+            haas_directory = required_model_path(
+                os.environ, "HAAS_ASR_ONNX_MODEL_DIRECTORY", directory=True
+            )
+            audio_path = args.full_audio.absolute()
+            reference_path = args.full_asr_reference.absolute()
+            require_readable_path(audio_path, "--full-audio")
+            require_readable_path(reference_path, "--full-asr-reference")
+            manifest_path = root / (
+                "app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
+            )
+            for model_file in json.loads(manifest_path.read_text(encoding="utf-8"))["files"]:
+                require_readable_path(haas_directory / model_file["name"], "Haas model member")
+        except ValueError as error:
+            return report_summary(
+                [CheckResult("full-inputs", Status.SKIPPED_MISSING_DEPENDENCY, str(error))],
+                None,
+            )
     else:
         given = [name for name, value in full_options.items() if value is not None]
         if given:
             parser.error(f"{', '.join(given)} requires --full")
 
-    here = pathlib.Path(__file__).resolve().parent
-    root = here.parents[1]
     checks = [
         run_command("portable-core", ["bash", "scripts/verify_portable.sh"], root),
         run_command(
@@ -300,23 +292,29 @@ def main(argv: list[str] | None = None) -> int:
         optional_executable_check("swift", "swift"),
     ]
 
-    if args.full:
-        checks.extend(
-            asr_model_checks(
+    if args.full and all(check.status is Status.PASS for check in checks):
+        work_root = args.work_root.absolute()
+        work_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".run-suite-", dir=work_root) as staging:
+            stage_root = pathlib.Path(staging)
+            model_checks = asr_model_checks(
                 here=here,
-                audio_path=args.full_audio,
-                reference_path=args.full_asr_reference,
-                work_root=args.work_root,
+                audio_path=audio_path,
+                reference_path=reference_path,
+                stage_root=stage_root,
                 threads=args.threads,
-                environment=os.environ,
+                silero_model=silero_model,
+                haas_directory=haas_directory,
             )
-        )
-    summary = summarize(checks)
-    payload = summary.to_dict()
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    if args.json:
-        write_json_atomic(args.json, payload)
-    return summary.exit_code
+            checks.extend(model_checks)
+            if all(check.status is Status.PASS for check in model_checks):
+                final_paths = [work_root / name for name in ASR_OUTPUT_NAMES]
+                for final_path in final_paths:
+                    if final_path.is_dir() and not final_path.is_symlink():
+                        raise IsADirectoryError(str(final_path))
+                for final_path in final_paths:
+                    (stage_root / final_path.name).replace(final_path)
+    return report_summary(checks, args.json)
 
 
 if __name__ == "__main__":

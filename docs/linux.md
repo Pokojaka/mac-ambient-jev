@@ -17,7 +17,7 @@ export PYTHONPATH="$PWD/tools/linux-audio${PYTHONPATH:+:$PYTHONPATH}"
 bash scripts/verify_linux_audio.sh --smoke
 ```
 
-`tools/linux-audio/run_suite.py` は smoke/full のどちらでも portable package 検証、Python unit test、ffmpeg と Swift の有無を確認する。smoke はモデル推論を実行しない。
+`tools/linux-audio/run_suite.py` の smoke は portable package 検証、Python unit test、ffmpeg と Swift の有無を確認し、モデル推論を実行しません。full は必要入力の preflight が成功した後に同じ4 checks を実行します。
 
 | 全体状態 | 終了コード | 意味 |
 | --- | --- | --- |
@@ -40,7 +40,9 @@ bash scripts/verify_linux_audio.sh --full \
   --json "$SUMMARY_JSON"
 ```
 
-full には `MAC_AMBIENT_JEV_SILERO_MODEL`（readable な既存 model file）と `HAAS_ASR_ONNX_MODEL_DIRECTORY`（readable な既存 directory）も必要です。これらに既定値や代替モデルはありません。smoke に full 用引数を渡すことはできず、summary の保存先 `--json` だけ省略できます。full は音声文字起こしと CER 評価を実行し、`work-root` に `haas-segments.json`、`haas-asr.json`（ASR artifact）、`asr-evaluation.json`、`haas-asr-current.json`（現在の baseline record）を出力します。参照文は指定した `--full-asr-reference` から読み、suite は `reference.txt` を生成しません。baseline record の作成は artifact / evaluation と入力 hash の検証であり、CER 閾値判定や既存 baseline との比較をしません。
+`MAC_AMBIENT_JEV_SILERO_MODEL`（絶対 path の readable な既存 model file）と `HAAS_ASR_ONNX_MODEL_DIRECTORY`（絶対 path の readable / searchable な既存 directory）が必要で、manifest の各 model file と音声・参照文も readable な通常ファイルでなければなりません。model の既定値はありません。smoke に full-only options は渡せず、summary 用 `--json` は省略できます。必須 full flags / model environment variable の欠落、または指定した音声・参照文・model paths / Haas model members の欠落、unreadable、wrong type は preflight で検出します。該当時は common checks を実行せず、stdout のみへ `SKIPPED_MISSING_DEPENDENCY` JSON を出力して exit 2 となり、`work-root` と `--json` は作成・変更しません。
+
+preflight 成功後に4 common checks を実行し、全て PASS の場合だけ model checks を開始します。ASR outputs は `work-root` 内の一時 staging directory に作成し、全 model checks が PASS した場合に各ファイルを個別に rename して公開します。common / model check の失敗では以前の結果を更新しません。公開するファイルは `haas-segments.json`、`haas-asr.json`（ASR artifact）、`asr-evaluation.json`、`haas-asr-current.json`（現在の baseline record）です。参照文は指定した `--full-asr-reference` から読み、suite は `reference.txt` を生成しません。baseline record の作成は artifact / evaluation と入力 hash の検証であり、CER 閾値判定や既存 baseline との比較をしません。
 
 `MacAmbientJevTranscribeFile` は pinned Haas-ja ONNX model で日本語を認識します。固定 repository / revision と取得手順は [Haas ASR](windows.md#haas-asr) を参照してください。full runner は CPU backend を使い、CUDA へ切り替えません。
 
@@ -199,7 +201,7 @@ CLI の unit tests は引数・path・import decode に加え、モデル不要�
 
 ## 評価 artifact のスキーマ v2
 
-厳密な Python validator は `tools/linux-audio/common/artifact.py` にあり、固定キー以外を拒否します。artifact は pinned Haas-ja CPU engine（`name: onnxruntime-haas-tdt`、model ID [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn)、`backend: onnxruntime`、`device: cpu`、ONNX Runtime 1.31.0）だけを受け付けます。`revision` は Haas-ja model revision と runtime version の識別子です。
+厳密な Python validator は `tools/linux-audio/common/artifact.py` にあり、固定キー以外を拒否します。artifact は pinned Haas-ja CPU engine（`name: onnxruntime-haas-tdt`、model ID [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn)、`backend: onnxruntime`、`device: cpu`、ONNX Runtime 1.31.0）だけを受け付けます。`engine.revision` は `haas-ja-v1.0@<commit>+onnxruntime@1.31.0` の形式で、`<commit>` は [haas_asr_model.json](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の `commit` と一致しなければなりません。
 
 `engine.inference_config` は `language: ja`、20 ms 以上・30 秒以下の入力、`tdt-greedy` decoding、frame ごとの最大10 symbol、正の `intra_op_threads`、`silero-final-transcript` segmentation を記録します。`runtime` は `audio_seconds`、`model_load_seconds`、`inference_seconds`、`rtf` のみです。有限の非負値で、audio length は正、`rtf` は `inference_seconds / audio_seconds` と一致します。CUDA / VRAM の値や Transformers backend はありません。
 
