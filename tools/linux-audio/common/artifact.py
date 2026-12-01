@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import math
 import re
+from pathlib import Path
 from typing import Any
 
 
@@ -9,7 +11,7 @@ SCHEMA_VERSION = 2
 ASR_ENGINE_NAME = "onnxruntime-haas-tdt"
 ASR_BACKEND = "onnxruntime"
 ASR_MODEL = "Sanami/haas-ja-onnx/int8dyn"
-ASR_REVISION = re.compile(r"haas-ja-v1\.0@[0-9a-f]{40}\+onnxruntime@1\.31\.0")
+_HAAS_MANIFEST = Path(__file__).resolve().parents[3] / "app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
 ENGINE_KEYS = {
     "name",
     "model",
@@ -69,9 +71,12 @@ def validate_engine(engine: object) -> dict[str, Any]:
         raise ValueError(f"engine.backend must be {ASR_BACKEND!r}")
     if engine["model"] != ASR_MODEL:
         raise ValueError(f"engine.model must be {ASR_MODEL!r}")
-    revision = engine["revision"]
-    if not isinstance(revision, str) or ASR_REVISION.fullmatch(revision) is None:
-        raise ValueError("engine.revision must identify the pinned Haas model and ONNX Runtime")
+    commit = json.loads(_HAAS_MANIFEST.read_text(encoding="utf-8"))["commit"]
+    if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None:
+        raise ValueError(f"{_HAAS_MANIFEST}: commit must be a 40-character lowercase hexadecimal string")
+    expected_revision = f"haas-ja-v1.0@{commit}+onnxruntime@1.31.0"
+    if engine["revision"] != expected_revision:
+        raise ValueError(f"engine.revision must be {expected_revision!r}")
     if engine["device"] != "cpu":
         raise ValueError("engine.device must be 'cpu'")
 

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -23,73 +24,76 @@ def test_optional_command_check_skips_missing_executable(monkeypatch, tmp_path):
     assert calls == []
 
 
-def test_asr_checks_use_swift_haas_cli_and_clear_stale_outputs(monkeypatch, tmp_path):
-    audio = tmp_path / "fixture.wav"
-    reference = tmp_path / "reference.txt"
-    work = tmp_path / "work"
-    work.mkdir()
+@pytest.fixture
+def full_cli_run(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("fixture.wav").write_bytes(b"audio")
+    Path("reference.txt").write_text("参照文\n", encoding="utf-8")
     silero = tmp_path / "silero.onnx"
-    silero.write_bytes(b"model")
+    silero.write_text("readable test model", encoding="utf-8")
     haas = tmp_path / "haas"
-    haas.mkdir()
-    outputs = [
-        work / "haas-asr.json",
-        work / "haas-segments.json",
-        work / "asr-evaluation.json",
-        work / "haas-asr-current.json",
+    manifest = Path(__file__).resolve().parents[3] / "app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
+    for model_file in json.loads(manifest.read_text(encoding="utf-8"))["files"]:
+        path = haas / model_file["name"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    monkeypatch.setenv("MAC_AMBIENT_JEV_SILERO_MODEL", str(silero))
+    monkeypatch.setenv("HAAS_ASR_ONNX_MODEL_DIRECTORY", str(haas))
+    work = Path("work")
+    work.mkdir()
+    previous = {work / name: f"prior {name}" for name in (
+        "haas-asr.json", "haas-segments.json", "asr-evaluation.json", "haas-asr-current.json"
+    )}
+    previous[work / "summary.json"] = "prior summary"
+    for path, content in previous.items():
+        path.write_text(content, encoding="utf-8")
+    argv = [
+        "--full", "--full-audio", "fixture.wav", "--full-asr-reference", "reference.txt",
+        "--work-root", "work", "--threads", "2", "--json", "work/summary.json",
     ]
-    for output in outputs:
-        output.write_text("stale")
-    calls = []
+    return argv, previous
 
-    def optional(name, command, cwd, **kwargs):
-        calls.append((name, command, cwd, kwargs))
-        assert all(not output.exists() for output in kwargs.get("outputs", ()))
+
+def test_full_missing_input_preserves_outputs_and_runs_no_commands(full_cli_run, monkeypatch, capsys):
+    argv, previous = full_cli_run
+    monkeypatch.delenv("HAAS_ASR_ONNX_MODEL_DIRECTORY")
+    calls = []
+    monkeypatch.setattr(run_suite.shutil, "which", lambda _: "available")
+    monkeypatch.setattr(run_suite, "run_command", lambda name, *args: calls.append(name) or CheckResult(name, Status.PASS))
+
+    assert run_suite.main(argv) == 2
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["overall"] == Status.SKIPPED_MISSING_DEPENDENCY.value
+    assert any(
+        check["status"] == Status.SKIPPED_MISSING_DEPENDENCY.value
+        and "HAAS_ASR_ONNX_MODEL_DIRECTORY" in check.get("detail", "")
+        for check in summary["checks"]
+    )
+    assert calls == []
+    assert all(path.read_text(encoding="utf-8") == content for path, content in previous.items())
+
+
+def test_full_evaluation_failure_preserves_outputs(full_cli_run, monkeypatch, capsys):
+    argv, previous = full_cli_run
+    monkeypatch.setattr(run_suite.shutil, "which", lambda _: "available")
+
+    def run_command(name, command, cwd):
+        if name == "haas-asr-runner":
+            Path(command[command.index("--output") + 1]).write_text("new segments")
+            Path(command[command.index("--artifact-output") + 1]).write_text("new artifact")
+            return CheckResult(name, Status.PASS)
+        if name == "asr-evaluator":
+            Path(command[command.index("--output") + 1]).write_text("partial evaluation")
+            return CheckResult(name, Status.FAIL, "evaluation failed")
         return CheckResult(name, Status.PASS)
 
-    baseline = []
-    monkeypatch.setattr(run_suite, "optional_command_check", optional)
-    monkeypatch.setattr(
-        run_suite,
-        "asr_baseline_check",
-        lambda **kwargs: baseline.append(kwargs) or CheckResult("asr-baseline", Status.PASS),
-    )
-    checks = run_suite.asr_model_checks(
-        here=tmp_path / "tools" / "linux-audio",
-        audio_path=audio,
-        reference_path=reference,
-        work_root=work,
-        threads=2,
-        environment={
-            "MAC_AMBIENT_JEV_SILERO_MODEL": str(silero),
-            "HAAS_ASR_ONNX_MODEL_DIRECTORY": str(haas),
-        },
-    )
-
-    assert [check.name for check in checks] == ["haas-asr-runner", "asr-evaluator", "asr-baseline"]
-    assert [call[0] for call in calls] == ["haas-asr-runner", "asr-evaluator"]
-    command = calls[0][1]
-    assert command[0:2] == ["swift", "run"]
-    assert "MacAmbientJevTranscribeFile" in command
-    assert "--asr-model-directory" in command and str(haas) in command
-    assert "--threads" in command and command[command.index("--threads") + 1] == "2"
-    assert str(outputs[0]) in command and str(outputs[1]) in command
-    assert calls[1][1].count(str(reference)) == 1
-    assert baseline[0]["artifact_path"] == outputs[0]
-    assert baseline[0]["output_path"] == outputs[3]
-
-
-def test_asr_checks_fail_fast_without_required_model_paths(monkeypatch, tmp_path):
-    monkeypatch.setattr(run_suite, "optional_command_check", lambda *args, **kwargs: pytest.fail("ran command"))
-    checks = run_suite.asr_model_checks(
-        here=tmp_path / "tools" / "linux-audio",
-        audio_path=tmp_path / "audio.wav",
-        reference_path=tmp_path / "reference.txt",
-        work_root=tmp_path / "work",
-        threads=2,
-        environment={},
-    )
-    assert checks == [CheckResult("haas-asr-runner", Status.FAIL, "MAC_AMBIENT_JEV_SILERO_MODEL is required for --full")]
+    monkeypatch.setattr(run_suite, "run_command", run_command)
+    assert run_suite.main(argv) == 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["overall"] == Status.FAIL.value
+    assert any(check["name"] == "asr-evaluator" and check["status"] == "FAIL" for check in summary["checks"])
+    assert all(path.read_bytes() == content.encode() for path, content in previous.items() if path.name != "summary.json")
+    assert set(Path("work").iterdir()) == set(previous)
 
 
 def artifact_payload():
@@ -148,19 +152,19 @@ def test_asr_baseline_check_rejects_invalid_artifact(tmp_path):
     )
     assert result.status is Status.FAIL
     assert "schema_version" in (result.detail or "")
-    assert not output.exists()
+    assert output.read_text() == "stale"
 
 
-def test_full_mode_requires_threads_and_rejects_smoke_options(monkeypatch, capsys):
-    monkeypatch.setattr(run_suite, "run_command", lambda name, *args: CheckResult(name, Status.PASS))
-    monkeypatch.setattr(run_suite, "optional_executable_check", lambda name, _: CheckResult(name, Status.PASS))
-    monkeypatch.setattr(run_suite, "asr_model_checks", lambda **kwargs: [CheckResult("haas", Status.PASS)])
-    result = run_suite.main([
-        "--full", "--full-audio", "fixture.wav", "--full-asr-reference", "reference.txt",
-        "--work-root", "work", "--threads", "2",
-    ])
-    assert result == 0
-    json.loads(capsys.readouterr().out)
+def test_full_mode_requires_threads_and_rejects_smoke_options(full_cli_run, monkeypatch, capsys):
+    argv, _ = full_cli_run
+    argv.remove("--threads")
+    argv.remove("2")
+    monkeypatch.setattr(run_suite, "run_command", lambda *args: pytest.fail("ran command"))
+    result = run_suite.main(argv)
+    assert result == 2
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["overall"] == Status.SKIPPED_MISSING_DEPENDENCY.value
+    assert any("--threads" in check.get("detail", "") for check in summary["checks"])
     with pytest.raises(SystemExit) as exit_info:
         run_suite.main(["--smoke", "--threads", "2"])
     assert exit_info.value.code == 2

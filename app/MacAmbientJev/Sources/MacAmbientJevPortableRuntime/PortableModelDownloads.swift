@@ -12,7 +12,7 @@ public enum PortableModelDownloads {
     ) async throws {
         let directory = configuration.haasModelDirectory
         let entry = try HaasASRModel.manifest()
-        guard !isPresent(entry, in: directory) else { return }
+        guard try !isPresent(entry, in: directory) else { return }
         do {
             try SessionFileAccess.createDirectory(directory, relativeTo: directory)
         } catch {
@@ -22,10 +22,27 @@ public enum PortableModelDownloads {
     }
 
     /// Every file is a regular file of the pinned size.
-    private static func isPresent(_ entry: ModelManifestEntry, in directory: URL) -> Bool {
-        entry.files.allSatisfy { file in
+    private static func isPresent(_ entry: ModelManifestEntry, in directory: URL) throws -> Bool {
+        var allPresent = true
+        for file in entry.files {
             let url = directory.appending(path: file.name, directoryHint: .notDirectory)
-            return (try? SessionFileAccess.fileSize(url, relativeTo: directory)).map { Int64($0) == file.byteCount } ?? false
+            do {
+                guard let isDirectory = try SessionFileAccess.isDirectoryIfPresent(url, relativeTo: directory) else {
+                    allPresent = false
+                    continue
+                }
+                if isDirectory {
+                    throw ModelDownloadError.diskWrite(file: url.path, reason: "ダウンロード先は通常ファイルではありません")
+                }
+                if Int64(try SessionFileAccess.fileSize(url, relativeTo: directory)) != file.byteCount {
+                    allPresent = false
+                }
+            } catch let error as ModelDownloadError {
+                throw error
+            } catch {
+                throw ModelDownloadError.diskWrite(file: url.path, reason: error.localizedDescription)
+            }
         }
+        return allPresent
     }
 }

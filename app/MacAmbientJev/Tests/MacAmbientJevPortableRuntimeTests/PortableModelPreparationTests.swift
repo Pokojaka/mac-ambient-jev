@@ -206,6 +206,26 @@ struct PortableModelPreparationTests {
         }
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUN_MODEL_TESTS"] == "1", "Set RUN_MODEL_TESTS=1 and HAAS_ASR_ONNX_MODEL_DIRECTORY to verify the real model files."))
+    func processingASRVerificationRejectsAMissingNotice() throws {
+        let source = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment[PortableProcessingConfiguration.haasModelDirectoryKey]), isDirectory: true)
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for file in try HaasASRModel.manifest().files where file.name != "NOTICE" {
+            let destination = root.appending(path: file.name, directoryHint: .notDirectory)
+            try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: source.appending(path: file.name, directoryHint: .notDirectory), to: destination)
+        }
+        do {
+            try PortableModelPreparationService.verifyASRForProcessing(at: root)
+            Issue.record("accepted ASR model without NOTICE")
+        } catch let error as PortableModelPreparationError {
+            guard case let .missing(model, path, _) = error else { Issue.record("not missing: \(error)"); return }
+            #expect(model == .asr)
+            #expect(path == root.appending(path: "NOTICE", directoryHint: .notDirectory).path)
+        }
+    }
+
     @Test(
         .enabled(
             if: ProcessInfo.processInfo.environment["RUN_MODEL_TESTS"] == "1",

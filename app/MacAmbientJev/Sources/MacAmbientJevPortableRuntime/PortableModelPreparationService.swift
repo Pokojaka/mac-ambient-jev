@@ -145,10 +145,26 @@ public struct PortableModelPreparationService: Sendable {
 
     static let downloadGuidance = "設定画面の「モデルを準備」を押すと、もう一度ダウンロードします"
 
-    /// Verifies each VAD, ASR, or clause-tagger file with `ModelVerifier`. A corrupt downloaded ASR file is
-    /// deleted so the next preparation downloads it again.
+    /// Verifies each VAD, ASR, or clause-tagger file with `ModelVerifier` using the preparation policy.
     static func verify(
         _ model: PortableModelKind, directory: URL, files: [ModelManifestFile], guidance: String
+    ) throws {
+        try verifyFiles(model, directory: directory, files: files, guidance: guidance, removeCorruptFile: model == .asr)
+    }
+
+    /// Verifies the configured ASR model for processing without deleting corrupt files.
+    public static func verifyASRForProcessing(at directory: URL) throws {
+        try verifyFiles(
+            .asr, directory: directory, files: try HaasASRModel.manifest().files,
+            guidance: "scripts/fetch_haas_asr_model.py で取得したディレクトリを指定してください",
+            removeCorruptFile: false
+        )
+    }
+
+    /// Verifies model files and applies the requested corrupt-file policy.
+    private static func verifyFiles(
+        _ model: PortableModelKind, directory: URL, files: [ModelManifestFile], guidance: String,
+        removeCorruptFile: Bool
     ) throws {
         for file in files {
             let url = directory.appending(path: file.name, directoryHint: .notDirectory)
@@ -173,7 +189,7 @@ public struct PortableModelPreparationService: Sendable {
                     )
                 }
                 var deleted = ""
-                if model == .asr {
+                if removeCorruptFile {
                     try SessionFileAccess.removeIfPresent(url, relativeTo: directory)
                     deleted = "。ファイルを削除しました"
                 }

@@ -240,6 +240,7 @@ struct ProcessRecordingCommand {
                 logicalCPUCount: logicalCPUCount,
                 withDecisions: withDecisions
             )
+            try PortableModelPreparationService.verifyASRForProcessing(at: configuration.haasModelDirectory)
             let usageCounter = DecisionUsageCounter()
             let bundle = try PortableSessionEngineBundle(configuration: configuration, usageCounter: usageCounter)
             return SessionFileProcessingResources(

@@ -167,8 +167,9 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     private let nativeError = Atomic<Int32>(0)
     private let heartbeatMillis = Atomic<Int64>(0)
     private let heartbeatSeen = Atomic(false)
-    private let firstBufferQPCBits = Atomic<UInt64>(UInt64.max)
-    private let firstBufferTimeBits = Atomic<UInt64>(UInt64.max)
+    private let firstBufferQPCBits = Atomic<UInt64>(0)
+    private let firstBufferTimeBits = Atomic<UInt64>(0)
+    private let firstBufferPublished = Atomic(false)
     private let qpcRegressionCount = Atomic<UInt64>(0)
     private let preEpochQPCCount = Atomic<UInt64>(0)
     private let unrepresentableQPCCount = Atomic<UInt64>(0)
@@ -337,15 +338,13 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     }
 
     public var firstBufferQPC100ns: UInt64? {
-        let qpc = firstBufferQPCBits.load(ordering: .acquiring)
-        guard qpc != UInt64.max else { return nil }
-        return qpc
+        guard firstBufferPublished.load(ordering: .acquiring) else { return nil }
+        return firstBufferQPCBits.load(ordering: .relaxed)
     }
 
     public var firstBufferTime: TimeInterval? {
-        let bits = firstBufferTimeBits.load(ordering: .acquiring)
-        guard bits != UInt64.max else { return nil }
-        return Double(bitPattern: bits)
+        guard firstBufferPublished.load(ordering: .acquiring) else { return nil }
+        return Double(bitPattern: firstBufferTimeBits.load(ordering: .relaxed))
     }
 
     public func prepareReconnect(startQPC100ns: UInt64) throws {
@@ -499,9 +498,10 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             inFlightPacket = current
         }
         let readinessQPC: UInt64
-        if case .nativeTimestampError = current.timeStatus {
+        switch current.timeStatus {
+        case .nativeTimestampError, .beforeEpoch:
             readinessQPC = packet.readQPC100ns
-        } else {
+        case .trusted, .regression, .unrepresentable:
             readinessQPC = packet.qpc100ns
         }
         recordReadiness(qpc100ns: readinessQPC)
@@ -938,20 +938,15 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     }
 
     private func recordReadiness(qpc100ns: UInt64) {
-        guard sink.lastBufferMillis.load(ordering: .acquiring) != 0,
+        guard !firstBufferPublished.load(ordering: .relaxed),
+              sink.lastBufferMillis.load(ordering: .acquiring) != 0,
               failure == nil else { return }
         let now = clock.now()
         guard now.isFinite, now >= 0 else { return }
-        _ = firstBufferQPCBits.compareExchange(
-            expected: UInt64.max,
-            desired: qpc100ns,
-            ordering: .acquiringAndReleasing
-        )
-        _ = firstBufferTimeBits.compareExchange(
-            expected: UInt64.max,
-            desired: now.bitPattern,
-            ordering: .acquiringAndReleasing
-        )
+        // The serialized receive/health producer writes before publishing the immutable pair.
+        firstBufferQPCBits.store(qpc100ns, ordering: .relaxed)
+        firstBufferTimeBits.store(now.bitPattern, ordering: .relaxed)
+        firstBufferPublished.store(true, ordering: .releasing)
     }
 
     private static func milliseconds(_ time: TimeInterval) -> Int64? {
