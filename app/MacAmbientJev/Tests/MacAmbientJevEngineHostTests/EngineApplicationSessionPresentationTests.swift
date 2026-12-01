@@ -445,6 +445,37 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
+    @Test func oldExportCompletionDoesNotRestoreThePreviousDestination() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndFinalize(in: harness)
+        let destinationA = root.appending(path: "export-A", directoryHint: .isDirectory)
+        let destinationB = root.appending(path: "export-B", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destinationB, withIntermediateDirectories: false)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destinationA.path), expectedRevision: 1)
+
+        // Copying a long recording to a slow drive leaves time to change the destination in Settings.
+        let gate = harness.sessionBundleExportGate
+        let core = harness.app.core
+        let context = try requestContext(for: harness)
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destinationA.path)
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        let export = Task { try await core.export(payload, context: context) }
+        await gate.waitUntilSuspended()
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destinationB.path), expectedRevision: 2)
+        await gate.release()
+        let result = try await export.value
+        let oldBundle = destinationA.resolvingSymlinksInPath().appending(path: recorded.folder.lastPathComponent)
+        #expect(result.destinationPath == oldBundle.path)
+        #expect(FileManager.default.fileExists(atPath: oldBundle.appending(path: "transcript.txt").path))
+
+        let summary = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(summary.exportPath == nil, "The empty current destination B must not report the bundle in A.")
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
     @Test func settingsDestinationChangesInvalidateCachedExportProbes() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -792,14 +823,21 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(!shuttingDown.canReprocess && !shuttingDown.canExport)
         core.isShuttingDown = false
 
-        #expect(core.savedSessionOperations.beginExport(readable, isMaintainingStorage: false) == .ready)
+        guard case .ready = core.savedSessionOperations.beginExport(
+            readable,
+            destinationPath: root.appending(path: "export", directoryHint: .isDirectory).path,
+            isMaintainingStorage: false
+        ) else {
+            Issue.record("expected export to start")
+            return
+        }
         #expect(!(try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canExport)
         core.savedSessionOperations.resetExportDestination()
         #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canExport)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
-    @Test func modelPreparationFailureStaysVisibleAfterProfileChangeAndDisablesReprocess() async throws {
+    @Test func newProfilePreparationFailureStaysVisibleAndDisablesReprocess() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root, decisions: false)
@@ -824,14 +862,20 @@ private actor PresentationDecisionProvider: DecisionProvider {
         await h.awaitModels()
         let failedState = try await h.state()
         #expect(failedState.presentation.preparationPhase == .failed)
-        let failureText = try #require(failedState.presentation.preparationStatusText)
+        #expect(failedState.presentation.preparationStatusText == "準備できませんでした: \(failure.message)")
         let preparationAttempts = h.inference.calls.count("prepare")
 
+        let newFailure = EngineAdapterError(
+            code: failure.code, message: "新しいプロファイルのモデルを準備できません",
+            recoveryAction: failure.recoveryAction, details: failure.details
+        )
+        h.inference.failPrepare(with: newFailure)
         try await h.replaceSettings(try engineTestSettings(decisions: false), expectedRevision: 2)
-        let changedProfileState = try await h.state()
-        #expect(changedProfileState.presentation.preparationPhase == .failed)
-        #expect(changedProfileState.presentation.preparationStatusText == failureText)
-        #expect(h.inference.calls.count("prepare") == preparationAttempts)
+        await h.awaitModels()
+        let newFailedState = try await h.state()
+        #expect(newFailedState.presentation.preparationPhase == .failed)
+        #expect(newFailedState.presentation.preparationStatusText == "準備できませんでした: \(newFailure.message)")
+        #expect(h.inference.calls.count("prepare") == preparationAttempts + 1)
 
         let summary = try await inspect(h, folderID: other.folder.lastPathComponent)
         #expect(!summary.canReprocess)

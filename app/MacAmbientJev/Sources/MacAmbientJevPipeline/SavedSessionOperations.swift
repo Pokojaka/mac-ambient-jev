@@ -7,16 +7,23 @@ public enum SessionExportState: Sendable, Equatable {
     case failed(String)
 }
 
+public struct SessionExportAttempt: Sendable, Equatable {
+    fileprivate let sessionID: UUID
+    fileprivate let destinationPath: String?
+    fileprivate let id: UUID
+}
+
 public enum SessionExportStart: Sendable, Equatable {
     case alreadyExporting
     case blocked(String)
-    case ready
+    case ready(SessionExportAttempt)
 }
 
 public struct SavedSessionOperations: Sendable {
     public private(set) var sessions: [SavedSessionSummary] = []
     public private(set) var selectedSessionURL: URL?
     public private(set) var exports: [UUID: SessionExportState] = [:]
+    private var exportAttempts: [UUID: SessionExportAttempt] = [:]
 
     public init() {}
 
@@ -51,10 +58,12 @@ public struct SavedSessionOperations: Sendable {
 
     public mutating func resetExportDestination() {
         exports = [:]
+        exportAttempts = [:]
     }
 
     public mutating func beginExport(
         _ session: SavedSession,
+        destinationPath: String?,
         isMaintainingStorage: Bool
     ) -> SessionExportStart {
         guard exports[session.sessionID] != .exporting else {
@@ -65,15 +74,37 @@ public struct SavedSessionOperations: Sendable {
             exports[session.sessionID] = .failed(message)
             return .blocked(message)
         }
+        let attempt = SessionExportAttempt(
+            sessionID: session.sessionID,
+            destinationPath: destinationPath,
+            id: UUID()
+        )
+        exportAttempts[session.sessionID] = attempt
         exports[session.sessionID] = .exporting
-        return .ready
+        return .ready(attempt)
     }
 
-    public mutating func completeExport(sessionID: UUID, folder: URL) {
-        exports[sessionID] = .exported(folder)
+    @discardableResult
+    public mutating func completeExport(_ attempt: SessionExportAttempt, folder: URL) -> Bool {
+        finishExport(attempt, state: .exported(folder))
     }
 
-    public mutating func failExport(sessionID: UUID, message: String) {
+    @discardableResult
+    public mutating func failExport(_ attempt: SessionExportAttempt, message: String) -> Bool {
+        finishExport(attempt, state: .failed(message))
+    }
+
+    private mutating func finishExport(_ attempt: SessionExportAttempt, state: SessionExportState) -> Bool {
+        guard exportAttempts[attempt.sessionID] == attempt else { return false }
+        exportAttempts[attempt.sessionID] = nil
+        exports[attempt.sessionID] = state
+        return true
+    }
+
+    public mutating func recordExportRevealFailure(sessionID: UUID, folder: URL, message: String) {
+        guard exports[sessionID] == .exported(folder) else {
+            return
+        }
         exports[sessionID] = .failed(message)
     }
 
