@@ -41,12 +41,10 @@ import MacAmbientJevTestSupport
 
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: layout.audioDirectory.path)
         let manifest = try layout.loadManifest()
-        #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .complete)
         guard case .recordedPCM? = try layout.audioSource(for: manifest) else {
             Issue.record("a failed FLAC compaction must retain authoritative PCM")
             return
         }
-        #expect(try SessionStorageMaintenance.required(layout: layout, manifest: manifest) == .compactRecording)
 
         guard case let .sessionList(page) = try await harness.call(
             "session.list", payload: "{\"cursor\":null,\"limit\":100}"

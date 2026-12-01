@@ -581,7 +581,7 @@ extension EngineApplicationCore: EngineSessionHandling {
     private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> URL {
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
-            session, destinationPath: directory.path, isMaintainingStorage: processingQueue.isMaintainingStorage
+            session, isMaintainingStorage: processingQueue.isMaintainingStorage
         ) {
         case .alreadyExporting:
             throw EngineFailures.commandError(

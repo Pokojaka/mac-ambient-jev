@@ -825,7 +825,6 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         guard case .ready = core.savedSessionOperations.beginExport(
             readable,
-            destinationPath: root.appending(path: "export", directoryHint: .isDirectory).path,
             isMaintainingStorage: false
         ) else {
             Issue.record("expected export to start")

@@ -101,7 +101,13 @@ public sealed partial class ShellStore : IAsyncDisposable
             sessionID = inspectedSessionID;
             return new EngineCommand.SettingsReplace(new EngineSettingsReplacePayload(
                 confirmed.Revision, confirmed.Settings with { ExportDestinationPath = path }));
-        }, ApplyResult, HandleRequestFailure).ConfigureAwait(false);
+        }, (command, result) =>
+        {
+            var previousDestination = _working.ConfirmedSettings!.Settings.ExportDestinationPath;
+            ApplyResult(command, result);
+            if (_working.SettingsDraft is { } draft && string.Equals(draft.ExportDestinationPath, previousDestination, StringComparison.Ordinal))
+                _working = _working with { SettingsDraft = draft with { ExportDestinationPath = _working.ConfirmedSettings!.Settings.ExportDestinationPath } };
+        }, HandleRequestFailure).ConfigureAwait(false);
         if (!replaced) return false;
         var selectedSessionID = sessionID ?? throw new InvalidOperationException("settings.replace completed without an admitted export session.");
         return await ExportSessionCoreAsync(folderID, selectedSessionID, path).ConfigureAwait(false);

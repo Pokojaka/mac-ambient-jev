@@ -281,6 +281,7 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
     )
     let presentation = try EnginePresentationState(
         recordingStatusText: "確認用",
+        recordingStartDisabledReason: "録音または取り込みを実行中です",
         recordingTone: .neutral,
         preparationPhase: .idle,
         preparationStatusText: nil,

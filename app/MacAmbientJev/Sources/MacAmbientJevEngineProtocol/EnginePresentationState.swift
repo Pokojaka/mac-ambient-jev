@@ -34,6 +34,7 @@ public enum EngineProcessingIndicator: String, Codable, CaseIterable, Equatable,
 
 public struct EnginePresentationState: Codable, Equatable, Sendable {
     public let recordingStatusText: String
+    @EngineNullable public private(set) var recordingStartDisabledReason: String?
     public let recordingTone: EngineRecordingTone
     public let preparationPhase: EnginePreparationPhase
     @EngineNullable public private(set) var preparationStatusText: String?
@@ -48,6 +49,7 @@ public struct EnginePresentationState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case recordingStatusText = "recording_status_text"
+        case recordingStartDisabledReason = "recording_start_disabled_reason"
         case recordingTone = "recording_tone"
         case preparationPhase = "preparation_phase"
         case preparationStatusText = "preparation_status_text"
@@ -63,6 +65,7 @@ public struct EnginePresentationState: Codable, Equatable, Sendable {
 
     public init(
         recordingStatusText: String,
+        recordingStartDisabledReason: String?,
         recordingTone: EngineRecordingTone,
         preparationPhase: EnginePreparationPhase,
         preparationStatusText: String?,
@@ -76,6 +79,7 @@ public struct EnginePresentationState: Codable, Equatable, Sendable {
         processingIndicator: EngineProcessingIndicator
     ) throws {
         self.recordingStatusText = recordingStatusText
+        _recordingStartDisabledReason = EngineNullable(wrappedValue: recordingStartDisabledReason)
         self.recordingTone = recordingTone
         self.preparationPhase = preparationPhase
         _preparationStatusText = EngineNullable(wrappedValue: preparationStatusText)
@@ -92,6 +96,9 @@ public struct EnginePresentationState: Codable, Equatable, Sendable {
 
     private func validate() throws {
         try enginePresentationRequireNonempty(recordingStatusText, "recording_status_text")
+        if let recordingStartDisabledReason {
+            try enginePresentationRequireNonempty(recordingStartDisabledReason, "recording_start_disabled_reason")
+        }
         let preparationRequiresStatusText = preparationPhase == .preparing || preparationPhase == .failed
         try enginePresentationRequire(
             (preparationStatusText != nil) == preparationRequiresStatusText,
@@ -126,6 +133,7 @@ public struct EnginePresentationState: Codable, Equatable, Sendable {
         let container = try engineContainer(decoder, keyedBy: CodingKeys.self)
         try self.init(
             recordingStatusText: container.decode(String.self, forKey: .recordingStatusText),
+            recordingStartDisabledReason: container.decode(EngineNullable<String>.self, forKey: .recordingStartDisabledReason).wrappedValue,
             recordingTone: container.decode(EngineRecordingTone.self, forKey: .recordingTone),
             preparationPhase: container.decode(EnginePreparationPhase.self, forKey: .preparationPhase),
             preparationStatusText: container.decode(EngineNullable<String>.self, forKey: .preparationStatusText).wrappedValue,
@@ -144,6 +152,7 @@ public struct EnginePresentationState: Codable, Equatable, Sendable {
         try validate()
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(recordingStatusText, forKey: .recordingStatusText)
+        try container.encode(_recordingStartDisabledReason, forKey: .recordingStartDisabledReason)
         try container.encode(recordingTone, forKey: .recordingTone)
         try container.encode(preparationPhase, forKey: .preparationPhase)
         try container.encode(_preparationStatusText, forKey: .preparationStatusText)

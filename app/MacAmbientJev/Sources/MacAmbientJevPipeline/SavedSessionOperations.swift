@@ -9,7 +9,6 @@ public enum SessionExportState: Sendable, Equatable {
 
 public struct SessionExportAttempt: Sendable, Equatable {
     fileprivate let sessionID: UUID
-    fileprivate let destinationPath: String?
     fileprivate let id: UUID
 }
 
@@ -63,7 +62,6 @@ public struct SavedSessionOperations: Sendable {
 
     public mutating func beginExport(
         _ session: SavedSession,
-        destinationPath: String?,
         isMaintainingStorage: Bool
     ) -> SessionExportStart {
         guard exports[session.sessionID] != .exporting else {
@@ -76,7 +74,6 @@ public struct SavedSessionOperations: Sendable {
         }
         let attempt = SessionExportAttempt(
             sessionID: session.sessionID,
-            destinationPath: destinationPath,
             id: UUID()
         )
         exportAttempts[session.sessionID] = attempt

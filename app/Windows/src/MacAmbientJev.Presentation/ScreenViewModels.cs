@@ -168,7 +168,7 @@ public sealed partial class LiveViewModel : ScreenViewModel
             (state.Devices is not { } listedDevices || listedDevices.Source != selectedSource || listedDevices.Devices is null ||
                 !listedDevices.Devices.Any(endpoint => endpoint.ID == id.ID))) return false;
         var engine = state.Engine;
-        return engine is { Setup: EngineSetupStatus.Ready, Recovery: EngineRecoveryStatus.Completed, Recording: null } &&
+        return engine is { Setup: EngineSetupStatus.Ready, Recording: null } && RecordingStartBlocker(state) is null &&
             !state.IsPending(EngineCommandName.RecordingStart) && !state.IsPending(EngineCommandName.RecordingStop) &&
             !state.IsPending(EngineCommandName.DevicesList) && !state.IsPending(EngineCommandName.SettingsReplace);
     }

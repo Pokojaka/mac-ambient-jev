@@ -150,7 +150,7 @@ public sealed partial class ShellStoreTests
         await using var store = await Start(engine);
         var changes = 0; store.Changed += (_, _) => Interlocked.Increment(ref changes);
         var notices = new[] { "録音エラー" };
-        var incoming = State(EngineSetupStatus.Ready, 5) with { Presentation = new EnginePresentationState("録音中", EngineRecordingTone.Neutral, EnginePreparationPhase.Preparing, "モデル準備中", null, null, notices, false, null, 0, null, EngineProcessingIndicator.Idle) };
+        var incoming = State(EngineSetupStatus.Ready, 5) with { Presentation = new EnginePresentationState("録音中", null, EngineRecordingTone.Neutral, EnginePreparationPhase.Preparing, "モデル準備中", null, null, notices, false, null, 0, null, EngineProcessingIndicator.Idle) };
         var progress = new EngineProgressPayload(EngineStage.ValidatingModels, 100, 100, null);
         var publishedChanged = ChangedAfter(store, s => s.Engine?.Revision == new EngineID(5) && s.Progress == progress);
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null, new EngineEvent.State(incoming)), new EngineOutput(1, new EngineID(2), null, new EngineEvent.Progress(progress)));
@@ -207,7 +207,7 @@ public sealed partial class ShellStoreTests
     private static EngineSettingsResult SettingsResult(ulong revision, EngineSettings settings) => new(new EngineID(revision), settings);
     private static Task<EngineResult> Response(EngineSettingsResult result) => Task.FromResult<EngineResult>(new EngineResult.SettingsGet(result));
     private static EngineFailure Failure(EngineErrorCode code, string message, EngineRecoveryAction action) => new(code, message, EngineStage.Settings, null, null, EngineSeverity.Error, action, [], []);
-    private static EngineState State(EngineSetupStatus setup, ulong revision) => new(new EngineID(revision), EngineScreen.Idle, setup, EngineRecoveryStatus.Completed, null, [], [], new EnginePresentationState("Idle", EngineRecordingTone.Neutral, EnginePreparationPhase.Idle, null, null, null, [], false, null, 0, null, EngineProcessingIndicator.Idle));
+    private static EngineState State(EngineSetupStatus setup, ulong revision) => new(new EngineID(revision), EngineScreen.Idle, setup, EngineRecoveryStatus.Completed, null, [], [], new EnginePresentationState("Idle", null, EngineRecordingTone.Neutral, EnginePreparationPhase.Idle, null, null, null, [], false, null, 0, null, EngineProcessingIndicator.Idle));
 
     private sealed class Fake(EngineState initial, Task<EngineResult> settingsGet) : IEngineClient
     {

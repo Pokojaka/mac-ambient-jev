@@ -59,6 +59,7 @@ extension EngineApplicationCore {
 
         return try EnginePresentationState(
             recordingStatusText: presentation.recordingStatusText,
+            recordingStartDisabledReason: recordingStartBlocker?.message,
             recordingTone: presentation.recordingTone,
             preparationPhase: presentation.preparationPhase,
             preparationStatusText: presentation.preparationStatusText,

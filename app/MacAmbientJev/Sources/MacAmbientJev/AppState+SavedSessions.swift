@@ -192,7 +192,6 @@ extension AppState {
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session,
-            destinationPath: exportDirectoryPath,
             isMaintainingStorage: processingQueue.isMaintainingStorage
         ) {
         case .alreadyExporting:
