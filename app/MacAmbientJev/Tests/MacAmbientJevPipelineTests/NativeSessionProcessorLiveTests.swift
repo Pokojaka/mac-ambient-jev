@@ -191,6 +191,81 @@ func nativeSessionProcessorStreamsLiveSegmentsWithoutRealModel() async throws {
     #expect(counts.transcribe == 2)
 }
 
+private enum SlowLiveStartupFailure: Error { case metadataSave }
+
+@Test(arguments: [false, true])
+func finalizationDuringSlowLiveStartupIsNotATerminalFailure(startupFails: Bool) async throws {
+    let root = FileManager.default.temporaryDirectory
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let paths = AppPaths(
+        applicationSupportURL: root.appending(path: "support", directoryHint: .isDirectory),
+        cacheURL: root.appending(path: "cache", directoryHint: .isDirectory), sessionsRootOverride: nil
+    )
+    let sessionID = UUID()
+    let sessionURL = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: sessionID, source: .recording(.microphone),
+        createdAt: Date(timeIntervalSince1970: 1_700_000_000), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    let layout = SessionLayout(sessionURL: sessionURL)
+    let audio = try DurableAudioWriter(
+        directory: layout.processingDirectory, chunkDurationSeconds: 1, sessionURL: sessionURL
+    )
+    let sampleRate = (await audio.committedSnapshot()).sampleRate
+    let failStartupSave = Mutex(startupFails)
+    let processor = NativeSessionProcessor(
+        paths: paths, engines: SessionProcessingEngines(asr: StubLiveProcessorASR(), sessionVAD: LiveProcessorFinalVAD()),
+        audioHandling: RecordingTestAudioHandling(), contentPriority: .disabled, sleep: { _ in },
+        saveProcessingMetadata: { url, metadata in
+            let shouldFail = failStartupSave.withLock { fail in
+                defer { fail = false }
+                return fail
+            }
+            if shouldFail { throw SlowLiveStartupFailure.metadataSave }
+            try ProcessingMetadataStore(sessionURL: url).save(metadata)
+        }
+    )
+    let openedSignal = AsyncStream<Void>.makeStream()
+    let releaseSignal = AsyncStream<Void>.makeStream()
+    defer { releaseSignal.continuation.finish() }
+    var openedIterator = openedSignal.stream.makeAsyncIterator()
+    let startTask = Task {
+        defer { openedSignal.continuation.finish() }
+        return try await processor.startLiveTranscription(sessionID: sessionID, sampleRate: sampleRate) { _ in
+            openedSignal.continuation.yield(())
+            var releaseIterator = releaseSignal.stream.makeAsyncIterator()
+            _ = await releaseIterator.next()
+        }
+    }
+
+    func finalizeWhileStartupIsHeld(on processor: isolated NativeSessionProcessor) async -> SessionProcessingResult {
+        // Actor inheritance delays release until finalization suspends; the task never waits for its result callbacks.
+        let releaseTask = Task {
+            processor.assertIsolated()
+            releaseSignal.continuation.finish()
+        }
+        let result = await processor.processSession(
+            sessionID: sessionID, pacingMode: .normal, shouldPause: { _ in nil }, onPhase: { _ in },
+            metadataPolicy: .reject, onStatus: { _ in }, onUpdate: { _, _ in }, onGenerationOpened: { _ in }
+        )
+        await releaseTask.value
+        return result
+    }
+
+    try #require(await openedIterator.next() != nil)
+    try await audio.append(samples: Array(repeating: Float(0.1), count: 16_000))
+    let checkpoint = try await audio.finish()
+    let finalization = await finalizeWhileStartupIsHeld(on: processor)
+    #expect(finalization.disposition == .completed, "\(finalization.message ?? "no failure message")")
+    if startupFails {
+        await #expect(throws: SlowLiveStartupFailure.self) { _ = try await startTask.value }
+    } else {
+        _ = try await startTask.value
+    }
+    #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .complete)
+    #expect(checkpoint.committedFrames == 16_000)
+}
+
 private actor ScriptedStopASR: ASREngine {
     nonisolated let provenance = RunProvenance(engine: "fake-asr", model: nil, version: "test", configuration: [:])
     private var failingCalls: Set<Int>
