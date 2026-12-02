@@ -544,6 +544,8 @@ extension EngineApplicationCore: LiveTranscriptionEffects {
         switch event {
         case .started, .vadProgress, .thermal:
             break
+        case .asrDrained:
+            stateDidChange()
         case let .waitingForModels(sessionID):
             guard recording.sessionID == sessionID else { return }
             presentation.processingStatusText = ModelPreparationStatus.waitingForModelsText

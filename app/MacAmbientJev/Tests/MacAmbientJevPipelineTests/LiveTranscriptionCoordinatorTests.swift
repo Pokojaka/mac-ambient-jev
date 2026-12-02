@@ -501,6 +501,8 @@ private final class FakeLiveTranscriptionEffects: LiveTranscriptionEffects {
             }
         case .started:
             orderLog.append("started")
+        case .asrDrained:
+            break
         case .startFailed, .registrationFailed, .recognitionFailed, .thermal, .vadFailed, .waitingForModels:
             orderLog.append("otherEvent")
         }

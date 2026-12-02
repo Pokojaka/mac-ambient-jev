@@ -74,15 +74,31 @@ private struct FinalVAD: SessionVADSegmenter {
          SegmentReference(segmentationRunID: runID, segmentID: "second", speechRanges: [16_000..<32_000])]
     }
 }
+private enum FailingFlushError: Error { case flush }
+private actor FailingFlushLiveVAD: LiveVADProcessing {
+    nonisolated let segmentationRunID: String
+    private var emitted = false
+    init(segmentationRunID: String) { self.segmentationRunID = segmentationRunID }
+
+    func processAvailable(checkpoint: AudioCheckpoint) async throws -> LiveVADProgress {
+        let segments: [SegmentReference] = !emitted && checkpoint.committedFrames >= 16_000 ?
+            [SegmentReference(segmentationRunID: segmentationRunID, segmentID: "first", speechRanges: [0..<16_000])] : []
+        emitted = emitted || !segments.isEmpty
+        return LiveVADProgress(emittedSegments: segments, totalSegmentCount: emitted ? 1 : 0, committedFrames: checkpoint.committedFrames, micSpeechLevels: [])
+    }
+    func finish(checkpoint: AudioCheckpoint) async throws -> LiveVADProgress { throw FailingFlushError.flush }
+}
 
 private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked Sendable {
     let base = FakeInferenceProvider()
     let gate: any ASRGate
     let holdCall: Int
+    let makeLiveVADSession: EngineInference.LiveVADFactory
 
-    init(gate: any ASRGate, holdCall: Int) {
+    init(gate: any ASRGate, holdCall: Int, makeLiveVADSession: @escaping EngineInference.LiveVADFactory) {
         self.gate = gate
         self.holdCall = holdCall
+        self.makeLiveVADSession = makeLiveVADSession
     }
 
     func prepare(settings: EngineSettings, onProgress: @escaping @Sendable (EngineModelProgress) -> Void) async throws {
@@ -98,7 +114,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             asr: GatedASR(gate: gate, calls: base.calls, holdCall: holdCall),
             sessionVAD: FinalVAD()
         ), contentPriority: standard.contentPriority, timelineBuilder: standard.timelineBuilder,
-        makeLiveVADSession: standard.makeLiveVADSession)
+        makeLiveVADSession: makeLiveVADSession)
     }
 }
 
@@ -240,11 +256,55 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func recordingStartReasonClearsWhenRetiredLiveASRFinishes() async throws {
+        let gate = UncancellableGate()
+        let provider = GatedInferenceProvider(gate: gate, holdCall: 1,
+            makeLiveVADSession: { _, _, _, runID in FailingFlushLiveVAD(segmentationRunID: runID) })
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let h = ApplicationHarness(root: root, provider: provider)
+        h.start()
+        try await h.hello()
+        try await h.replaceSettings(engineTestSettings(), expectedRevision: nil)
+        await h.awaitModels()
+        guard case let .recordingStart(started) = try await h.call(
+            "recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
+        ) else { throw TestTimeout(description: "recording.start returned no session") }
+        try await #require(h.capture.session).appendSpeech(seconds: 2)
+        do {
+            try await gate.waitUntilEntered()
+            // The failed live VAD flush retires the worker, so finalization can finish while ASR is still blocked.
+            try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
+            let finalized = try await h.waitForSession(status: .finalized)
+            #expect(finalized.sessionID == started.sessionID)
+            await h.app.core.processingCoordinator.waitUntilIdle()
+            await h.transport.drain()
+            let busy = try #require(h.outputs.compactMap { output -> EngineState? in
+                if case let .state(state) = output.event { state } else { nil }
+            }.last)
+            #expect(busy.presentation.recordingStartDisabledReason == "文字起こしの確定処理中は録音を開始できません" && busy.queue.isEmpty && busy.recording == nil)
+        } catch {
+            await gate.release()
+            _ = try? await h.shutdown()
+            throw error
+        }
+        await gate.release()
+        await h.app.core.liveCoordinator.cancelAndWait(sessionIDs: [])
+        await h.transport.drain()
+        let finalState = try #require(h.outputs.compactMap { output -> EngineState? in
+            if case let .state(state) = output.event { state } else { nil }
+        }.last)
+        #expect(finalState.presentation.recordingStartDisabledReason == nil)
+        _ = try await h.shutdown()
+    }
+
     @Test(.timeLimit(.minutes(10)))
     fileprivate func shutdownDeadlineResolvesActiveReprocessWhilePreparationWaits() async throws {
         let gate = UncancellableGate()
         let preparationGate = UncancellableGate()
-        let provider = GatedInferenceProvider(gate: gate, holdCall: 3)
+        let provider = GatedInferenceProvider(gate: gate, holdCall: 3,
+            makeLiveVADSession: { _, _, _, runID in FakeLiveVAD(segmentationRunID: runID) })
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = ApplicationHarness(
