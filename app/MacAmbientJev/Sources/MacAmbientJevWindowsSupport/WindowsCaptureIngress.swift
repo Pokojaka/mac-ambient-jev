@@ -163,6 +163,8 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
     private let strides: UnsafeMutablePointer<Int>
     private var channelPointersInitialized = false
 
+    // .max (the default) is unrestricted; reconnect candidates use their deadline.
+    private let reconnectPacketQPCUpperBound = Atomic<UInt64>(.max)
     private let failureCode = Atomic<Int32>(WindowsCaptureIngressFailure.none.rawValue)
     private let nativeError = Atomic<Int32>(0)
     private let heartbeatMillis = Atomic<Int64>(0)
@@ -253,6 +255,10 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
         channelPointers.deallocate()
         strides.deinitialize(count: channels)
         strides.deallocate()
+    }
+
+    func setReconnectPacketQPCUpperBound(_ qpc100ns: UInt64) {
+        reconnectPacketQPCUpperBound.store(qpc100ns, ordering: .relaxed)
     }
 
     public var failure: WindowsCaptureIngressFailure? {
@@ -626,7 +632,8 @@ public final class WindowsCaptureIngress: @unchecked Sendable {
             return .nativeTimestampError
         }
         guard packet.qpc100ns >= epochQPC100ns else { return .beforeEpoch }
-        guard let frame = frameForQPC(packet.qpc100ns) else { return .unrepresentable }
+        guard packet.qpc100ns <= reconnectPacketQPCUpperBound.load(ordering: .relaxed),
+              let frame = frameForQPC(packet.qpc100ns) else { return .unrepresentable }
         if let previousQPC100ns, packet.qpc100ns < previousQPC100ns {
             return .regression(frame: frame)
         }
