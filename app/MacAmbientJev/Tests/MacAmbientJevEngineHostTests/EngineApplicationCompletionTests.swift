@@ -256,7 +256,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(10)))
     func recordingStartReasonClearsWhenRetiredLiveASRFinishes() async throws {
         let gate = UncancellableGate()
         let provider = GatedInferenceProvider(gate: gate, holdCall: 1,

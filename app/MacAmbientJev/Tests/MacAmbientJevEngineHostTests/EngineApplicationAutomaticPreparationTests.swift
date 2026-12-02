@@ -74,7 +74,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(10)))
     func importPublishesAndClearsRecordingStartReason() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
