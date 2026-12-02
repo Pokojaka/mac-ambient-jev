@@ -179,6 +179,7 @@ public sealed record EngineProgressPayload(
 [WireObject]
 public sealed record EnginePresentationState(
     [property: WireMember("recording_status_text")] string RecordingStatusText,
+    [property: WireMember("recording_start_disabled_reason", IsNullable = true)] string? RecordingStartDisabledReason,
     [property: WireMember("recording_tone")] EngineRecordingTone RecordingTone,
     [property: WireMember("preparation_phase")] EnginePreparationPhase PreparationPhase,
     [property: WireMember("preparation_status_text", IsNullable = true)] string? PreparationStatusText,
@@ -194,6 +195,7 @@ public sealed record EnginePresentationState(
     public void Validate(string path)
     {
         WireCheck.Nonempty(RecordingStatusText, path + ".recording_status_text");
+        WireCheck.OptionalNonempty(RecordingStartDisabledReason, path + ".recording_start_disabled_reason");
         var preparationRequiresStatusText = PreparationPhase is EnginePreparationPhase.Preparing or EnginePreparationPhase.Failed;
         WireCheck.Require(
             (PreparationStatusText is not null) == preparationRequiresStatusText,

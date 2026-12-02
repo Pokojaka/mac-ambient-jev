@@ -240,6 +240,9 @@ struct SavedSessionsView: View {
         if case .corrupted = session.processingStatus { return "文字起こしデータが破損しているため書き出せません" }
         if !session.hasActiveTranscript { return "文字起こしがないため書き出せません" }
         if session.audioSource == nil { return "保存済み音声を使えないため書き出せません" }
+        if case .recordedPCM? = session.audioSource {
+            return SessionExportError.recordingNotCompacted.localizedDescription
+        }
         return nil
     }
 

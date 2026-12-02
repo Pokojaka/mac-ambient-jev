@@ -98,6 +98,69 @@ public sealed partial class ShellStoreTests
         Assert.True(vm.RevealExportFolder.CanExecute(null)); vm.RevealExportFolder.Execute(null); await vm.RevealExportFolder.Execution!; Assert.Equal(exportPath, revealer.RequestedPath);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsSavePreservesDestinationChosenInSavedSessions(bool editDestination)
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        const string folder = "folder", session = "session", destination = @"D:\export";
+        var initial = store.State.ConfirmedSettings!;
+        var automaticExport = !initial.Settings.AutomaticExport;
+        Assert.Null(initial.Settings.ExportDestinationPath);
+        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+        var select = store.SelectSavedSessionAsync(inspection);
+        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(inspection));
+        Assert.True(await select);
+
+        var export = store.SaveExportDestinationAndExportAsync(folder, destination);
+        var saveDestination = await engine.NextRequestAsync();
+        var proposed = Assert.IsType<EngineCommand.SettingsReplace>(saveDestination.Command).Payload;
+        Assert.Equal(initial.Revision, proposed.ExpectedRevision);
+        Assert.Equal(destination, proposed.Settings.ExportDestinationPath);
+        var saved = SettingsResult(initial.Revision.Value + 1, proposed.Settings);
+        if (editDestination)
+        {
+            var pendingDraft = store.State.SettingsDraft!;
+            await store.SetSettingsDraftAsync(pendingDraft with { AutomaticExport = automaticExport, ExportDestinationPath = @"D:\draft" });
+        }
+        saveDestination.Complete(new EngineResult.SettingsReplace(saved));
+        var request = await engine.NextRequestAsync();
+        if (request.Command is EngineCommand.SessionInspect)
+        {
+            request.Complete(new EngineResult.SessionInspect(inspection));
+            request = await engine.NextRequestAsync();
+        }
+        Assert.Equal(destination, Assert.IsType<EngineCommand.SessionExport>(request.Command).Payload.DestinationPath);
+        const string bundle = destination + @"\session";
+        request.Complete(new EngineResult.SessionExport(new EngineExportResult(session, bundle)));
+        Assert.True(await export);
+        Assert.Equal(destination, store.State.ConfirmedSettings!.Settings.ExportDestinationPath);
+
+        var draft = store.State.SettingsDraft!;
+        if (!editDestination)
+        {
+            // Opening Settings hydrates the current store draft; change only an unrelated option.
+            await store.SetSettingsDraftAsync(draft with { AutomaticExport = automaticExport });
+        }
+        var commit = store.CommitSettingsAsync();
+        request = await engine.NextRequestAsync();
+        if (request.Command is EngineCommand.SessionInspect)
+        {
+            request.Complete(new EngineResult.SessionInspect(inspection with { ExportPath = bundle }));
+            request = await engine.NextRequestAsync();
+        }
+        var committed = Assert.IsType<EngineCommand.SettingsReplace>(request.Command).Payload;
+        request.Complete(new EngineResult.SettingsReplace(SettingsResult(saved.Revision.Value + 1, committed.Settings)));
+        Assert.True(await commit);
+        Assert.Equal(saved.Revision, committed.ExpectedRevision);
+        Assert.Equal(editDestination ? @"D:\draft" : destination, committed.Settings.ExportDestinationPath);
+        Assert.Equal(automaticExport, committed.Settings.AutomaticExport);
+        Assert.Equal(editDestination ? @"D:\draft" : destination, store.State.ConfirmedSettings!.Settings.ExportDestinationPath);
+    }
+
     [Fact]
     public async Task ExportIsSentWhileBackgroundInspectionIsPending()
     {

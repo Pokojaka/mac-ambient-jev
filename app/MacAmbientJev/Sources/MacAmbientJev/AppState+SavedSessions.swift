@@ -161,7 +161,9 @@ extension AppState {
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             }
         } catch {
-            savedSessionOperations.failExport(sessionID: sessionID, message: error.localizedDescription)
+            savedSessionOperations.recordExportRevealFailure(
+                sessionID: sessionID, folder: folder, message: error.localizedDescription
+            )
         }
     }
 
@@ -187,6 +189,7 @@ extension AppState {
     }
 
     func export(_ session: SavedSession) async {
+        let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session,
             isMaintainingStorage: processingQueue.isMaintainingStorage
@@ -196,8 +199,8 @@ extension AppState {
         case .blocked(let message):
             processingStatusText = "書き出せませんでした: \(message)"
             return
-        case .ready:
-            break
+        case .ready(let started):
+            attempt = started
         }
         do {
             let folder = try await exportDestination.withAccess { directory in
@@ -208,11 +211,12 @@ extension AppState {
                     )
                 }.value
             }
-            savedSessionOperations.completeExport(sessionID: session.sessionID, folder: folder)
+            guard savedSessionOperations.completeExport(attempt, folder: folder) else { return }
             processingStatusText = "「\(folder.lastPathComponent)」に書き出しました"
         } catch {
-            savedSessionOperations.failExport(sessionID: session.sessionID, message: error.localizedDescription)
-            processingStatusText = "書き出せませんでした: \(error.localizedDescription)"
+            let message = error.localizedDescription
+            guard savedSessionOperations.failExport(attempt, message: message) else { return }
+            processingStatusText = "書き出せませんでした: \(message)"
         }
     }
 

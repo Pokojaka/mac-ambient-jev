@@ -3,6 +3,7 @@ import Testing
 import MacAmbientJevCore
 import MacAmbientJevEngineProtocol
 @testable import MacAmbientJevEngineHost
+@testable import MacAmbientJevPipeline
 
 private actor ImportGate {
     private var didEnter = false
@@ -19,7 +20,7 @@ private actor ImportGate {
     }
 
     func waitUntilEntered() async {
-        guard !didEnter else { return }
+        guard !didEnter && !released else { return }
         await withCheckedContinuation { enteredWaiter = $0 }
     }
 
@@ -27,6 +28,8 @@ private actor ImportGate {
         released = true
         releaseWaiter?.resume()
         releaseWaiter = nil
+        enteredWaiter?.resume()
+        enteredWaiter = nil
     }
 }
 
@@ -69,6 +72,49 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
                 if case let .state(state) = output.event { predicate(state) } else { false }
             }
         }
+    }
+
+    @Test(.timeLimit(.minutes(10)))
+    func importPublishesAndClearsRecordingStartReason() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let importGate = ImportGate()
+        let h = ApplicationHarness(root: root, importRetainedSession: { audioURL, importer in
+            await importGate.pause()
+            return try importer.importRetainedSession(audioURL: audioURL)
+        })
+        h.start()
+        try await h.hello()
+        try await h.replaceSettings(engineTestSettings(), expectedRevision: nil)
+        await h.awaitModels()
+        let audio = root.appending(path: "reason-import.wav")
+        try Data("fake wav".utf8).write(to: audio)
+        let encodedPath = String(decoding: try JSONEncoder().encode(audio.path), as: UTF8.self)
+        async let importing: EngineResult = { @MainActor in
+            do { return try await h.call("session.import", payload: "{\"input_path\":\(encodedPath)}") }
+            catch { await importGate.release(); throw error }
+        }()
+        await importGate.waitUntilEntered()
+        let importReason = "音声ファイルを読み込んでいるため録音を開始できません"
+        await h.transport.drain()
+        let importingOutputs = Result { try h.outputs }
+        await importGate.release()
+        guard case let .sessionImport(imported) = try await importing else {
+            Issue.record("session.import did not return a session")
+            _ = try await h.shutdown()
+            return
+        }
+        let importingState = try #require(try importingOutputs.get().compactMap { if case let .state(state) = $0.event { state } else { nil } }.last)
+        #expect(importingState.presentation.recordingStartDisabledReason == importReason)
+        await h.app.core.processingCoordinator.waitUntilIdle()
+        let finalized = try #require(try await h.sessions().first)
+        #expect(finalized.status == .finalized && finalized.sessionID == imported.sessionID)
+        await h.transport.drain()
+        let idleState = try #require(h.outputs.compactMap { output -> EngineState? in
+            if case let .state(state) = output.event { state } else { nil }
+        }.last)
+        #expect(idleState.presentation.recordingStartDisabledReason == nil && idleState.queue.isEmpty && idleState.recording == nil)
+        _ = try await h.shutdown()
     }
 
     @Test func recordingWorksWhileModelsPrepareAndFinalizationRunsOnceTheyAreReady() async throws {

@@ -92,7 +92,7 @@ struct EngineProtocolCorpusTests {
         let unknownResultEnum = #"{"version":1,"sequence":"1","request_id":"1","event":"completed","payload":{"command":"session.list","result":{"sessions":[{"folder_id":"f","session_id":"s","status":"future","error":null}],"next_cursor":null}}}"#
         let camelCaseAlias = #"{"version":1,"requestId":"1","command":"hello","payload":{}}"#
         let wrongRequestVersion = #"{"version":2,"request_id":"1","command":"hello","payload":{}}"#
-        let wrongOutputVersion = #"{"version":2,"sequence":"1","request_id":null,"event":"state","payload":{"revision":"1","screen":"idle","setup":"ready","recovery":"completed","recording":null,"queue":[],"failures":[],"presentation":{"recording_status_text":"待機中","recording_tone":"neutral","preparation_phase":"idle","preparation_status_text":null,"recovery_status_text":null,"processing_status_text":null,"live_failure_notices":[],"silence_warning_active":false,"silence_warning_text":null,"audio_gap_count":0,"audio_gap_text":null,"processing_indicator":"idle"}}}"#
+        let wrongOutputVersion = #"{"version":2,"sequence":"1","request_id":null,"event":"state","payload":{"revision":"1","screen":"idle","setup":"ready","recovery":"completed","recording":null,"queue":[],"failures":[],"presentation":{"recording_start_disabled_reason":null,"recording_status_text":"待機中","recording_tone":"neutral","preparation_phase":"idle","preparation_status_text":null,"recovery_status_text":null,"processing_status_text":null,"live_failure_notices":[],"silence_warning_active":false,"silence_warning_text":null,"audio_gap_count":0,"audio_gap_text":null,"processing_indicator":"idle"}}}"#
 
         #expect(throws: (any Error).self) { try EngineCodec.decodeRequest(Data(unknownCommand.utf8)) }
         #expect(throws: (any Error).self) { try EngineCodec.decodeOutput(Data(unknownEvent.utf8)) }
@@ -244,7 +244,7 @@ private func isNullableField(
         "folder_path", "export_path", "can_reprocess", "can_retry_decisions", "can_export", "metadata",
     ])
     let isPresentationState = has([
-        "recording_status_text", "recording_tone", "preparation_phase", "preparation_status_text",
+        "recording_start_disabled_reason", "recording_status_text", "recording_tone", "preparation_phase", "preparation_status_text",
         "recovery_status_text", "processing_status_text", "live_failure_notices", "silence_warning_active",
         "silence_warning_text", "audio_gap_count", "audio_gap_text", "processing_indicator",
     ])
@@ -269,7 +269,7 @@ private func isNullableField(
     if key == "error", isSessionSummary { return true }
     if key == "export_path", isSessionSummary { return true }
     if key == "path" || key == "device_id", has(["domain", "code", "message", "path", "device_id"]) { return true }
-    if ["preparation_status_text", "recovery_status_text", "processing_status_text", "silence_warning_text", "audio_gap_text"].contains(key),
+    if ["preparation_status_text", "recording_start_disabled_reason", "recovery_status_text", "processing_status_text", "silence_warning_text", "audio_gap_text"].contains(key),
        isPresentationState { return true }
     if key == "recording", has(["revision", "screen", "setup", "recovery", "recording", "queue", "failures", "presentation"]) { return true }
     if key == "default_device_id", has(["source", "devices", "default_device_id"]) { return true }

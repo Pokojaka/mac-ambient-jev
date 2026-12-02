@@ -274,6 +274,7 @@ private func sampleFailure() throws -> EngineFailure {
 func engineTestPresentation() throws -> EnginePresentationState {
     try EnginePresentationState(
         recordingStatusText: "待機中",
+        recordingStartDisabledReason: nil,
         recordingTone: .neutral,
         preparationPhase: .ready,
         preparationStatusText: nil,

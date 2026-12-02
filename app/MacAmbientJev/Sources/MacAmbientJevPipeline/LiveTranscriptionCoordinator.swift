@@ -51,6 +51,8 @@ public enum LiveTranscriptionEvent: Sendable, Equatable {
     case vadFailed(UUID, String)
     /// Live recognition is off because the models are not ready; finalization covers the session.
     case waitingForModels(UUID)
+    /// The live ASR worker and queue are idle, including completion of retired tasks.
+    case asrDrained
 }
 
 @MainActor
@@ -500,6 +502,7 @@ public final class LiveTranscriptionCoordinator {
     }
 
     private func drain(sessionID: UUID, taskID: UUID) async {
+        let effects = requiredEffects
         defer {
             retiredASRTasks[taskID] = nil
             retiredASRTaskSessionIDs[taskID] = nil
@@ -509,8 +512,8 @@ public final class LiveTranscriptionCoordinator {
                 thermalSuspensions.remove(sessionID)
                 gatedSessions.remove(sessionID)
             }
+            if isASRIdle { effects.liveDidChange(.asrDrained) }
         }
-        let effects = requiredEffects
         await effects.awaitIdleRelease()
         guard !Task.isCancelled, asrTaskIDs[sessionID] == taskID else { return }
 

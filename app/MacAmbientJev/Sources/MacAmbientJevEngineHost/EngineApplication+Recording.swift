@@ -17,22 +17,7 @@ extension EngineApplicationCore: EngineRecordingHandling {
     func start(_ payload: EngineRecordingStartPayload, context: EngineRequestContext) async throws -> EngineSessionPayload {
         _ = try requireSettings(stage: .capture)
         _ = try requireConfiguredInference(stage: .capture)
-        guard !isShuttingDown else {
-            throw EngineFailures.commandError(.cancelled, "終了処理中のため録音を開始できません", stage: .capture)
-        }
-        guard recording.phase == .idle else {
-            throw EngineFailures.commandError(.busy, "録音または取り込みを実行中です", stage: .capture, recoveryAction: .retry)
-        }
-        guard !processingQueue.isMaintainingStorage else {
-            throw EngineFailures.commandError(
-                .busy, "起動時の保存データの整理と復旧が終わるまで録音を開始できません", stage: .capture, recoveryAction: .retry
-            )
-        }
-        guard !hasRunnableOrRunningProcessing else {
-            throw EngineFailures.commandError(
-                .busy, "文字起こしの文字起こし処理が実行中のため録音を開始できません", stage: .capture, recoveryAction: .retry
-            )
-        }
+        if let blocker = recordingStartBlocker { throw blocker }
 
         // Claim the recording before the first suspension so a second start sees a busy engine.
         presentation.isSilent = false
@@ -57,6 +42,30 @@ extension EngineApplicationCore: EngineRecordingHandling {
         startAttempt = nil
         if let error = attempt?.error { throw error }
         return try EngineSessionPayload(sessionID: EngineFailures.wireID(sessionID))
+    }
+
+    var recordingStartBlocker: EngineCommandError? {
+        if isShuttingDown {
+            return EngineFailures.commandError(.cancelled, "終了処理中のため録音を開始できません", stage: .capture)
+        }
+        if recording.phase != .idle {
+            let message = recording.phase == .importing
+                ? "音声ファイルを読み込んでいるため録音を開始できません"
+                : "録音または取り込みを実行中です"
+            return EngineFailures.commandError(.busy, message, stage: .capture, recoveryAction: .retry)
+        }
+        if processingQueue.isMaintainingStorage {
+            return EngineFailures.commandError(
+                .busy, "起動時の保存データの整理と復旧が終わるまで録音を開始できません", stage: .capture,
+                recoveryAction: .retry
+            )
+        }
+        if hasRunnableOrRunningProcessing {
+            return EngineFailures.commandError(
+                .busy, "文字起こしの確定処理中は録音を開始できません", stage: .capture, recoveryAction: .retry
+            )
+        }
+        return nil
     }
 
     func stop(_ payload: EngineSessionPayload, context: EngineRequestContext) async throws -> EngineSessionPayload {
@@ -535,6 +544,8 @@ extension EngineApplicationCore: LiveTranscriptionEffects {
         switch event {
         case .started, .vadProgress, .thermal:
             break
+        case .asrDrained:
+            stateDidChange()
         case let .waitingForModels(sessionID):
             guard recording.sessionID == sessionID else { return }
             presentation.processingStatusText = ModelPreparationStatus.waitingForModelsText

@@ -120,6 +120,7 @@ public actor NativeSessionProcessor {
     private var liveASRSessions: [UUID: LiveASRSession] = [:]
     private var liveContentPrioritySessions: [UUID: LiveContentPrioritySession] = [:]
     private var startingLiveSessions: Set<UUID> = []
+    private var liveStartupWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var activeFinalizations: Set<UUID> = []
     private var activeDecisionRetries: Set<UUID> = []
 
@@ -162,7 +163,10 @@ public actor NativeSessionProcessor {
               startingLiveSessions.insert(sessionID).inserted else {
             throw NativeSessionProcessorError.sessionProcessingInProgress
         }
-        defer { startingLiveSessions.remove(sessionID) }
+        defer {
+            startingLiveSessions.remove(sessionID)
+            liveStartupWaiters.removeValue(forKey: sessionID)?.resume()
+        }
         let sessionLayout = try layout(for: sessionID)
         let writer = try SessionWriter(sessionURL: sessionLayout.sessionURL)
         let opened = try await openGeneration(
@@ -511,8 +515,7 @@ public actor NativeSessionProcessor {
         onUpdate: @escaping UpdateHandler,
         onGenerationOpened: @escaping GenerationOpenedHandler
     ) async -> SessionProcessingResult {
-        guard !startingLiveSessions.contains(sessionID), !activeDecisionRetries.contains(sessionID),
-              activeFinalizations.insert(sessionID).inserted else {
+        guard !activeDecisionRetries.contains(sessionID), activeFinalizations.insert(sessionID).inserted else {
             let (rows, message) = rowsForFailure(
                 layout: nil, sessionID: sessionID,
                 message: NativeSessionProcessorError.sessionProcessingInProgress.localizedDescription
@@ -525,6 +528,11 @@ public actor NativeSessionProcessor {
             )
         }
         defer { activeFinalizations.remove(sessionID) }
+        if startingLiveSessions.contains(sessionID) {
+            await withCheckedContinuation { continuation in
+                liveStartupWaiters[sessionID] = continuation
+            }
+        }
         var resolvedLayout: SessionLayout?
         var loadedManifest: SessionManifest?
         do {

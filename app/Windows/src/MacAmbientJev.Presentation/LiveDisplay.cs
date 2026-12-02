@@ -88,7 +88,7 @@ public sealed partial class LiveViewModel
         get
         {
             if (StartRecording.CanExecute(null)) return null;
-            var state = Snapshot;
+            var state = Context.Store.State;
             if (_selectedSource is not EngineSource source) return "音声ソースを選択してください";
             if (state.Capabilities is { } capabilities && !capabilities.Sources.Contains(source)) return "この音声ソースは利用できません";
             if (StartRecording.Execution is { IsCompleted: false } || state.IsPending(EngineCommandName.RecordingStart))
@@ -100,9 +100,15 @@ public sealed partial class LiveViewModel
             if (_selectedDevice is EngineDevice.Id id &&
                 (state.Devices is not { } devices || devices.Source != source || devices.Devices is null ||
                     !devices.Devices.Any(endpoint => endpoint.ID == id.ID))) return "選択したデバイスは利用できません";
+            if (RecordingStartBlocker(state) is { } blocker) return blocker;
             return EngineReadinessReason(state);
         }
     }
+
+    private static string? RecordingStartBlocker(ShellState state) =>
+        state.IsPending(EngineCommandName.SessionImport)
+            ? "音声ファイルを読み込んでいるため録音を開始できません"
+            : state.Engine?.Presentation.RecordingStartDisabledReason;
 
     private void ReconcileDisplay(object? sender, EventArgs args)
     {

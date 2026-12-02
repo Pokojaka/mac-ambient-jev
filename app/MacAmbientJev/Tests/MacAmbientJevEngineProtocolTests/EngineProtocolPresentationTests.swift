@@ -157,6 +157,7 @@ private struct PresentationInput {
     func make() throws -> EnginePresentationState {
         try EnginePresentationState(
             recordingStatusText: recordingStatusText,
+            recordingStartDisabledReason: nil,
             recordingTone: recordingTone,
             preparationPhase: preparationPhase,
             preparationStatusText: preparationStatusText,

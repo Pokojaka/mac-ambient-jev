@@ -38,7 +38,7 @@ public enum SessionExportError: Error, LocalizedError, Equatable {
         case .audioUnavailable:
             "保存済み音声を使えないため書き出せません"
         case .recordingNotCompacted:
-            "録音の FLAC 化が終わっていないため書き出せません。文字起こし処理をやり直してください"
+            "録音の FLAC 化が終わっていないため書き出せません"
         case .transcriptCorrupted(let reason):
             "文字起こしデータが破損しているため書き出せません: \(reason)"
         case .noTranscript:

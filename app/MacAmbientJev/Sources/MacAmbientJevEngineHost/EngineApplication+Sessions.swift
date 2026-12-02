@@ -183,16 +183,11 @@ extension EngineApplicationCore: EngineSessionHandling {
                 exportError = nil
             }
 
-            let exportBlockedByMaintenance: Bool
-            if processingQueue.isMaintainingStorage {
-                switch session.audioSource {
-                case .recordedPCM?:
-                    exportBlockedByMaintenance = true
-                default:
-                    exportBlockedByMaintenance = false
-                }
+            let needsFLAC: Bool
+            if case .recordedPCM? = session.audioSource {
+                needsFLAC = true
             } else {
-                exportBlockedByMaintenance = false
+                needsFLAC = false
             }
             let isCorrupted: Bool
             if case .corrupted = session.processingStatus {
@@ -206,15 +201,18 @@ extension EngineApplicationCore: EngineSessionHandling {
                 && session.hasActiveTranscript
                 && session.audioSource != nil
                 && !isCorrupted
-                && !exportBlockedByMaintenance
+                && !needsFLAC
 
+            let status = status(of: session)
             return try EngineSessionSummary(
                 folderID: session.sessionURL.lastPathComponent,
                 sessionID: EngineFailures.wireID(sessionID),
-                status: status(of: session),
+                status: status,
                 error: exportError,
                 displayName: Self.sessionDisplayName(session.createdAt, timeZone: timeZone),
-                statusText: statusText,
+                statusText: needsFLAC && session.hasActiveTranscript && status == .finalized
+                    ? "\(statusText)。\(SessionExportError.recordingNotCompacted.localizedDescription)"
+                    : statusText,
                 folderPath: session.sessionURL.path,
                 exportPath: exportPath,
                 canReprocess: canReprocess,
@@ -581,7 +579,10 @@ extension EngineApplicationCore: EngineSessionHandling {
     }
 
     private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> URL {
-        switch savedSessionOperations.beginExport(session, isMaintainingStorage: processingQueue.isMaintainingStorage) {
+        let attempt: SessionExportAttempt
+        switch savedSessionOperations.beginExport(
+            session, isMaintainingStorage: processingQueue.isMaintainingStorage
+        ) {
         case .alreadyExporting:
             throw EngineFailures.commandError(
                 .busy, "このセッションは書き出し中です", stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
@@ -590,15 +591,15 @@ extension EngineApplicationCore: EngineSessionHandling {
             throw EngineFailures.commandError(
                 .busy, message, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
             )
-        case .ready:
-            break
+        case .ready(let started):
+            attempt = started
         }
         do {
             let folder = try await exportSessionBundle(session, directory)
-            savedSessionOperations.completeExport(sessionID: session.sessionID, folder: folder)
+            savedSessionOperations.completeExport(attempt, folder: folder)
             return folder
         } catch {
-            savedSessionOperations.failExport(sessionID: session.sessionID, message: error.localizedDescription)
+            savedSessionOperations.failExport(attempt, message: error.localizedDescription)
             throw EngineFailures.commandError(
                 from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
             )

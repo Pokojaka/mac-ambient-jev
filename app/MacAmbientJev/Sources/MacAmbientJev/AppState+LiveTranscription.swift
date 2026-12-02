@@ -115,7 +115,7 @@ extension AppState: LiveTranscriptionEffects {
 
     func liveDidChange(_ event: LiveTranscriptionEvent) {
         switch event {
-        case .started:
+        case .started, .asrDrained:
             break
         case .startFailed(let sessionID, let message):
             guard isCurrentRecording(sessionID) else { return }

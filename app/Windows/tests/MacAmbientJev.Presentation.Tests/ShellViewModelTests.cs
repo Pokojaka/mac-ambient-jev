@@ -20,11 +20,60 @@ public sealed partial class ShellStoreTests
         await ChangedTo(store, s => s.IsPending(EngineCommandName.ModelsPrepare));
         Assert.True(live.StartRecording.CanExecute(null)); Assert.False(settings.PrepareModels.CanExecute(null));
         request.Reject(Failure(EngineErrorCode.Busy, "busy", EngineRecoveryAction.Retry)); Assert.False(await pending);
-        var preparing = State(EngineSetupStatus.Ready, 2) with { Presentation = new EnginePresentationState("待機中", EngineRecordingTone.Neutral, EnginePreparationPhase.Preparing, "モデルを準備しています", null, null, [], false, null, 0, null, EngineProcessingIndicator.Idle) };
+        var preparing = State(EngineSetupStatus.Ready, 2) with { Presentation = new EnginePresentationState("待機中", null, EngineRecordingTone.Neutral, EnginePreparationPhase.Preparing, "モデルを準備しています", null, null, [], false, null, 0, null, EngineProcessingIndicator.Idle) };
         engine.EmitBatch(new EngineOutput(1, new EngineID(2), null, new EngineEvent.State(preparing)));
         await ChangedTo(store, s => s.Engine?.Presentation.PreparationPhase == EnginePreparationPhase.Preparing);
         Assert.True(live.StartRecording.CanExecute(null)); Assert.False(settings.PrepareModels.CanExecute(null));
     }
+    [Fact]
+    public async Task StartRecordingIsDisabledWhileAudioImportIsPending()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context);
+        Assert.True(live.StartRecording.CanExecute(null));
+
+        var importing = store.ImportAudioAsync(@"C:\audio\long-recording.wav");
+        var request = await engine.NextRequestAsync();
+        Assert.IsType<EngineCommand.SessionImport>(request.Command);
+        await ChangedTo(store, state => state.IsPending(EngineCommandName.SessionImport));
+        var canStartDuringImport = live.StartRecording.CanExecute(null);
+        var disabledReasonDuringImport = live.StartDisabledReason;
+        request.Complete(new EngineResult.SessionImport(new EngineSessionPayload("imported-session")));
+        Assert.True(await importing);
+
+        Assert.False(canStartDuringImport, "Start is enabled while the engine is still importing audio.");
+        Assert.Equal("音声ファイルを読み込んでいるため録音を開始できません", disabledReasonDuringImport);
+    }
+
+    [Fact]
+    public async Task StartRecordingIsDisabledWhileStoppedRecordingIsFinalizing()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context);
+        Assert.True(live.StartRecording.CanExecute(null));
+
+        // After Stop has replied, the recording is gone but its finalization is running.
+        var idle = store.State.Engine!;
+        var finalizing = idle with
+        {
+            Revision = new EngineID(2),
+            Screen = EngineScreen.Finalizing,
+            Queue = [new EngineQueuedOperation("stopped-session", EngineStage.Finalization)],
+            Presentation = idle.Presentation with { ProcessingIndicator = EngineProcessingIndicator.Running, RecordingStartDisabledReason = "文字起こしの確定処理中は録音を開始できません" }
+        };
+        EmitSessionState(engine, finalizing);
+        await ChangedTo(store, state => state.Engine?.Revision == finalizing.Revision);
+
+        Assert.False(live.StartRecording.CanExecute(null), "Start is enabled while the engine is finalizing the stopped recording.");
+        Assert.Equal("文字起こしの確定処理中は録音を開始できません", live.StartDisabledReason);
+        var modelHeld = finalizing with { Revision = new EngineID(3), Recovery = EngineRecoveryStatus.Running, Presentation = finalizing.Presentation with { ProcessingIndicator = EngineProcessingIndicator.Idle, RecordingStartDisabledReason = null } };
+        EmitSessionState(engine, modelHeld);
+        await ChangedTo(store, state => state.Engine?.Revision == modelHeld.Revision);
+        Assert.True(live.StartRecording.CanExecute(null));
+    }
+
     [Fact]
     public async Task CanExecuteTracksPendingAndPhase()
     {

@@ -661,10 +661,9 @@ extension EngineApplicationCore: EngineSettingsHandling {
             if let removed = gateway.remove() { await removed.releaseIdleResources() }
             modelsPrepared = false
             automaticPreparationFailed = false
-            if modelPreparationFailure == nil {
-                presentation.preparationPhase = .idle
-                presentation.preparationStatusText = nil
-            }
+            modelPreparationFailure = nil
+            presentation.preparationPhase = .idle
+            presentation.preparationStatusText = nil
             configureInference()
             prepareModels()
         }
