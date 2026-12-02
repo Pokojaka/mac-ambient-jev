@@ -244,6 +244,17 @@ public sealed class SettingsViewModel : ScreenViewModel
     public EngineSettings? Draft => Snapshot.SettingsDraft; public EngineSettingsResult? Confirmed => Snapshot.ConfirmedSettings;
     public ShellSettingsStatus Status => Snapshot.SettingsStatus; public bool HasConflict => Snapshot.SettingsConflict;
     public EngineCapabilities? Capabilities => Snapshot.Capabilities;
+    public bool CanOpenSettings
+    {
+        get
+        {
+            var store = Context.Store;
+            return Snapshot.Capabilities is not null && store.Initialization.IsCompleted &&
+                // Check live state so a throttled UI refresh cannot leave stale click availability.
+                store.State is { Capabilities: not null, Phase: ShellPhase.Running or ShellPhase.EngineFailed } state &&
+                !state.IsPending(EngineCommandName.SettingsReplace);
+        }
+    }
     public string Title => "設定"; public string GeneralTab => "一般"; public string DiagnosticsTab => "診断";
     public string PrepareLabel => "モデルを準備";
     public string? AutomaticInputVolume => Capabilities?.AutomaticInputVolume switch

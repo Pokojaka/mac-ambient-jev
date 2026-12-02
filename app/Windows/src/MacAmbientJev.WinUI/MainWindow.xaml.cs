@@ -232,14 +232,13 @@ public sealed partial class MainWindow : Window
 
     private async void OnSettingsClick(object sender, RoutedEventArgs args)
     {
-        if (_closeStarted || _settingsDialog is not null || _deviceLostDialogInFlight) return;
+        if (SettingsToOpen is not { } settings) return;
         try
         {
             var context = _context ?? throw new InvalidOperationException("The settings context is unavailable.");
-            var settings = _settings ?? throw new InvalidOperationException("The settings view model is unavailable.");
             var diagnostics = _diagnostics ?? throw new InvalidOperationException("The diagnostics view model is unavailable.");
             var dialog = new SettingsDialog(context, settings, diagnostics, new WindowsPathPicker(this), _log.Directory, _log.Path, new ExplorerFolderRevealer()) { XamlRoot = Root.XamlRoot };
-            _settingsDialog = dialog; SettingsButton.IsEnabled = false; await dialog.ShowAsync();
+            _settingsDialog = dialog; RefreshSettingsButton(); await dialog.ShowAsync();
         }
         catch (Exception exception) { await ReportFailureAsync(exception); }
         finally
@@ -252,9 +251,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void RefreshSettingsButton() => SettingsButton.IsEnabled = !_closeStarted && _settingsDialog is null && !_deviceLostDialogInFlight &&
-        _context is { State.Capabilities: not null } && _store is
-        { Initialization.IsCompleted: true, State: { Capabilities: not null, Phase: ShellPhase.Running or ShellPhase.EngineFailed } };
+    private SettingsViewModel? SettingsToOpen => !_closeStarted && _settingsDialog is null && !_deviceLostDialogInFlight &&
+        _settings is { CanOpenSettings: true } settings ? settings : null;
+
+    private void RefreshSettingsButton() => SettingsButton.IsEnabled = SettingsToOpen is not null;
 
     private async void OnSavedSessionsClosed(object sender, WindowEventArgs args)
     {
