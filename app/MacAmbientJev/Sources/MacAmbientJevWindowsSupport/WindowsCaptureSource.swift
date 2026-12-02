@@ -703,7 +703,9 @@ public final class WindowsCaptureSource {
                 guard let firstBufferTime = candidateIngress.firstBufferTime else {
                     preconditionFailure("A ready candidate must have a first-buffer time")
                 }
-                await resumeCandidate(candidateSegment, firstBufferTime: firstBufferTime)
+                await resumeCandidate(
+                    candidateSegment, ingress: candidateIngress, firstBufferTime: firstBufferTime
+                )
                 if case .running = state {
                     try await pollActiveSegment()
                 }
@@ -810,7 +812,9 @@ public final class WindowsCaptureSource {
             await expireDeviceWait(deadlineQPC100ns: deadlineQPC100ns)
             return
         case .reopen(let candidateID):
-            try await openReconnectCandidate(endpointID: candidateID)
+            try await openReconnectCandidate(
+                endpointID: candidateID, deadlineQPC100ns: deadlineQPC100ns
+            )
         }
     }
 
@@ -883,13 +887,10 @@ public final class WindowsCaptureSource {
         return true
     }
 
-    private func openReconnectCandidate(endpointID: String) async throws {
+    private func openReconnectCandidate(
+        endpointID: String, deadlineQPC100ns: UInt64
+    ) async throws {
         if try reconnectQPCDeadlineHasPassed() {
-            guard let deadlineQPC100ns else {
-                throw WindowsCaptureAdapterError.invalidConfiguration(
-                    "Windows capture reconnect deadline is missing"
-                )
-            }
             await expireDeviceWait(deadlineQPC100ns: deadlineQPC100ns)
             return
         }
@@ -904,11 +905,6 @@ public final class WindowsCaptureSource {
             let error = WindowsCaptureAdapterError.native(operation: operation, code: code)
             lastReopenError = error.localizedDescription
             if try reconnectQPCDeadlineHasPassed() {
-                guard let deadlineQPC100ns else {
-                    throw WindowsCaptureAdapterError.invalidConfiguration(
-                        "Windows capture reconnect deadline is missing"
-                    )
-                }
                 await expireDeviceWait(deadlineQPC100ns: deadlineQPC100ns)
                 return
             }
@@ -930,11 +926,6 @@ public final class WindowsCaptureSource {
                     throw WindowsCaptureAdapterError.combined(cleanupErrors)
                 }
                 if try reconnectQPCDeadlineHasPassed() {
-                    guard let deadlineQPC100ns else {
-                        throw WindowsCaptureAdapterError.invalidConfiguration(
-                            "Windows capture reconnect deadline is missing"
-                        )
-                    }
                     await expireDeviceWait(deadlineQPC100ns: deadlineQPC100ns)
                 }
                 return
@@ -989,6 +980,7 @@ public final class WindowsCaptureSource {
         }
         defer { reportGapDiagnostics(candidate) }
         if try await fenceUnassignedDeviceIfQPCDeadlinePassed(openedDevice) { return }
+        candidateIngress.setReconnectPacketQPCUpperBound(deadlineQPC100ns)
 
         do {
             try openedDevice.start(ingress: candidateIngress)
@@ -1019,11 +1011,6 @@ public final class WindowsCaptureSource {
                 )
             }
             if try reconnectQPCDeadlineHasPassed() {
-                guard let deadlineQPC100ns else {
-                    throw WindowsCaptureAdapterError.invalidConfiguration(
-                        "Windows capture reconnect deadline is missing"
-                    )
-                }
                 await expireDeviceWait(deadlineQPC100ns: deadlineQPC100ns)
                 return
             }
@@ -1069,10 +1056,9 @@ public final class WindowsCaptureSource {
         ingress = candidateIngress
 
         guard let currentPolicy = reconnectPolicy,
-              case .waiting(_, _, let waitingDeadline) = currentPolicy.state,
-              let deadlineQPC100ns else {
+              case .waiting(_, _, let waitingDeadline) = currentPolicy.state else {
             throw WindowsCaptureAdapterError.invalidConfiguration(
-                "Windows capture reconnect policy or deadline is not waiting"
+                "Windows capture reconnect policy is not waiting"
             )
         }
         let now = clock.now()
@@ -1080,7 +1066,9 @@ public final class WindowsCaptureSource {
             guard let firstBufferTime = candidateIngress.firstBufferTime else {
                 preconditionFailure("A ready candidate must have a first-buffer time")
             }
-            await resumeCandidate(candidate, firstBufferTime: firstBufferTime)
+            await resumeCandidate(
+                candidate, ingress: candidateIngress, firstBufferTime: firstBufferTime
+            )
             if case .running = state {
                 try await pollActiveSegment()
             }
@@ -1112,7 +1100,10 @@ public final class WindowsCaptureSource {
         }
     }
 
-    private func resumeCandidate(_ candidate: Segment, firstBufferTime: TimeInterval) async {
+    private func resumeCandidate(
+        _ candidate: Segment, ingress candidateIngress: WindowsCaptureIngress,
+        firstBufferTime: TimeInterval
+    ) async {
         guard case .waitingForDevice = state,
               let currentPolicy = reconnectPolicy else { return }
         var policy = currentPolicy
@@ -1125,6 +1116,7 @@ public final class WindowsCaptureSource {
             }
             return
         }
+        candidateIngress.setReconnectPacketQPCUpperBound(.max)
         reconnectPolicy = policy
         latestDrain = candidate.drain
         lastSampleRate = candidate.sampleRate

@@ -162,6 +162,37 @@ public sealed partial class ShellStoreTests
     }
 
     [Fact]
+    public async Task SettingsCannotOpenWhileSavingExportDestination()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var settings = new SettingsViewModel(context);
+        const string folder = "folder", session = "session", destination = @"D:\export", exportPath = @"D:\export\session";
+        var initial = store.State.ConfirmedSettings!;
+        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+        var selection = store.SelectSavedSessionAsync(inspection);
+        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(inspection));
+        Assert.True(await selection);
+
+        var export = store.SaveExportDestinationAndExportAsync(folder, destination);
+        var replacement = await engine.NextRequestAsync();
+        var proposed = Assert.IsType<EngineCommand.SettingsReplace>(replacement.Command).Payload;
+        await ChangedTo(store, state => state.IsPending(EngineCommandName.SettingsReplace));
+        Assert.False(settings.CanOpenSettings);
+
+        engine.AutoResponse = command => command switch
+        {
+            EngineCommand.SessionInspect => new EngineResult.SessionInspect(inspection),
+            EngineCommand.SessionExport => new EngineResult.SessionExport(new EngineExportResult(session, exportPath)),
+            _ => throw new InvalidOperationException($"Unexpected command: {command.Name}.")
+        };
+        var saved = SettingsResult(initial.Revision.Value + 1, proposed.Settings);
+        replacement.Complete(new EngineResult.SettingsReplace(saved));
+        await ChangedTo(store, state => state.ConfirmedSettings?.Revision == saved.Revision);
+        Assert.True(settings.CanOpenSettings);
+        await export;
+    }
+
+    [Fact]
     public async Task ExportIsSentWhileBackgroundInspectionIsPending()
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);

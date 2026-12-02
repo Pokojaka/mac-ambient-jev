@@ -1305,6 +1305,41 @@ struct WindowsCaptureReconnectTests {
         #expect(checkpoint.committedFrames == 480_512)
     }
 
+    @Test(.timeLimit(.minutes(10)))
+    func manualStopDoesNotPersistGapFromQPCBeyondReconnectDeadline() async throws {
+        let harness = try makeReconnectHarness(
+            source: .systemAudio,
+            selection: .systemDefault,
+            endpoints: [endpoint("render-old", isDefault: true)],
+            formats: ["render-new": ReconnectDeviceFormat(sampleRate: 16_000, channels: 1)],
+            sampleValues: ["render-new": -0.5]
+        )
+        defer { removeReconnectTestDirectory(harness.root) }
+
+        try await harness.source.start()
+        let originalDevice = try #require(harness.factory.openedDevices.first)
+        harness.clock.set(seconds: 100.032)
+        originalDevice.emitHealthError(-11003)
+        harness.factory.endpoints = []
+        await harness.source.poll()
+
+        harness.clock.set(seconds: 101.032)
+        harness.factory.endpoints = [endpoint("render-new", isDefault: true)]
+        harness.factory.startsWithPacketForNextDevice = false
+        await harness.source.poll()
+        let candidate = try #require(harness.factory.openedDevices.last(where: { $0.endpointID == "render-new" }))
+
+        harness.clock.set(seconds: 102.032)
+        candidate.emitPacket(devicePosition: 0, qpc100ns: 1_310_000_000, flags: 0)
+        let result = await harness.source.stop()
+        let checkpoint = try #require(result.checkpoint)
+
+        #expect(checkpoint.committedFrames == 32_512)
+        #expect(checkpoint.gapEvents == [
+            AudioGapEvent(startFrame: 1_024, frameCount: 31_488, reason: .missingCallback)
+        ])
+    }
+
     @Test func preEpochFirstPacketReadAtQPCDeadlineCannotResume() async throws {
         let harness = try makeReconnectHarness(
             source: .systemAudio,
