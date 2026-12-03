@@ -92,6 +92,24 @@ struct WindowsCaptureEnvironmentTests {
         }
     }
 
+    @Test func testAudibleExternalIntersectionWithEmptySets() {
+        #expect(mja_output_any_audible_external([], 0, [], 0) == 0)
+        #expect(mja_output_any_audible_external([1, 2], 2, [], 0) == 0)
+        #expect(mja_output_any_audible_external([], 0, [1, 2], 2) == 0)
+    }
+
+    @Test func testAudibleExternalIntersectionWithDisjointSets() {
+        #expect(mja_output_any_audible_external([1, 3, 5], 3, [2, 4, 6], 3) == 0)
+    }
+
+    @Test func testAudibleExternalIntersectionWithOverlap() {
+        #expect(mja_output_any_audible_external([1, 3, 5], 3, [2, 3, 6], 3) == 1)
+    }
+
+    @Test func testAudibleExternalIntersectionIncludesPIDZero() {
+        #expect(mja_output_any_audible_external([0, 3], 2, [0, 4], 2) == 1)
+    }
+
     @Test func testSnapshotOfMissingStateReportsInvalidParameter() {
         var error: Int32 = 0
         mja_environment_state_snapshot(nil, nil, nil, nil, &error)

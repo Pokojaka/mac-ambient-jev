@@ -150,7 +150,8 @@ int32_t mja_capture_inspect_config(int32_t loopback, mja_capture_config_values *
  * and packet_frames is that packet's total frame count. Packet and health callbacks are serial
  * on the native producer; they must not allocate or block. Health is emitted
  * after each drain-all pass; capture liveness must be checked independently.
- * output_state is -1 unknown, 0 idle, or 1 external output active. error is
+ * output_state is -1 unknown, 0 idle, or 1 external output with a positive
+ * active-session meter peak in the latest environment poll. error is
  * zero when healthy, otherwise a raw HRESULT/Win32 error or custom negative
  * error. stop_join is a callback fence: it returns only after callbacks finish
  * and no further callback can begin. Destroy only after stop_join for a started
@@ -199,6 +200,11 @@ int32_t mja_output_filter_external_pids(
     const mja_process_info *processes, uint32_t process_count,
     uint32_t current_pid,
     uint32_t *external_pids, uint32_t capacity, uint32_t *external_count);
+
+/* Returns 1 when the two sorted PID sets overlap, otherwise 0. */
+int32_t mja_output_any_audible_external(
+    const uint32_t *external, uint32_t external_count,
+    const uint32_t *audible, uint32_t audible_count);
 
 /* Values the environment thread publishes together. Readers take a consistent set without
  * retrying or failing: snapshot always returns the last published set. A NULL state yields

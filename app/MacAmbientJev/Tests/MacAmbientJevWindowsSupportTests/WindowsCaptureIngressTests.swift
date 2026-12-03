@@ -454,6 +454,78 @@ struct WindowsCaptureIngressTests {
         #expect(harness.ingress.failure == .activeOutputStall)
     }
 
+    @Test func testQuietPlaybackStateCyclePreservesPCMAndRestartsActiveWatchdog() throws {
+        // A quiet render session may stop loopback packets, deliver zero PCM, or flag SILENT.
+        let quietPacketFlags: [UInt32?] = [nil, 0, 2]
+        for quietFlags in quietPacketFlags {
+            let harness = try makeIngress(sampleRate: 16_000, loopback: true, ringCapacity: 1_024)
+            harness.ingress.health(watermarkQPC100ns: qpc(0), outputState: 1, error: 0)
+            receive(
+                harness.ingress, samples: [Float](repeating: 0.25, count: 160),
+                frameCount: 160, sampleRate: 16_000
+            )
+
+            for tick in 1...40 {
+                if let quietFlags {
+                    // Match native ordering: drain packets before publishing the health notice.
+                    for period in max(1, (tick - 1) * 10)..<(tick * 10) {
+                        harness.clock.setMillis(10_000 + Int64(period * 10))
+                        receive(
+                            harness.ingress,
+                            samples: quietFlags == 2 ? nil : [Float](repeating: 0, count: 160),
+                            frameCount: 160, sampleRate: 16_000, flags: quietFlags,
+                            devicePosition: UInt64(period * 160),
+                            qpc100ns: qpc(period * 160, sampleRate: 16_000)
+                        )
+                    }
+                }
+                harness.clock.setMillis(10_000 + Int64(tick * 100))
+                harness.ingress.health(
+                    watermarkQPC100ns: qpc(tick * 1_600, sampleRate: 16_000),
+                    outputState: 0, error: 0
+                )
+                #expect(harness.ingress.failure == nil)
+            }
+
+            // Four seconds since the first active notice must not poison the resumed watchdog.
+            harness.ingress.health(
+                watermarkQPC100ns: qpc(64_000, sampleRate: 16_000), outputState: 1, error: 0
+            )
+            #expect(harness.ingress.failure == nil)
+            harness.clock.setMillis(14_100)
+            receive(
+                harness.ingress, samples: [Float](repeating: 0.75, count: 160),
+                frameCount: 160, sampleRate: 16_000,
+                devicePosition: quietFlags == nil ? 160 : 64_000,
+                qpc100ns: qpc(65_600, sampleRate: 16_000)
+            )
+            harness.ingress.health(
+                watermarkQPC100ns: qpc(65_600, sampleRate: 16_000), outputState: 1, error: 0
+            )
+
+            let blocks = drain(harness.ring)
+            #expect(harness.ingress.failure == nil)
+            #expect(harness.sink.lastEndFrame == 65_760)
+            #expect(harness.ring.dropoutCount == 0)
+            #expect(harness.ring.overflowCount == 0)
+            #expect(harness.sink.invalidBufferCount.load(ordering: .relaxed) == 0)
+            #expect(blocks.allSatisfy { $0.gap == nil && $0.gapBefore == nil })
+            #expect(blocks.flatMap(\.samples) == [Float](repeating: 0.25, count: 160)
+                + [Float](repeating: 0, count: 65_440)
+                + [Float](repeating: 0.75, count: 160))
+
+            // Healthy callbacks continue, but genuinely missing active PCM still fails at 3 s.
+            for tick in 1...30 {
+                harness.clock.setMillis(14_100 + Int64(tick * 100))
+                harness.ingress.health(
+                    watermarkQPC100ns: qpc(65_600 + tick * 1_600, sampleRate: 16_000),
+                    outputState: 1, error: 0
+                )
+                #expect(harness.ingress.failure == (tick == 30 ? .activeOutputStall : nil))
+            }
+        }
+    }
+
     @Test func testIdleTransitionChecksActiveStarvationAtThreeSecondBoundary() throws {
         for idleMillis in [Int64(12_999), Int64(13_000)] {
             let harness = try makeIngress(loopback: true, startMillis: 10_000)
