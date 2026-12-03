@@ -14,9 +14,11 @@
 #include <objbase.h>
 #include <audioclient.h>
 #include <audiopolicy.h>
+#include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <tlhelp32.h>
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +31,7 @@ static const GUID MJA_CLSID_MMDeviceEnumerator = {0xBCDE0395, 0xE52F, 0x467C, {0
 static const GUID MJA_IID_IMMDeviceEnumerator = {0xA95664D2, 0x9614, 0x4F35, {0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}};
 static const GUID MJA_IID_IAudioSessionManager2 = {0x77AA99A0, 0x1BD6, 0x484F, {0x8B, 0xC7, 0x2C, 0x65, 0x4C, 0x9A, 0x9B, 0x6F}};
 static const GUID MJA_IID_IAudioSessionControl2 = {0xBFB7FF88, 0x7239, 0x4FC9, {0x8F, 0xA2, 0x07, 0xC9, 0x50, 0xBE, 0x9C, 0x6D}};
+static const GUID MJA_IID_IAudioMeterInformation = {0xC02216F6, 0x8C67, 0x4B5B, {0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64}};
 
 #define MJA_ERROR_POWER_ACQUIRE ((int32_t)-11001)
 #define MJA_ERROR_POWER_CLEAR ((int32_t)-11002)
@@ -454,6 +457,23 @@ static int mja_find_process(const mja_process_info *sorted, uint32_t process_cou
     return found == NULL ? -1 : (int)(found - sorted);
 }
 
+int32_t mja_output_any_audible_external(
+    const uint32_t *external, uint32_t external_count,
+    const uint32_t *audible, uint32_t audible_count)
+{
+    uint32_t external_index = 0;
+    uint32_t audible_index = 0;
+    while (external_index < external_count && audible_index < audible_count) {
+        if (external[external_index] == audible[audible_index]) return 1;
+        if (external[external_index] < audible[audible_index]) {
+            external_index++;
+        } else {
+            audible_index++;
+        }
+    }
+    return 0;
+}
+
 int32_t mja_output_filter_external_pids(
     const uint32_t *session_pids, uint32_t session_count,
     const mja_process_info *processes, uint32_t process_count,
@@ -626,6 +646,8 @@ typedef struct mja_output_probe {
     uint32_t session_count;
     uint32_t *external;
     uint32_t external_count;
+    uint32_t *audible_scan;
+    uint32_t audible_scan_count;
     int primed;
 } mja_output_probe;
 
@@ -636,6 +658,7 @@ static void mja_probe_destroy(mja_output_probe *probe)
     free(probe->scan);
     free(probe->sessions);
     free(probe->external);
+    free(probe->audible_scan);
     free(probe);
 }
 
@@ -659,24 +682,37 @@ static int32_t mja_probe_reserve(mja_output_probe *probe, uint32_t required)
     uint32_t *scan;
     uint32_t *sessions;
     uint32_t *external;
+    uint32_t *audible_scan;
     uint32_t capacity;
+    const size_t max_count = SIZE_MAX / sizeof(uint32_t);
     if (required <= probe->capacity) return 0;
+    if (required > max_count) return (int32_t)ERROR_ARITHMETIC_OVERFLOW;
     capacity = probe->capacity == 0 ? 32u : probe->capacity;
-    while (capacity < required) capacity *= 2u;
+    while (capacity < required) {
+        if (capacity > UINT32_MAX / 2u) {
+            capacity = required;
+            break;
+        }
+        capacity *= 2u;
+    }
+    if (capacity > max_count) capacity = required;
     scan = (uint32_t *)realloc(probe->scan, (size_t)capacity * sizeof(uint32_t));
     if (scan != NULL) probe->scan = scan;
     sessions = (uint32_t *)realloc(probe->sessions, (size_t)capacity * sizeof(uint32_t));
     if (sessions != NULL) probe->sessions = sessions;
     external = (uint32_t *)realloc(probe->external, (size_t)capacity * sizeof(uint32_t));
     if (external != NULL) probe->external = external;
-    if (scan == NULL || sessions == NULL || external == NULL) return (int32_t)ERROR_NOT_ENOUGH_MEMORY;
+    audible_scan = (uint32_t *)realloc(probe->audible_scan, (size_t)capacity * sizeof(uint32_t));
+    if (audible_scan != NULL) probe->audible_scan = audible_scan;
+    if (scan == NULL || sessions == NULL || external == NULL || audible_scan == NULL) return (int32_t)ERROR_NOT_ENOUGH_MEMORY;
     probe->capacity = capacity;
     return 0;
 }
 
-/* Fills probe->scan with the sorted, unique PIDs of active sessions. A session that spans
- * several processes cannot belong to this process alone, so it is reported as PID 0 (an
- * external session without a single owner), the same as the system-sounds session. */
+/* Fills probe->scan with every active PID for cache invalidation and
+ * probe->audible_scan with active PIDs whose session meter is nonzero this poll.
+ * A session spanning several processes cannot belong to this process alone, so it is
+ * reported as PID 0 (an external session without a single owner). */
 static int32_t mja_probe_list_sessions(mja_output_probe *probe)
 {
     IAudioSessionEnumerator *session_enumerator = NULL;
@@ -685,8 +721,10 @@ static int32_t mja_probe_list_sessions(mja_output_probe *probe)
     int session_count = 0;
     int session_index;
     uint32_t count = 0;
+    uint32_t audible_count = 0;
     uint32_t sorted_index;
     uint32_t unique = 0;
+    uint32_t audible_unique = 0;
 
     hr = IAudioSessionManager2_GetSessionEnumerator(probe->session_manager, &session_enumerator);
     if (FAILED(hr)) return (int32_t)hr;
@@ -704,8 +742,10 @@ static int32_t mja_probe_list_sessions(mja_output_probe *probe)
     for (session_index = 0; session_index < session_count; session_index++) {
         IAudioSessionControl *session_control = NULL;
         IAudioSessionControl2 *session_control2 = NULL;
+        IAudioMeterInformation *meter = NULL;
         AudioSessionState state;
         DWORD process_id = 0;
+        float peak = 0.0f;
         HRESULT session_hr = IAudioSessionEnumerator_GetSession(session_enumerator, session_index, &session_control);
         if (FAILED(session_hr)) {
             result = (int32_t)session_hr;
@@ -722,20 +762,40 @@ static int32_t mja_probe_list_sessions(mja_output_probe *probe)
             continue;
         }
         session_hr = IAudioSessionControl_QueryInterface(session_control, &MJA_IID_IAudioSessionControl2, (void **)&session_control2);
+        if (FAILED(session_hr)) {
+            IAudioSessionControl_Release(session_control);
+            result = (int32_t)session_hr;
+            goto done;
+        }
+        session_hr = IAudioSessionControl_QueryInterface(session_control, &MJA_IID_IAudioMeterInformation, (void **)&meter);
         IAudioSessionControl_Release(session_control);
         if (FAILED(session_hr)) {
+            IAudioSessionControl2_Release(session_control2);
             result = (int32_t)session_hr;
             goto done;
         }
         session_hr = IAudioSessionControl2_GetProcessId(session_control2, &process_id);
-        IAudioSessionControl2_Release(session_control2);
         if (session_hr == AUDCLNT_S_NO_SINGLE_PROCESS) {
             process_id = 0;
         } else if (FAILED(session_hr)) {
+            IAudioMeterInformation_Release(meter);
+            IAudioSessionControl2_Release(session_control2);
             result = (int32_t)session_hr;
             goto done;
         }
+        session_hr = IAudioMeterInformation_GetPeakValue(meter, &peak);
+        IAudioMeterInformation_Release(meter);
+        IAudioSessionControl2_Release(session_control2);
+        if (FAILED(session_hr)) {
+            result = (int32_t)session_hr;
+            goto done;
+        }
+        if (!isfinite(peak) || peak < 0.0f) {
+            result = (int32_t)ERROR_INVALID_DATA;
+            goto done;
+        }
         probe->scan[count++] = (uint32_t)process_id;
+        if (peak > 0.0f) probe->audible_scan[audible_count++] = (uint32_t)process_id;
     }
     qsort(probe->scan, count, sizeof(uint32_t), mja_compare_u32);
     for (sorted_index = 0; sorted_index < count; sorted_index++) {
@@ -743,13 +803,20 @@ static int32_t mja_probe_list_sessions(mja_output_probe *probe)
             probe->scan[unique++] = probe->scan[sorted_index];
         }
     }
+    qsort(probe->audible_scan, audible_count, sizeof(uint32_t), mja_compare_u32);
+    for (sorted_index = 0; sorted_index < audible_count; sorted_index++) {
+        if (audible_unique == 0 || probe->audible_scan[audible_unique - 1] != probe->audible_scan[sorted_index]) {
+            probe->audible_scan[audible_unique++] = probe->audible_scan[sorted_index];
+        }
+    }
     probe->scan_count = unique;
+    probe->audible_scan_count = audible_unique;
 done:
     IAudioSessionEnumerator_Release(session_enumerator);
     return result;
 }
 
-/* On success probe->external holds the external PIDs of the current active sessions. */
+/* On success probe->external holds external active-session PIDs; the audible scan is refreshed every poll. */
 static int32_t mja_probe_poll(mja_output_probe *probe)
 {
     int32_t result = mja_probe_list_sessions(probe);
@@ -948,7 +1015,9 @@ static int32_t mja_environment_poll(mja_environment_context *context, uint64_t *
         }
         result = mja_probe_poll(context->probe);
         if (result != 0) goto done;
-        *output_state = context->probe->external_count == 0 ? 0 : 1;
+        *output_state = mja_output_any_audible_external(
+            context->probe->external, context->probe->external_count,
+            context->probe->audible_scan, context->probe->audible_scan_count);
     }
 done:
     if (default_id != NULL) CoTaskMemFree(default_id);
