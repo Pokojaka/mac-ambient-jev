@@ -42,7 +42,7 @@ Windows の共通 Core / Pipeline、評価 CLI、ProcessRecording CLI、保存�
 - Windows engine の NDJSON v1 は strict schema とし、unknown field / value、欠落・型違い、camelCase などの alias を受け付けない。[windows.md](windows.md)
 - Windows shell は薄い UI に限り、録音・処理・設定永続化・書き出しを Swift engine が担う。C# は transcript 本文を変更せず、書き出しテキストを生成せず、ファイルをコピーしない。[windows.md](windows.md#presentation)・[windows.md](windows.md#winui-shell)
 - Engine の終了・failure は Windows shell に明示表示し、shell は engine を自動再起動しない。[windows.md](windows.md#engineclient)・[windows.md](windows.md#winui-shell)
-- Windows shell のトースト登録失敗は日本語の文で一度表示し、録音デバイスの切断は引き続きダイアログで知らせる。[windows.md](windows.md#winui-shell)
+- Windows shell は toast を使わない。録音デバイスの切断はタスクバーの点滅とダイアログで知らせる。self-contained の unpackaged app では Windows App SDK の通知登録が失敗するため。[windows.md](windows.md#winui-shell)
 - Windows shell の初回設定は全項目の明示選択を要し、未選択を既定値で補わない。[windows.md](windows.md#winui-shell)
 - Windows shell の録音保存 root は LocalAppData/mac-ambient-jev/sessions に固定し、root chooser はない。[windows.md](windows.md#保存先と境界)
 - Windows shell の書き出し先は明示選択された folder のみで、Desktop / Documents 等を推測しない。[windows.md](windows.md#winui-shell)

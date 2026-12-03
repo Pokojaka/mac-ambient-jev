@@ -9,8 +9,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.Windows.AppNotifications;
-using Microsoft.Windows.AppNotifications.Builder;
 
 namespace MacAmbientJev.WinUI;
 
@@ -22,9 +20,8 @@ public sealed partial class MainWindow : Window
     private SettingsViewModel? _settings; private DiagnosticsViewModel? _diagnostics; private SettingsDialog? _settingsDialog;
     private readonly ShellLog _log;
     private bool _closeStarted, _allowFinalClose;
-    private ToastRegistration? _toastRegistration;
     private bool _deviceLostDialogInFlight, _focusDeviceSelector;
-    private DeviceLostNotice? _toastedDeviceLostNotice; private ContentDialog? _deviceLostDialog;
+    private DeviceLostNotice? _flashedDeviceLostNotice; private ContentDialog? _deviceLostDialog;
 
     public MainWindow(ShellLog log)
     {
@@ -34,13 +31,6 @@ public sealed partial class MainWindow : Window
         _log.WriteFailed += OnLogWriteFailed;
         if (_log.StartupFailure is { } startupFailure) ShowFailure(startupFailure);
         else if (_log.Failure is { } logFailure) ShowFailure(logFailure);
-        try { AppNotificationManager.Default.Register(); _toastRegistration = new ToastRegistration.Registered(); }
-        catch (Exception exception)
-        {
-            _toastRegistration = new ToastRegistration.Unavailable(exception);
-            _log.Error("window failure: " + exception);
-            WindowFailure.Text = _toastRegistration.RegistrationNotice; WindowFailureScroller.Visibility = Visibility.Visible;
-        }
         AppIcon.Apply(AppWindow);
         Root.Loaded += OnRootLoaded;
         try
@@ -92,23 +82,35 @@ public sealed partial class MainWindow : Window
         catch (Exception) { /* The log has stopped; only the unavailable display is being dropped. */ }
     }
 
-    private void ShowDeviceLostToast(DeviceLostNotice notice)
+    // Flashes the taskbar button until the window comes to the foreground; FlashWindowEx returns the prior state, not success.
+    private void FlashTaskbarUntilForeground()
     {
-        var notification = new AppNotificationBuilder().AddText("録音デバイスが切断されました").AddText(notice.Message).BuildNotification();
-        AppNotificationManager.Default.Show(notification);
-        if (notification.Id == 0) throw new InvalidOperationException("録音停止の通知を表示できませんでした。");
+        var info = new FlashWindowInfo
+        {
+            Size = (uint)Marshal.SizeOf<FlashWindowInfo>(), Window = WinRT.Interop.WindowNative.GetWindowHandle(this),
+            Flags = FlashAll | FlashUntilForeground, Count = 0, Timeout = 0
+        };
+        FlashWindowEx(ref info);
     }
+
+    private const uint FlashAll = 0x3, FlashUntilForeground = 0xC;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FlashWindowInfo { public uint Size; public nint Window; public uint Flags; public uint Count; public uint Timeout; }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FlashWindowEx(ref FlashWindowInfo info);
 
     private async Task ShowDeviceLostNoticeAsync()
     {
         if (_closeStarted || !Root.IsLoaded || _store is not { } store) return;
         var notice = store.State.DeviceLostNotice;
         if (notice is null) return;
-        if (_toastRegistration is { ShowDeviceLostToast: true } && !ReferenceEquals(_toastedDeviceLostNotice, notice))
+        if (!ReferenceEquals(_flashedDeviceLostNotice, notice))
         {
-            try { ShowDeviceLostToast(notice); }
-            catch (Exception exception) { ShowFailure(exception, _client?.Failure); }
-            _toastedDeviceLostNotice = notice;
+            FlashTaskbarUntilForeground();
+            _flashedDeviceLostNotice = notice;
         }
         if (_settingsDialog is not null || _deviceLostDialogInFlight) return;
         _deviceLostDialogInFlight = true; RefreshSettingsButton();
@@ -311,8 +313,6 @@ public sealed partial class MainWindow : Window
     private async Task ShutDownAsync()
     {
         if (_deviceLostDialog is { } deviceLostDialog) { try { deviceLostDialog.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } }
-        if (_toastRegistration is ToastRegistration.Registered) try { AppNotificationManager.Default.Unregister(); _toastRegistration = null; }
-        catch (Exception exception) { ShowFailure(exception, _client?.Failure); }
         if (_settingsDialog is { } settingsDialog)
         { try { settingsDialog.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } finally { settingsDialog.Dispose(); _settingsDialog = null; } }
         if (_savedSessionsWindow is { } savedSessionsWindow)
