@@ -98,6 +98,7 @@ struct WindowsCaptureConfigurationTests {
             -401,
             -204,
             -22,
+            Int32(MJA_CAPTURE_ERROR_MMCSS),
             Int32(bitPattern: 0x80070005),
             -77_777
         ]

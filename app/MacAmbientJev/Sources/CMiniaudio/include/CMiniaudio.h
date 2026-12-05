@@ -42,7 +42,8 @@ enum {
 };
 
 enum {
-    MJA_CAPTURE_DEFAULT_CHANGED = -11003
+    MJA_CAPTURE_DEFAULT_CHANGED = -11003,
+    MJA_CAPTURE_ERROR_MMCSS = -12004
 };
 
 typedef struct mja_capture_config_values {
@@ -58,7 +59,6 @@ typedef struct mja_capture_config_values {
 typedef struct mja_capture_stream_info {
     uint32_t buffer_frames;
     uint32_t period_frames;
-    int32_t mmcss_registered;
 } mja_capture_stream_info;
 
 typedef struct mja_capture_cleanup_errors {
@@ -161,10 +161,10 @@ int32_t mja_capture_inspect_config(int32_t loopback, mja_capture_config_values *
   * already nonzero. Every nonzero function result denotes an error.
  */
 int32_t mja_capture_open(int32_t loopback, const char *endpoint_id, int32_t select_default, mja_capture_packet_fn packet_callback, mja_capture_health_fn health_callback, void *user, mja_capture **out, uint32_t *rate, uint32_t *channels, mja_capture_cleanup_errors *cleanup_errors);
-int32_t mja_capture_start(mja_capture *capture);
+/* On Win32, mmcss_error receives the Win32 error on MJA_CAPTURE_ERROR_MMCSS and 0 otherwise. */
+int32_t mja_capture_start(mja_capture *capture, uint32_t *mmcss_error);
 /* Available after successful start and before stop_join. The buffer size is queried
- * from the capture IAudioClient; period_frames is miniaudio's actual capture period.
- * mmcss_registered reports a non-NULL MMCSS handle immediately after start, not merely a requested scheduling configuration. */
+ * from the capture IAudioClient; period_frames is miniaudio's actual capture period. */
 int32_t mja_capture_get_stream_info(const mja_capture *capture, mja_capture_stream_info *info);
 int32_t mja_capture_stop_join(mja_capture *capture, mja_capture_cleanup_errors *cleanup_errors);
 /* Returns the resolved endpoint ID borrowed until destroy, or NULL for NULL/empty capture. */

@@ -10,7 +10,9 @@
 #include <io.h>
 #include "WindowsCaptureEnvironment.h"
 static int32_t mja_capture_packet_read(void *device, uint32_t *frames_read);
+static int32_t mja_capture_mmcss_registered(void *device, uint32_t win32_error);
 #define MJA_WASAPI_PACKET_READ(d, n) mja_capture_packet_read((void *)(d), (uint32_t *)(n))
+#define MJA_WASAPI_MMCSS_REGISTERED(d, e) mja_capture_mmcss_registered((void *)(d), (uint32_t)(e))
 #define MA_ENABLE_WASAPI
 #else
 #include <sys/types.h>

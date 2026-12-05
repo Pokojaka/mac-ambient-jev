@@ -15,6 +15,7 @@ struct mja_capture {
     ma_context context;
     ma_log log;
     ma_device device;
+    uint32_t mmcss_error;
     int32_t context_initialized;
     int32_t log_initialized;
     int32_t device_initialized;
@@ -37,6 +38,14 @@ struct mja_capture {
     int32_t stream_info_ready;
     float *scratch;
 };
+
+static int32_t mja_capture_mmcss_registered(void *device, uint32_t win32_error)
+{
+    ma_device *ma_device_ptr = (ma_device *)device;
+    mja_capture *capture = (mja_capture *)ma_device_ptr->pUserData;
+    capture->mmcss_error = win32_error;
+    return ma_device_ptr->wasapi.hAvrtHandle == NULL ? MJA_CAPTURE_ERROR_MMCSS : MA_SUCCESS;
+}
 
 static void mja_capture_log_drop(void *user, ma_uint32 level, const char *message)
 {
@@ -961,12 +970,16 @@ int32_t mja_capture_open(
     return MA_SUCCESS;
 }
 
-int32_t mja_capture_start(mja_capture *capture)
+int32_t mja_capture_start(mja_capture *capture, uint32_t *mmcss_error)
 {
     ma_uint32 buffer_frames = 0;
     HRESULT hr;
     ma_result result;
 
+    if (mmcss_error == NULL) {
+        return MA_INVALID_ARGS;
+    }
+    *mmcss_error = 0;
     if (capture == NULL) {
         return MA_INVALID_ARGS;
     }
@@ -987,11 +1000,13 @@ int32_t mja_capture_start(mja_capture *capture)
     }
     result = ma_device_start(&capture->device);
     if (result != MA_SUCCESS) {
+        if (result == MJA_CAPTURE_ERROR_MMCSS) {
+            *mmcss_error = capture->mmcss_error;
+        }
         return result;
     }
     capture->stream_info.buffer_frames = buffer_frames;
     capture->stream_info.period_frames = capture->device.capture.internalPeriodSizeInFrames;
-    capture->stream_info.mmcss_registered = capture->device.wasapi.hAvrtHandle != NULL ? 1 : 0;
     capture->stream_info_ready = 1;
     return MA_SUCCESS;
 }

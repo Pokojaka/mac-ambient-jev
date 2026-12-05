@@ -241,9 +241,9 @@ public final class LiveTranscriptionCoordinator {
         defer {
             if stopClaimHeld { processing.releaseStopHandoff(sessionID: sessionID) }
         }
+        await stopVADPolling()
         do {
             let result = try await effects.stopCapture()
-            await stopVADPolling()
             effects.captureStopped(dropoutCount: result.dropoutCount)
             let checkpoint = result.checkpoint
 
@@ -287,7 +287,6 @@ public final class LiveTranscriptionCoordinator {
 
             if failureMessage != nil { effects.refreshSavedSessions() }
         } catch {
-            await stopVADPolling()
             resetVAD()
             cleanup(sessionID: sessionID)
             await processor.cancelLiveTranscription(sessionID: sessionID)
