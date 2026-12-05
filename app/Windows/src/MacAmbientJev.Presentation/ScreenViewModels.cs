@@ -26,6 +26,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
             var recording = Context.Store.State.Engine?.Recording ?? throw new InvalidOperationException("There is no authoritative recording session to stop.");
             return Context.Store.ExecuteAsync(new EngineCommand.RecordingStop(new EngineSessionPayload(recording.SessionID)));
         });
+        ToggleRecording = Command(_ => StartRecording.CanExecute(null) || StopRecording.CanExecute(null),
+            _ => (StopRecording.CanExecute(null) ? StopRecording : StartRecording).ExecuteAsync(null));
         ImportAudio = Command(CanImportAudio, ImportAudioAsync);
         RefreshDevices = Command(CanRefreshDevices, _ => Context.Store.ReloadDevicesAsync(
             _selectedSource ?? throw new InvalidOperationException("A source must be selected before loading devices.")));
@@ -124,14 +126,12 @@ public sealed partial class LiveViewModel : ScreenViewModel
     }
 
     public EnginePresentationState? Presentation => Snapshot.Engine?.Presentation;
-    public string? RecordingStatusText => Presentation?.RecordingStatusText;
-    public string? SilenceWarningText => Presentation?.SilenceWarningText;
-    public string? AudioGapText => Presentation?.AudioGapText;
-    public IReadOnlyList<string>? LiveFailureNotices => Presentation?.LiveFailureNotices;
     public ShellTranscriptState Transcript => Snapshot.Transcript;
     public EngineRecordingState? Recording => Snapshot.Engine?.Recording;
-    public string StartLabel => "録音を開始"; public string StopLabel => "録音を停止";
-    public string ImportLabel => "音声ファイルを読み込む"; public bool IsImporting => Snapshot.IsPending(EngineCommandName.SessionImport);
+    public bool IsRecordingToggleStop => Recording is not null;
+    public string RecordingToggleLabel => IsRecordingToggleStop ? StopLabel : StartLabel;
+    private const string StartLabel = "録音を開始"; private const string StopLabel = "録音を停止";
+    public string ImportLabel => "音声ファイルを読み込む";
     public string? ImportDisabledReason
     {
         get
@@ -141,14 +141,14 @@ public sealed partial class LiveViewModel : ScreenViewModel
                 state.Engine is null ? "エンジンの状態を確認してから音声ファイルを読み込んでください。" :
                 state.Engine.Recording is not null ? "録音中は音声ファイルを読み込めません。" :
                 state.IsPending(EngineCommandName.RecordingStart) || state.IsPending(EngineCommandName.RecordingStop) ? "録音の開始・停止中は音声ファイルを読み込めません。" :
-                state.IsPending(EngineCommandName.SessionImport) || ImportAudio.Execution is { IsCompleted: false } ? "音声ファイルの読み込み中です。" : null;
+                state.IsPending(EngineCommandName.SessionImport) || ImportAudio.Execution is { IsCompleted: false } ? ImportInProgressText : null;
         }
     }
     public string ReturnToLatestLabel => "最新へ戻る"; public string EmptyTitle => "文字起こしはまだありません";
     public string EmptyDescription => Snapshot.Transcript.UnavailableReason ?? (Snapshot.Transcript.SessionID is null
         ? "録音を開始するか、音声ファイルを読み込むか、保存済み録音を選ぶとここに文字起こしが表示されます。"
         : "この録音には表示できる文字起こしがありません。処理中の場合は、作成された行がここに表示されます。");
-    public ShellCommand StartRecording { get; } public ShellCommand StopRecording { get; } public ShellCommand ImportAudio { get; }
+    public ShellCommand StartRecording { get; } public ShellCommand StopRecording { get; } public ShellCommand ToggleRecording { get; } public ShellCommand ImportAudio { get; }
     public ShellCommand RefreshDevices { get; } public ShellCommand ReturnToLatest { get; } public ShellCommand ReadHistory { get; }
     public Task UserScrolledAsync() => Context.Store.UserScrolledAsync();
 

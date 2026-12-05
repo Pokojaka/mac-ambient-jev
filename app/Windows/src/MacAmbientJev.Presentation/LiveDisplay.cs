@@ -7,6 +7,28 @@ using MacAmbientJev.Protocol;
 
 namespace MacAmbientJev.Presentation;
 
+public enum ShellNoticeSeverity { Warning, Error }
+public sealed record ShellNotice(ShellNoticeSeverity Severity, string Message, string? Details);
+public enum ShellStatusTone { Neutral, Recording, Warning, Error, Busy }
+public sealed record ShellStatusItem(ShellStatusTone Tone, string Text);
+
+public static class ShellFailureDetails
+{
+    public static string ForEngine(EngineClientFailure failure)
+    {
+        var parts = new List<string>
+        {
+            "終了コード: " + (failure.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "未確定")
+        };
+        var stderr = Encoding.UTF8.GetString(failure.Stderr.Bytes);
+        if (stderr.Length != 0) parts.Add("標準エラー出力: " + stderr);
+        if (failure.Stderr.DiscardedBytes != 0)
+            parts.Add("標準エラー出力の破棄バイト数: " + failure.Stderr.DiscardedBytes.ToString(CultureInfo.InvariantCulture));
+        if (failure.Details is { } details) parts.Add(details);
+        return string.Join(Environment.NewLine, parts);
+    }
+}
+
 public sealed record ShellTranscriptRowViewModel(string RowID, string Text, string TimeText, string WaitingText)
 {
     public string AccessibleName => $"{TimeText}, {Text}";
@@ -14,6 +36,7 @@ public sealed record ShellTranscriptRowViewModel(string RowID, string Text, stri
 
 public sealed partial class LiveViewModel
 {
+    private const string ImportInProgressText = "音声ファイルの読み込み中です。";
     private readonly ObservableCollection<ShellTranscriptRowViewModel> _rows = new();
     private readonly ReadOnlyObservableCollection<ShellTranscriptRowViewModel> _readOnlyRows;
     private EngineTranscriptPage? _lastTail;
@@ -29,13 +52,79 @@ public sealed partial class LiveViewModel
     public bool IsEmpty => Snapshot.Transcript.Tail is not { Rows.Length: > 0 };
     public bool IsFollowing => Snapshot.Transcript.Follow;
     public bool HasNewUpdates => Snapshot.Transcript.NewUpdatesAvailable;
-    public bool IsBusy
+    public IReadOnlyList<ShellNotice> Notices
     {
         get
         {
             var state = Snapshot;
-            return state.IsPending(EngineCommandName.RecordingStart) || state.IsPending(EngineCommandName.RecordingStop) ||
-                state.IsPending(EngineCommandName.DevicesList);
+            var presentation = state.Engine?.Presentation;
+            var notices = new List<ShellNotice>();
+            if (presentation?.SilenceWarningText is { } silenceWarning)
+                notices.Add(new ShellNotice(ShellNoticeSeverity.Warning, silenceWarning, null));
+            if (presentation?.AudioGapText is { } audioGap)
+                notices.Add(new ShellNotice(ShellNoticeSeverity.Warning, audioGap, null));
+            if (presentation is not null)
+                foreach (var failureNotice in presentation.LiveFailureNotices)
+                    notices.Add(new ShellNotice(ShellNoticeSeverity.Error, failureNotice, null));
+            if (presentation?.PreparationPhase == EnginePreparationPhase.Failed)
+                notices.Add(new ShellNotice(ShellNoticeSeverity.Error, presentation.PreparationStatusText!, null));
+
+            var messages = new List<string>();
+            if (state.StoreFailure is not null) messages.Add(state.StoreFailure);
+            if (state.CommandError is not null) messages.Add(state.CommandError);
+            if (state.LastError is not null) messages.Add(state.LastError.Message);
+            if (state.EngineFailure is { } failure)
+            {
+                messages.Add(failure.Message);
+                if (failure.LastEngineError is { } engineError) messages.Add(engineError.Message);
+            }
+            if (state.Phase == ShellPhase.EngineFailed) messages.Add("アプリを終了して起動し直してください");
+            if (messages.Count != 0)
+            {
+                var details = new List<string>();
+                if (state.StoreFailureDetails is { } storeDetails) details.Add(storeDetails);
+                if (state.EngineFailure is { } engineFailure) details.Add(ShellFailureDetails.ForEngine(engineFailure));
+                notices.Add(new ShellNotice(ShellNoticeSeverity.Error, string.Join(Environment.NewLine, messages),
+                    details.Count == 0 ? null : string.Join(Environment.NewLine, details)));
+            }
+            return notices;
+        }
+    }
+    public IReadOnlyList<ShellStatusItem> StatusItems
+    {
+        get
+        {
+            var state = Snapshot;
+            var presentation = state.Engine?.Presentation;
+            var items = new List<ShellStatusItem>();
+            if (presentation is { } enginePresentation)
+            {
+                var tone = enginePresentation.RecordingTone switch
+                {
+                    EngineRecordingTone.Neutral => ShellStatusTone.Neutral,
+                    EngineRecordingTone.Recording => ShellStatusTone.Recording,
+                    EngineRecordingTone.Warning => ShellStatusTone.Warning,
+                    EngineRecordingTone.Error => ShellStatusTone.Error,
+                    _ => throw new InvalidOperationException($"Unknown engine recording tone: {enginePresentation.RecordingTone}.")
+                };
+                items.Add(new ShellStatusItem(tone, enginePresentation.RecordingStatusText));
+                if (enginePresentation.PreparationPhase == EnginePreparationPhase.Preparing)
+                    items.Add(new ShellStatusItem(ShellStatusTone.Busy, enginePresentation.PreparationStatusText!));
+                if (enginePresentation.RecoveryStatusText is { } recoveryStatus)
+                    items.Add(new ShellStatusItem(ShellStatusTone.Neutral, recoveryStatus));
+                if (enginePresentation.ProcessingStatusText is { } processingStatus)
+                    items.Add(new ShellStatusItem(ShellStatusTone.Neutral, processingStatus));
+            }
+            if (state.Engine?.Recording is null && StartDisabledReason is { } startDisabledReason)
+                items.Add(new ShellStatusItem(ShellStatusTone.Neutral, startDisabledReason));
+            if (state.IsPending(EngineCommandName.SessionImport))
+                items.Add(new ShellStatusItem(ShellStatusTone.Busy, ImportInProgressText));
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var unique = new List<ShellStatusItem>();
+            foreach (var item in items)
+                if (seen.Add(item.Text)) unique.Add(item);
+            return unique.ToArray();
         }
     }
     public string? TranscriptDisplayText => Snapshot.Transcript.DisplayName is { } name ? "表示中の録音: " + name : null;
@@ -58,30 +147,6 @@ public sealed partial class LiveViewModel
         }
     }
     public string RefreshDevicesLabel => "デバイスを更新";
-
-    public string? FailureText
-    {
-        get
-        {
-            var state = Snapshot;
-            var parts = new List<string>();
-            if (state.StoreFailure is not null) parts.Add(state.StoreFailure);
-            if (state.CommandError is not null) parts.Add(state.CommandError);
-            if (state.LastError is not null) parts.Add(state.LastError.Message);
-            if (state.EngineFailure is { } failure)
-            {
-                parts.Add(failure.Message);
-                if (failure.LastEngineError is { } engineError) parts.Add(engineError.Message);
-                parts.Add("終了コード: " + (failure.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "未確定"));
-                var stderr = Encoding.UTF8.GetString(failure.Stderr.Bytes);
-                if (stderr.Length != 0) parts.Add("標準エラー出力: " + stderr);
-                if (failure.Stderr.DiscardedBytes != 0)
-                    parts.Add("標準エラー出力の破棄バイト数: " + failure.Stderr.DiscardedBytes.ToString(CultureInfo.InvariantCulture));
-            }
-            if (state.Phase == ShellPhase.EngineFailed) parts.Add("アプリを終了して起動し直してください");
-            return parts.Count == 0 ? null : string.Join(Environment.NewLine, parts);
-        }
-    }
 
     public string? StartDisabledReason
     {

@@ -26,6 +26,7 @@ public sealed record ShellState
     public string? CommandError { get; init; }
     public EngineClientFailure? EngineFailure { get; init; }
     public string? StoreFailure { get; init; }
+    public string? StoreFailureDetails { get; init; }
     public ShellTranscriptState Transcript { get; init; } = new();
     public ShellPageWindow<EngineSessionListResult> Sessions { get; init; } = new();
     public string? SelectedFolderID { get; init; }

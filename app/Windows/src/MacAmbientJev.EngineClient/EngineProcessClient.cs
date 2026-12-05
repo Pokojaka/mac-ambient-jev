@@ -44,7 +44,7 @@ public sealed class EngineProcessClient : IEngineClient, IAsyncDisposable
     private int? _exitCode;
     private EngineFailure? _lastEngineError;
     private EngineClientState _state = EngineClientState.Running;
-    private string? _failureMessage;
+    private string? _failureMessage, _failureDetails;
     private readonly List<string> _additionalFailures = new();
     private bool _requestIDsExhausted, _admissionOpen = true, _shutdownTerminalObserved, _shutdownSucceeded, _inputClosed, _writerStopping, _writerInFlight;
 
@@ -522,13 +522,15 @@ public sealed class EngineProcessClient : IEngineClient, IAsyncDisposable
 
     private bool FailLocked(string message, Exception? exception)
     {
-        var detail = exception is null ? message : $"{message}: {exception.GetType().Name}: {exception.Message}";
         if (_state != EngineClientState.Failed)
         {
-            _state = EngineClientState.Failed; _failureMessage = detail; _admissionOpen = false;
+            _state = EngineClientState.Failed;
+            _failureMessage = exception is null ? message : exception.Message;
+            _failureDetails = exception is null ? null : DescribeFailure(message, exception);
+            _admissionOpen = false;
             _failureNotificationPending = true;
         }
-        else AddSupplementalFailureLocked(detail);
+        else AddSupplementalFailureLocked(exception is null ? message : DescribeFailure(message, exception));
         ClearOutboundLocked();
         if (!_writerStopping) { _writerStopping = true; _writeSignal.Release(); }
         FailPendingLocked();
@@ -550,7 +552,7 @@ public sealed class EngineProcessClient : IEngineClient, IAsyncDisposable
         catch (Exception exception)
         {
             lock (_gate)
-                AddSupplementalFailureLocked($"Engine observer ClientFailed callback failed: {exception.GetType().Name}: {exception.Message}");
+                AddSupplementalFailureLocked(DescribeFailure("Engine observer ClientFailed callback failed", exception));
         }
     }
 
@@ -589,9 +591,14 @@ public sealed class EngineProcessClient : IEngineClient, IAsyncDisposable
     private EngineClientFailure BuildFailureLocked()
     {
         var message = _failureMessage ?? throw new InvalidOperationException("A failed engine client has no failure message.");
-        foreach (var additional in _additionalFailures) message += " Additional failure: " + additional;
-        return new EngineClientFailure(message, _exitCode, _lastEngineError, _stderrRing.Snapshot());
+        var details = _failureDetails;
+        foreach (var additional in _additionalFailures)
+            details = details is null ? $"Additional failure: {additional}" : $"{details}{Environment.NewLine}Additional failure: {additional}";
+        return new EngineClientFailure(message, _exitCode, _lastEngineError, _stderrRing.Snapshot()) { Details = details };
     }
+
+    private static string DescribeFailure(string message, Exception exception) =>
+        $"{message}: {exception.GetType().Name}: {exception.Message}{(exception.StackTrace is { } stack ? Environment.NewLine + stack : string.Empty)}";
 
     private void AddSupplementalFailureLocked(string message)
     {
