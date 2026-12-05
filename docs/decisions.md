@@ -41,6 +41,7 @@ Windows の共通 Core / Pipeline、評価 CLI、ProcessRecording CLI、保存�
 - `ContentPriorityAccess` は共有 access enum。アプリの `.localTagger(factory, usageCounter:)` は `DecisionProviderFactory` が cache した tagger の coordinator を使う。ProcessRecording CLI は `--with-decisions` がなければ `.disabled` を保ち、指定時だけ platform-local tagger を構成する。システム音声キャプチャ CLI とライブ遅延計測 CLI は `.disabled` を使い続ける。[アーキテクチャ](architecture.md)
 - Windows engine の NDJSON v1 は strict schema とし、unknown field / value、欠落・型違い、camelCase などの alias を受け付けない。[windows.md](windows.md)
 - Windows shell は薄い UI に限り、録音・処理・設定永続化・書き出しを Swift engine が担う。C# は transcript 本文を変更せず、書き出しテキストを生成せず、ファイルをコピーしない。[windows.md](windows.md#presentation)・[windows.md](windows.md#winui-shell)
+- Windows shell の画面は WinUI 標準の Fluent で作り、Mac とは表示する情報・文言・並び順・重要度の区別だけを揃える。[windows.md](windows.md#winui-shell)
 - Engine の終了・failure は Windows shell に明示表示し、shell は engine を自動再起動しない。[windows.md](windows.md#engineclient)・[windows.md](windows.md#winui-shell)
 - Windows shell は toast を使わない。録音デバイスの切断はタスクバーの点滅とダイアログで知らせる。self-contained の unpackaged app では Windows App SDK の通知登録が失敗するため。[windows.md](windows.md#winui-shell)
 - Windows shell の初回設定は全項目の明示選択を要し、未選択を既定値で補わない。[windows.md](windows.md#winui-shell)

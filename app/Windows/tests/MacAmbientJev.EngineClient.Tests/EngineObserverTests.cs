@@ -83,12 +83,15 @@ public sealed class EngineObserverTests
         var stderr = Encoding.UTF8.GetBytes("partial stderr at read failure");
 
         await child.WriteStderrThenFailAsync(stderr, new IOException("fake stderr read failure"));
+        await observer.FailureNotification.WaitAsync(Guard, TestContext.Current.CancellationToken);
         child.CompleteStdout();
         child.CompleteExit(3);
 
         Assert.Equal(EngineClientState.Failed, await client.Completion.WaitAsync(Guard, TestContext.Current.CancellationToken));
         Assert.Equal(["partial stderr at read failure"], observer.Lines);
         Assert.Equal(stderr, client.Failure!.Stderr.Bytes);
+        Assert.Equal("fake pipe read failed", client.Failure.Message);
+        Assert.Contains("IOException: fake pipe read failed", client.Failure.Details);
     }
 
     [Fact]
@@ -109,7 +112,7 @@ public sealed class EngineObserverTests
         Assert.True(observer.ThrowOnFailure);
         Assert.Equal(["drained after observer failure"], observer.Lines);
         Assert.Equal(stderr, client.Failure!.Stderr.Bytes);
-        Assert.Contains("ClientFailed callback failed", client.Failure.Message);
+        Assert.Contains("ClientFailed callback failed", client.Failure.Details);
     }
 
     [Fact]

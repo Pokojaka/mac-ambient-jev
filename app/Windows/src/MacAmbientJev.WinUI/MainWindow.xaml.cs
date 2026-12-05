@@ -1,5 +1,5 @@
+using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 using MacAmbientJev.EngineClient;
 using MacAmbientJev.Presentation;
 using MacAmbientJev.Protocol;
@@ -8,6 +8,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 
 namespace MacAmbientJev.WinUI;
@@ -22,6 +23,7 @@ public sealed partial class MainWindow : Window
     private bool _closeStarted, _allowFinalClose;
     private bool _deviceLostDialogInFlight, _focusDeviceSelector;
     private DeviceLostNotice? _flashedDeviceLostNotice; private ContentDialog? _deviceLostDialog;
+    private ShellNotice? _windowFailure;
 
     public MainWindow(ShellLog log)
     {
@@ -44,7 +46,7 @@ public sealed partial class MainWindow : Window
             _context = new ShellUiContext(_store, new DispatcherQueueUiDispatcher(
                 DispatcherQueue.GetForCurrentThread() ?? throw new InvalidOperationException("The UI dispatcher is unavailable.")), TimeProvider.System);
             _settings = new SettingsViewModel(_context); _diagnostics = new DiagnosticsViewModel(_context);
-            _live = new LiveViewModel(_context); Root.DataContext = _live;
+            _live = new LiveViewModel(_context); Root.DataContext = _live; RefreshNotices();
             _sessions = new SessionsViewModel(_context, new ExplorerFolderRevealer());
             _scroll = new TranscriptScrollAdapter(TranscriptList, _live, ReportFailureAsync);
             _context.Refreshed += OnContextRefreshed;
@@ -175,8 +177,18 @@ public sealed partial class MainWindow : Window
         AutomationProperties.SetName(args.ItemContainer, row.AccessibleName);
     }
 
+    private void RefreshNotices()
+    {
+        var notices = new List<ShellNotice>();
+        if (_windowFailure is { } windowFailure) notices.Add(windowFailure);
+        if (_live is { } live) notices.AddRange(live.Notices);
+        if (NoticeList.ItemsSource is IEnumerable<ShellNotice> current && current.SequenceEqual(notices)) return;
+        NoticeList.ItemsSource = notices;
+    }
+
     private async void OnContextRefreshed(object? sender, EventArgs args)
     {
+        RefreshNotices();
         _scroll?.Refresh();
         SavedSessionsButton.IsEnabled = !_closeStarted && _store?.State.Phase == ShellPhase.Running;
         RefreshSettingsButton();
@@ -188,32 +200,19 @@ public sealed partial class MainWindow : Window
         }
         try { await ShowDeviceLostNoticeAsync(); }
         catch (Exception exception) { ShowFailure(exception, _client?.Failure); }
-        // Command CanExecute notifications run after Refreshed; inspect focus after bindings update.
-        if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreRecordingFocus))
-            _log.Warn("録音ボタンのフォーカス更新を予約できません。");
     }
 
-    private void FocusToolbarButton(AppBarButton button)
+    private void RestoreSettingsFocus()
     {
-        if (_closeStarted) return;
-        if (button.IsInOverflow && !Toolbar.IsOpen)
+        if (_closeStarted || !SettingsButton.IsEnabled) return;
+        if (SettingsButton.IsInOverflow && !Toolbar.IsOpen)
         {
             Toolbar.IsOpen = true;
-            if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => FocusToolbarButton(button)))
-                _log.Warn($"{button.Label}へのフォーカス移動を予約できません。");
+            if (!DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RestoreSettingsFocus))
+                _log.Warn($"{SettingsButton.Label}へのフォーカス移動を予約できません。");
             return;
         }
-        if (!button.Focus(FocusState.Programmatic)) _log.Warn($"{button.Label}にフォーカスできません。");
-    }
-
-    private void RestoreRecordingFocus()
-    {
-        if (_closeStarted) return;
-        var focusedElement = FocusManager.GetFocusedElement(Content.XamlRoot);
-        if (ReferenceEquals(focusedElement, StartButton) && !StartButton.IsEnabled && StopButton.IsEnabled)
-            FocusToolbarButton(StopButton);
-        else if (ReferenceEquals(focusedElement, StopButton) && !StopButton.IsEnabled && StartButton.IsEnabled)
-            FocusToolbarButton(StartButton);
+        if (!SettingsButton.Focus(FocusState.Programmatic)) _log.Warn($"{SettingsButton.Label}にフォーカスできません。");
     }
 
     private async void OnSavedSessionsClick(object sender, RoutedEventArgs args)
@@ -247,7 +246,7 @@ public sealed partial class MainWindow : Window
         {
             if (_settingsDialog is { } dialog) { dialog.Dispose(); _settingsDialog = null; }
             RefreshSettingsButton();
-            if (!_closeStarted && SettingsButton.IsEnabled) FocusToolbarButton(SettingsButton);
+            RestoreSettingsFocus();
             try { await ShowDeviceLostNoticeAsync(); }
             catch (Exception exception) { ShowFailure(exception, _client?.Failure); }
         }
@@ -278,19 +277,24 @@ public sealed partial class MainWindow : Window
 
     private void ShowFailure(Exception exception, EngineClientFailure? snapshot = null)
     {
-        _log.Error("window failure: " + exception + (snapshot is null ? "" : $"\n{snapshot.Message}\nexit code: {snapshot.ExitCode?.ToString() ?? "unknown"}"));
-        var text = new StringBuilder().Append(exception.GetType().Name).Append(": ").Append(exception.Message);
         if (exception is EngineClientFailedException failed) snapshot = failed.Failure;
+        _log.Error("window failure: " + exception + (snapshot is null ? "" : $"\n{snapshot.Message}\nexit code: {snapshot.ExitCode?.ToString() ?? "unknown"}"));
+        var details = new List<string>();
         if (snapshot is not null)
         {
-            if (exception is not EngineClientFailedException) text.AppendLine().Append(snapshot.Message);
-            if (snapshot.LastEngineError is { } engineError) text.AppendLine().Append(engineError.Message);
-            text.AppendLine().Append("終了コード: ").Append(snapshot.ExitCode?.ToString() ?? "未確定");
-            var stderr = Encoding.UTF8.GetString(snapshot.Stderr.Bytes);
-            if (stderr.Length != 0) text.AppendLine().Append("標準エラー出力: ").Append(stderr);
-            if (snapshot.Stderr.DiscardedBytes != 0) text.AppendLine().Append("標準エラー出力の破棄バイト数: ").Append(snapshot.Stderr.DiscardedBytes);
+            if (exception is not EngineClientFailedException) details.Add(snapshot.Message);
+            if (snapshot.LastEngineError is { } engineError) details.Add(engineError.Message);
+            details.Add(ShellFailureDetails.ForEngine(snapshot));
         }
-        WindowFailure.Text = text.ToString(); WindowFailureScroller.Visibility = Visibility.Visible;
+        if (_log.Failure is not null)
+        {
+            var diagnostic = exception.GetType().Name + ": " + exception.Message;
+            if (exception.StackTrace is { Length: > 0 } stack) diagnostic += Environment.NewLine + stack;
+            details.Add(diagnostic);
+        }
+        _windowFailure = new ShellNotice(ShellNoticeSeverity.Error, exception.Message,
+            details.Count == 0 ? null : string.Join(Environment.NewLine, details));
+        RefreshNotices();
     }
 
     private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
@@ -402,4 +406,44 @@ public sealed partial class MainWindow : Window
         if (_appWindow is not null) _appWindow.Closing -= OnAppWindowClosing;
         Close();
     }
+}
+
+public sealed class ShellPresentationConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, string language)
+    {
+        if (targetType == typeof(InfoBarSeverity))
+        {
+            if (parameter is not null) throw new ArgumentException("InfoBar severity conversion does not accept a parameter.", nameof(parameter));
+            return value switch
+            {
+                ShellNoticeSeverity.Warning => InfoBarSeverity.Warning,
+                ShellNoticeSeverity.Error => InfoBarSeverity.Error,
+                _ => throw new ArgumentException("Value must be a ShellNoticeSeverity.", nameof(value))
+            };
+        }
+        if (targetType == typeof(Visibility))
+        {
+            var category = parameter switch
+            {
+                "Critical" => "Critical",
+                "Caution" => "Caution",
+                "Busy" => "Busy",
+                _ => throw new ArgumentException("Visibility conversion requires Critical, Caution, or Busy.", nameof(parameter))
+            };
+            if (value is not ShellStatusTone tone) throw new ArgumentException("Value must be a ShellStatusTone.", nameof(value));
+            var visible = tone switch
+            {
+                ShellStatusTone.Neutral => false,
+                ShellStatusTone.Recording or ShellStatusTone.Error => category == "Critical",
+                ShellStatusTone.Warning => category == "Caution",
+                ShellStatusTone.Busy => category == "Busy",
+                _ => throw new ArgumentException("Value must be a valid ShellStatusTone.", nameof(value))
+            };
+            return visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+        throw new ArgumentException("Target type must be InfoBarSeverity or Visibility.", nameof(targetType));
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, string language) => throw new NotSupportedException();
 }

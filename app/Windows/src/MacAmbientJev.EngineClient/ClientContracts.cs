@@ -93,7 +93,10 @@ public sealed record EngineClientFailure(
     string Message,
     int? ExitCode,
     EngineFailure? LastEngineError,
-    StderrSnapshot Stderr);
+    StderrSnapshot Stderr)
+{
+    public string? Details { get; init; }
+}
 
 public sealed class EngineClientFailedException : Exception
 {

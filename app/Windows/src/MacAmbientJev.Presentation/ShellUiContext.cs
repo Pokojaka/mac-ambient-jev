@@ -138,11 +138,13 @@ public sealed class ShellCommand : ICommand
     public event EventHandler? CanExecuteChanged;
     public bool CanExecute(object? parameter) => _context.IsActive && _context.Store.State.Phase == ShellPhase.Running &&
         Volatile.Read(ref _executing) == 0 && _canExecute(parameter);
-    public void Execute(object? parameter)
+    public void Execute(object? parameter) => ShellUiContext.Observe(ExecuteAsync(parameter));
+    internal Task ExecuteAsync(object? parameter)
     {
-        if (!CanExecute(parameter) || Interlocked.CompareExchange(ref _executing, 1, 0) != 0) return;
-        if (!_context.IsActive || _context.Store.State.Phase != ShellPhase.Running) { Interlocked.Exchange(ref _executing, 0); return; }
-        var execution = RunAsync(parameter); Volatile.Write(ref _execution, execution); ShellUiContext.Observe(execution);
+        if (!CanExecute(parameter) || Interlocked.CompareExchange(ref _executing, 1, 0) != 0) return Task.CompletedTask;
+        if (!_context.IsActive || _context.Store.State.Phase != ShellPhase.Running)
+        { Interlocked.Exchange(ref _executing, 0); return Task.CompletedTask; }
+        var execution = RunAsync(parameter); Volatile.Write(ref _execution, execution); return execution;
     }
     private async Task RunAsync(object? parameter)
     {

@@ -437,10 +437,15 @@ public sealed partial class ShellStore : IAsyncDisposable
     private void FailStore(Exception exception)
     {
         CancelSelectedInspectionRefresh();
+        if (_working.StoreFailure is null)
+        {
+            var details = $"{exception.GetType().Name}: {exception.Message}";
+            _working = _working with { StoreFailure = exception.Message, StoreFailureDetails = exception.StackTrace is { } stackTrace ? $"{details}\n{stackTrace}" : details };
+        }
         _working = _working with
         {
             Phase = _working.Phase == ShellPhase.Disposed ? ShellPhase.Disposed : ShellPhase.EngineFailed,
-            StoreFailure = _working.StoreFailure ?? $"{exception.GetType().Name}: {exception.Message}", Pending = ImmutableHashSet<EngineCommandName>.Empty
+            Pending = ImmutableHashSet<EngineCommandName>.Empty
         };
     }
     private void RemovePending(EngineCommandName name)
