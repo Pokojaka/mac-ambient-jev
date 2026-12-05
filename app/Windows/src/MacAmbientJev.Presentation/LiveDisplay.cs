@@ -32,6 +32,7 @@ public static class ShellFailureDetails
 public sealed record ShellTranscriptRowViewModel(string RowID, string Text, string TimeText, string WaitingText)
 {
     public string AccessibleName => $"{TimeText}, {Text}";
+    public string TimeAccessibleName => $"時刻 {TimeText}、詳細を表示";
 }
 
 public sealed partial class LiveViewModel
@@ -49,6 +50,7 @@ public sealed partial class LiveViewModel
     }
 
     public ReadOnlyObservableCollection<ShellTranscriptRowViewModel> Rows => _readOnlyRows;
+    public Task<RowDetailsRead> ReadRowDetailsAsync(string rowID) => Context.Store.ReadRowDetailsAsync(rowID);
     public bool IsEmpty => Snapshot.Transcript.Tail is not { Rows.Length: > 0 };
     public bool IsFollowing => Snapshot.Transcript.Follow;
     public bool HasNewUpdates => Snapshot.Transcript.NewUpdatesAvailable;

@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
     private bool _deviceLostDialogInFlight, _focusDeviceSelector;
     private DeviceLostNotice? _flashedDeviceLostNotice; private ContentDialog? _deviceLostDialog;
     private ShellNotice? _windowFailure;
+    private Flyout? _rowDetailsFlyout;
 
     public MainWindow(ShellLog log)
     {
@@ -177,6 +178,60 @@ public sealed partial class MainWindow : Window
         AutomationProperties.SetName(args.ItemContainer, row.AccessibleName);
     }
 
+    private async void OnRowDetailsFlyoutOpened(object sender, object args)
+    {
+        Flyout? flyout = null;
+        var closed = false;
+        try
+        {
+            flyout = sender as Flyout ?? throw new InvalidOperationException("The row details flyout is unavailable.");
+            if (_closeStarted) { flyout.Hide(); return; }
+            var button = flyout.Target as Button ?? throw new InvalidOperationException("The row details flyout target is not a button.");
+            var grid = flyout.Content as Grid ?? throw new InvalidOperationException("The row details flyout content is not a grid.");
+            if (grid.Children.Count != 2 || grid.Children[0] is not ProgressRing ring || grid.Children[1] is not TextBlock caption)
+                throw new InvalidOperationException("The row details flyout content has unexpected children.");
+            var row = button.DataContext as ShellTranscriptRowViewModel ?? throw new InvalidOperationException("The timestamp button has an unexpected row.");
+            _rowDetailsFlyout = flyout;
+            ring.IsActive = true;
+            void OnClosed(object? closedFlyout, object closedArgs)
+            {
+                closed = true; flyout.Closed -= OnClosed;
+                if (ReferenceEquals(_rowDetailsFlyout, flyout)) _rowDetailsFlyout = null;
+                ring.IsActive = false; caption.Text = string.Empty; caption.Visibility = Visibility.Collapsed; ring.Visibility = Visibility.Visible;
+            }
+            flyout.Closed += OnClosed;
+            var details = await (_live ?? throw new InvalidOperationException("The live view model is unavailable.")).ReadRowDetailsAsync(row.RowID);
+            if (_closeStarted || closed || !ReferenceEquals(_rowDetailsFlyout, flyout) || !flyout.IsOpen) return;
+            if (!ReferenceEquals(button.DataContext, row)) { flyout.Hide(); return; }
+            switch (details)
+            {
+                case RowDetailsRead.Read read:
+                    caption.Text = read.ClauseStateText; ring.IsActive = false; ring.Visibility = Visibility.Collapsed; caption.Visibility = Visibility.Visible; break;
+                case RowDetailsRead.Failed:
+                case RowDetailsRead.Superseded:
+                    flyout.Hide(); break;
+                default: throw new InvalidOperationException("The row details request returned an unexpected outcome.");
+            }
+        }
+        catch (OperationCanceledException) when (_closeStarted || closed) { }
+        catch (ObjectDisposedException) when (_closeStarted || closed) { }
+        catch (Exception exception)
+        {
+            if (!closed && flyout is { IsOpen: true }) flyout.Hide();
+            await ReportFailureAsync(exception);
+        }
+    }
+
+    private async void OnRowTimestampDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        try
+        {
+            var button = sender as Button ?? throw new InvalidOperationException("The timestamp data context changed on a non-button element.");
+            if (_rowDetailsFlyout is { } flyout && ReferenceEquals(flyout.Target, button)) flyout.Hide();
+        }
+        catch (Exception exception) { await ReportFailureAsync(exception); }
+    }
+
     private void RefreshNotices()
     {
         var notices = new List<ShellNotice>();
@@ -316,6 +371,8 @@ public sealed partial class MainWindow : Window
 
     private async Task ShutDownAsync()
     {
+        if (_rowDetailsFlyout is { } rowDetailsFlyout)
+        { try { rowDetailsFlyout.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } }
         if (_deviceLostDialog is { } deviceLostDialog) { try { deviceLostDialog.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } }
         if (_settingsDialog is { } settingsDialog)
         { try { settingsDialog.Hide(); } catch (Exception exception) { ShowFailure(exception, _client?.Failure); } finally { settingsDialog.Dispose(); _settingsDialog = null; } }
