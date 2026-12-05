@@ -143,6 +143,7 @@ internal sealed class TranscriptScrollAdapter : IDisposable
     private void OnScrollBarScroll(object sender, ScrollEventArgs args) => RequestUserScroll();
     private void OnKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Space && args.Handled && args.OriginalSource is Button) return;
         if (args.Key is VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space ||
             _viewer?.ComputedHorizontalScrollBarVisibility == Visibility.Visible && args.Key is VirtualKey.Left or VirtualKey.Right) RequestUserScroll();
     }

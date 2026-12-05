@@ -71,7 +71,22 @@
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="4">
-                            <TextBlock Text="{Binding TimeText}" VerticalAlignment="Top" FontFamily="Consolas" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Button Style="{ThemeResource SubtleButtonStyle}" Content="{Binding TimeText}" VerticalAlignment="Top" FontFamily="Consolas" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Padding="0" AutomationProperties.Name="{Binding TimeAccessibleName}" ToolTipService.ToolTip="この行の発話文の判定状態を表示" DataContextChanged="OnRowTimestampDataContextChanged">
+                                <Button.Flyout>
+                                    <Flyout Placement="RightEdgeAlignedTop" ShowMode="Standard" Opened="OnRowDetailsFlyoutOpened">
+                                        <Flyout.FlyoutPresenterStyle>
+                                            <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                                                <Setter Property="IsTabStop" Value="True" />
+                                                <Setter Property="TabNavigation" Value="Cycle" />
+                                            </Style>
+                                        </Flyout.FlyoutPresenterStyle>
+                                        <Grid>
+                                            <ProgressRing Width="12" Height="12" IsActive="False" IsIndeterminate="True" />
+                                            <TextBlock Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                                        </Grid>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                 <TextBlock Text="{Binding WaitingText}" Visibility="{Binding WaitingText, Converter={StaticResource VisibilityConverter}}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
