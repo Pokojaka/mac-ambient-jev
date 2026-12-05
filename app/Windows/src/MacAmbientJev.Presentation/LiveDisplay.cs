@@ -121,6 +121,9 @@ public sealed partial class LiveViewModel
                 items.Add(new ShellStatusItem(ShellStatusTone.Busy, ImportInProgressText));
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var notice in Notices)
+                foreach (var line in notice.Message.Replace("\r\n", "\n").Split('\n'))
+                    seen.Add(line);
             var unique = new List<ShellStatusItem>();
             foreach (var item in items)
                 if (seen.Add(item.Text)) unique.Add(item);
