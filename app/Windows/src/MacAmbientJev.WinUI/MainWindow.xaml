@@ -31,7 +31,7 @@
                 <AppBarButton x:Name="SavedSessionsButton" Label="保存済み録音" AutomationProperties.Name="保存済み録音" IsEnabled="False" Click="OnSavedSessionsClick" ToolTipService.ToolTip="保存済み録音の一覧と処理状態を確認します">
                     <AppBarButton.Icon><SymbolIcon Symbol="Folder" /></AppBarButton.Icon>
                 </AppBarButton>
-                <AppBarButton x:Name="SettingsButton" Label="設定" AutomationProperties.Name="設定" IsEnabled="False" Click="OnSettingsClick" ToolTipService.ToolTip="一般設定と診断を開きます">
+                <AppBarButton x:Name="SettingsButton" Label="設定" LabelPosition="Collapsed" AutomationProperties.Name="設定" IsEnabled="False" Click="OnSettingsClick" ToolTipService.ToolTip="一般設定と診断を開きます">
                     <AppBarButton.Icon><SymbolIcon Symbol="Setting" /></AppBarButton.Icon>
                 </AppBarButton>
             </CommandBar.PrimaryCommands>
@@ -52,11 +52,8 @@
                         <TextBlock Text="デバイス" VerticalAlignment="Center" />
                         <ComboBox x:Name="DeviceSelector" ItemsSource="{Binding Devices}" DisplayMemberPath="Label" AutomationProperties.Name="デバイス" SelectedItem="{Binding SelectedDeviceChoice, Mode=TwoWay}" IsEnabled="{Binding CanChangeRecordingSelection}" Width="170" />
                     </StackPanel>
-                    <Button AutomationProperties.Name="{Binding RefreshDevicesLabel}" Command="{Binding RefreshDevices}" ToolTipService.ToolTip="選択中の音声ソースのデバイス一覧を更新します">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <SymbolIcon Symbol="Refresh" />
-                            <TextBlock Text="{Binding RefreshDevicesLabel}" />
-                        </StackPanel>
+                    <Button AutomationProperties.Name="{Binding RefreshDevicesLabel}" Command="{Binding RefreshDevices}" ToolTipService.ToolTip="{Binding RefreshDevicesLabel}">
+                        <SymbolIcon Symbol="Refresh" />
                     </Button>
                 </StackPanel>
             </CommandBar.Content>
