@@ -8,21 +8,6 @@
         <Grid.Resources>
             <local:ShellPresentationConverter x:Key="ShellPresentationConverter" />
         </Grid.Resources>
-        <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup x:Name="RecordingToggleStates">
-                <VisualState x:Name="RecordingToggleStopState">
-                    <VisualState.StateTriggers>
-                        <StateTrigger IsActive="{Binding ElementName=Root, Path=DataContext.IsRecordingToggleStop}" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="RecordingToggleIcon.Symbol" Value="Stop" />
-                        <Setter Target="RecordingToggleButton.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
-                        <Setter Target="RecordingToggleIcon.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
-                        <Setter Target="RecordingToggleText.Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
-                    </VisualState.Setters>
-                </VisualState>
-            </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
         <CommandBar x:Name="Toolbar" Grid.Row="0" Margin="12,8,12,0" DefaultLabelPosition="Right">
             <CommandBar.PrimaryCommands>
                 <AppBarButton x:Name="ImportButton" Label="{Binding ImportLabel}" AutomationProperties.Name="{Binding ImportLabel}" Command="{Binding ImportAudio}" ToolTipService.ToolTip="{Binding ImportDisabledReason}">
@@ -39,8 +24,10 @@
                 <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button x:Name="RecordingToggleButton" AutomationProperties.Name="{Binding RecordingToggleLabel}" Command="{Binding ToggleRecording}" AllowFocusWhenDisabled="True" ToolTipService.ToolTip="{Binding StartDisabledReason}">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <SymbolIcon x:Name="RecordingToggleIcon" Symbol="Microphone" />
-                            <TextBlock x:Name="RecordingToggleText" Text="{Binding RecordingToggleLabel}" />
+                            <SymbolIcon Symbol="Microphone" Visibility="{Binding IsRecordingToggleStop, Converter={StaticResource VisibilityConverter}, ConverterParameter=Invert}" />
+                            <SymbolIcon Symbol="Stop" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{Binding IsRecordingToggleStop, Converter={StaticResource VisibilityConverter}}" />
+                            <TextBlock Text="{Binding RecordingToggleLabel}" Visibility="{Binding IsRecordingToggleStop, Converter={StaticResource VisibilityConverter}, ConverterParameter=Invert}" />
+                            <TextBlock Text="{Binding RecordingToggleLabel}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{Binding IsRecordingToggleStop, Converter={StaticResource VisibilityConverter}}" />
                         </StackPanel>
                     </Button>
                     <AppBarSeparator />
