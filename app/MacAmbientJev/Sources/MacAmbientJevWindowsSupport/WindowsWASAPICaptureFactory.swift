@@ -385,7 +385,32 @@ private final class WindowsWASAPICaptureDevice: WindowsCaptureDevice {
             )
         }
         callbackHolder.ingress = ingress
-        let result = mja_capture_start(capture)
+        var mmcssError: UInt32 = 0
+        let result = mja_capture_start(capture, &mmcssError)
+        if result == Int32(MJA_CAPTURE_ERROR_MMCSS) {
+            var message = [WCHAR](repeating: 0, count: 32_768)
+            let (length, formattingError) = message.withUnsafeMutableBufferPointer { buffer in
+                let count = FormatMessageW(
+                    DWORD(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS),
+                    nil,
+                    mmcssError,
+                    0,
+                    buffer.baseAddress,
+                    DWORD(buffer.count),
+                    nil
+                )
+                return (count, count == 0 ? GetLastError() : 0)
+            }
+            let details = if length > 0 {
+                String(decoding: message.prefix(Int(length)), as: UTF16.self)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                "FormatMessageW failed with Windows error \(formattingError)"
+            }
+            throw WindowsCaptureAdapterError.invalidConfiguration(
+                "The capture thread could not be registered with MMCSS (Pro Audio); capture was not started. Windows error \(mmcssError): \(details)"
+            )
+        }
         guard result == 0 else {
             throw WindowsCaptureAdapterError.native(
                 operation: "mja_capture_start",
@@ -400,14 +425,8 @@ private final class WindowsWASAPICaptureDevice: WindowsCaptureDevice {
             )
         }
         let message = "Windows capture stream (sampleRate: \(Int(sampleRate)), channels: \(channels), "
-            + "bufferFrames: \(info.buffer_frames), periodFrames: \(info.period_frames), "
-            + "mmcss: \(info.mmcss_registered != 0))\n"
+            + "bufferFrames: \(info.buffer_frames), periodFrames: \(info.period_frames))\n"
         FileHandle.standardError.write(Data(message.utf8))
-        guard info.mmcss_registered != 0 else {
-            throw WindowsCaptureAdapterError.invalidConfiguration(
-                "The capture thread could not be registered with MMCSS (Pro Audio); capture was not started"
-            )
-        }
     }
 
     func stopJoin() throws {

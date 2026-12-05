@@ -24501,14 +24501,36 @@ static ma_result ma_device_reroute__wasapi(ma_device* pDevice, ma_device_type de
 static ma_result ma_device_start__wasapi_nolock(ma_device* pDevice)
 {
     HRESULT hr;
+    #if defined(MJA_WASAPI_MMCSS_REGISTERED)
+    DWORD mmcssError = ERROR_NOT_SUPPORTED;
+    ma_result mmcssResult;
+    #endif
 
+    #if defined(MJA_WASAPI_MMCSS_REGISTERED)
+    if (pDevice->pContext->wasapi.hAvrt != NULL && pDevice->pContext->wasapi.AvSetMmThreadCharacteristicsA == NULL) {
+        mmcssError = ERROR_PROC_NOT_FOUND;
+    } else
+    #endif
     if (pDevice->pContext->wasapi.hAvrt) {
         const char* pTaskName = ma_to_usage_string__wasapi(pDevice->wasapi.usage);
+        #if defined(MJA_WASAPI_MMCSS_REGISTERED)
+        mmcssError = ERROR_INVALID_TASK_NAME;
+        #endif
         if (pTaskName) {
             DWORD idx = 0;
             pDevice->wasapi.hAvrtHandle = (ma_handle)((MA_PFN_AvSetMmThreadCharacteristicsA)pDevice->pContext->wasapi.AvSetMmThreadCharacteristicsA)(pTaskName, &idx);
+            #if defined(MJA_WASAPI_MMCSS_REGISTERED)
+            mmcssError = pDevice->wasapi.hAvrtHandle == NULL ? GetLastError() : ERROR_SUCCESS;
+            #endif
         }
     }
+
+    #if defined(MJA_WASAPI_MMCSS_REGISTERED)
+    mmcssResult = MJA_WASAPI_MMCSS_REGISTERED(pDevice, mmcssError);
+    if (mmcssResult != MA_SUCCESS) {
+        return mmcssResult;
+    }
+    #endif
 
     if (pDevice->type == ma_device_type_capture || pDevice->type == ma_device_type_duplex || pDevice->type == ma_device_type_loopback) {
         hr = ma_IAudioClient_Start((ma_IAudioClient*)pDevice->wasapi.pAudioClientCapture);

@@ -55,6 +55,10 @@ final class RecordingFinishEffectsFake: RecordingFinishEffects, LiveTranscriptio
     private(set) var outcomes: [RecordingFinishOutcome] = []
     private(set) var pendingSegmentsAtFinish: [Int] = []
     private(set) var stoppedDropoutCounts: [UInt64] = []
+    var onCaptureStop: (@MainActor () async -> Void)?
+    var onVADFailure: (@MainActor () -> Void)?
+    private var captureStopping = false
+    private(set) var vadFailures: [String] = []
     private(set) var refreshCount = 0
     private(set) var idleReleaseCount = 0
     init(state: LiveTranscriptionState, sessionID: UUID, stopPlan: CaptureStopPlan, orderLog: FinishOrderLog) {
@@ -78,6 +82,8 @@ final class RecordingFinishEffectsFake: RecordingFinishEffects, LiveTranscriptio
 
     func stopCapture() async throws -> AudioCaptureStopResult {
         orderLog.append("capture.stop")
+        captureStopping = true
+        await onCaptureStop?()
         switch stopPlan {
         case .succeed(let result): return result
         case .fail(let message): throw FinishTestError(message: message)
@@ -108,6 +114,7 @@ final class RecordingFinishEffectsFake: RecordingFinishEffects, LiveTranscriptio
     }
     func isCurrentRecording(_ sessionID: UUID) -> Bool { self.sessionID == sessionID }
     func committedLiveCheckpoint() async throws -> AudioCheckpoint {
+        if captureStopping { throw AudioCaptureEngineError.notRecording }
         preconditionFailure("Polling is cancelled before requesting a checkpoint")
     }
     func awaitIdleRelease() async {
@@ -121,10 +128,15 @@ final class RecordingFinishEffectsFake: RecordingFinishEffects, LiveTranscriptio
         _ = (sessionID, generationID)
     }
     func liveDidChange(_ event: LiveTranscriptionEvent) {
-        guard case .started = event else {
+        switch event {
+        case .started:
+            orderLog.append("live.started")
+        case .vadFailed(_, let text):
+            vadFailures.append(text)
+            onVADFailure?()
+        default:
             preconditionFailure("Unexpected live-transcription event: \(event)")
         }
-        orderLog.append("live.started")
     }
     var modelsReady: Bool { true }
     func prepareModels() { preconditionFailure("Paused processing must not prepare an ASR model") }
@@ -331,6 +343,46 @@ private func expectQueuedFinalize(_ effects: RecordingFinishEffectsFake, session
 
 @MainActor
 @Test
+func finishingRecordingDoesNotReportVADFailureWhileCaptureStops() async throws {
+    let (pollWakeups, pollWakeupContinuation) = AsyncStream<Void>.makeStream()
+    let sleepEntered = PollStartedSignal()
+    let vadFailed = PollStartedSignal()
+    let sessionID = UUID()
+    let checkpoint = makeCheckpoint(32_000)
+    let result = makeStopResult(checkpoint: checkpoint, dropouts: 13, writerFailure: nil, releaseFailure: nil)
+    let state = LiveTranscriptionState()
+    state.begin(sessionID: sessionID)
+    let orderLog = FinishOrderLog()
+    let effects = RecordingFinishEffectsFake(state: state, sessionID: sessionID, stopPlan: .succeed(result), orderLog: orderLog)
+    let executor = FinishTestExecutor(state: state, sessionID: sessionID, orderLog: orderLog)
+    let vad = FinishTestVAD(plan: .succeed(makeProgress(count: 4, segments: [])), orderLog: orderLog)
+    let thermal = NominalFinishThermalMonitor()
+    let coordinator = LiveTranscriptionCoordinator(
+        state: state, effects: effects, processor: executor, thermalMonitor: thermal
+    ) { _ in
+        sleepEntered.signal()
+        for await _ in pollWakeups { break }
+    }
+    let processing = SessionProcessingCoordinator(effects: effects, processor: executor, thermalMonitor: thermal)
+    effects.onCaptureStop = {
+        if case .enqueued = pollWakeupContinuation.yield(()) {
+            await vadFailed.wait()
+        }
+    }
+    effects.onVADFailure = { vadFailed.signal() }
+
+    try await coordinator.startVAD(sessionID: sessionID, checkpoint: checkpoint) { _ in vad }
+    await sleepEntered.wait()
+    await coordinator.finishRecording(sessionID: sessionID, failureMessage: nil, processing: processing, effects: effects)
+
+    #expect(effects.vadFailures.isEmpty)
+    #expect(effects.outcomes == [.saved(
+        result: result, failureMessage: nil, vadFailureText: nil, vadSegmentCount: 4
+    )])
+}
+
+@MainActor
+@Test
 func successfulFinishCancelsPollingBeforeVADAndQueuesFinalization() async throws {
     let sessionID = UUID()
     let checkpoint = makeCheckpoint(32_000)
@@ -355,7 +407,7 @@ func successfulFinishCancelsPollingBeforeVADAndQueuesFinalization() async throws
     #expect(fixture.state.vadSegmentCount == 0)
     #expect(fixture.state.vadFailureText == nil)
     #expect(fixture.orderLog.events == [
-        "live.started", "live.start", "poll.entered", "capture.stop", "poll.cancelled",
+        "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
         "capture.stopped:13", "live.seal", "vad.finish:32000", "live.complete", "finish.saved", "enqueue.finalize.reject"
     ])
     try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
@@ -391,7 +443,7 @@ func writerFailureKeepsDurablePrefixAndOrdersCleanupBeforeRejectFinalization() a
         #expect(await fixture.vad.finishedCheckpoints().isEmpty)
         #expect(await fixture.executor.counts().cancellations == 1)
         #expect(fixture.orderLog.events == [
-            "live.started", "live.start", "poll.entered", "capture.stop", "poll.cancelled",
+            "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
             "capture.stopped:7", "live.cancel.queue-clean.vad-reset", "finish.failed",
             "enqueue.finalize.reject", "refresh"
         ])
@@ -431,7 +483,7 @@ func cancelledVADFinishDiscardsLiveQueueBeforeFullFinalization() async throws {
     #expect(await fixture.executor.counts().cancellations == 1)
     #expect(fixture.effects.refreshCount == 0)
     #expect(fixture.orderLog.events == [
-        "live.started", "live.start", "poll.entered", "capture.stop", "poll.cancelled",
+        "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
         "capture.stopped:2", "live.seal", "vad.finish:64000", "finish.saved",
         "live.cancel.queue-clean.vad-reset", "enqueue.finalize.reject"
     ])
@@ -501,7 +553,7 @@ func captureStopFailureCleansUpAndReleasesIdleResourcesWithConditionalRefresh() 
         #expect(await fixture.vad.finishedCheckpoints().isEmpty)
         #expect(await fixture.executor.counts().cancellations == 1)
         var expectedEvents = [
-            "live.started", "live.start", "poll.entered", "capture.stop", "poll.cancelled",
+            "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
             "live.cancel.queue-clean.vad-reset", "finish.failed"
         ]
         if incoming != nil { expectedEvents.append("refresh") }
@@ -563,7 +615,7 @@ func prefailedLiveASRStillQueuesFinalizationForProcessingCoordinator() async thr
     #expect(fixture.state.failure(sessionID: sessionID) == "live ASR failed")
     #expect(await fixture.executor.counts().cancellations == 0)
     #expect(fixture.orderLog.events == [
-        "live.started", "live.start", "poll.entered", "capture.stop", "poll.cancelled",
+        "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
         "capture.stopped:0", "live.seal", "vad.finish:112000", "finish.saved", "enqueue.finalize.reject"
     ])
     try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
