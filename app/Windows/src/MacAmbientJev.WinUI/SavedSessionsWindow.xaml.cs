@@ -7,6 +7,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Data;
 
 namespace MacAmbientJev.WinUI;
 
@@ -64,6 +65,24 @@ public sealed partial class SavedSessionsWindow : Window
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
+}
+
+public sealed class NonEmptyMessageConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, string language)
+    {
+        if (targetType != typeof(bool)) throw new ArgumentException("Boolean is the only supported target type.", nameof(targetType));
+        if (parameter is not null) throw new ArgumentException("Parameter must be null.", nameof(parameter));
+        return value switch
+        {
+            null => false,
+            string { Length: 0 } => false,
+            string => true,
+            _ => throw new ArgumentException("Value must be a string or null.", nameof(value))
+        };
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, string language) => throw new NotSupportedException();
 }
 
 internal sealed class ExplorerFolderRevealer : IFolderRevealer

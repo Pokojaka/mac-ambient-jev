@@ -3,10 +3,9 @@ using System.Text;
 using MacAmbientJev.Presentation;
 using MacAmbientJev.Protocol;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 namespace MacAmbientJev.WinUI;
-internal sealed class SettingsDialog : ContentDialog, IDisposable
+public sealed partial class SettingsDialog : ContentDialog, IDisposable
 {
     private readonly ShellUiContext _context;
     private readonly SettingsViewModel _settings;
@@ -14,46 +13,26 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
     private readonly IPathPicker _pathPicker;
     private readonly string _logFolder;
     private readonly IFolderRevealer _folderRevealer;
-    private readonly Button _openLogs = new() { Content = "ログフォルダーを開く" };
     private readonly EngineCapabilities _capabilities;
-    private readonly ComboBox _schema = Box(), _source = Box(), _device = Box(), _threads = Box();
-    private readonly ComboBox _lowHeat = Box(), _decisions = Box(), _autoExport = Box(), _exportPath = Box();
-    private readonly Button _save = new() { Content = "保存" }, _reload = new() { Content = "再読み込み", Visibility = Visibility.Collapsed };
-    private readonly Button _privacy = new() { Content = "マイクのプライバシー設定を開く" }, _prepare = new() { Content = "モデルを準備" };
-    private readonly Button _pickExport = new() { Content = "フォルダを選択…" };
-    private readonly Button _refresh = new() { Content = "利用状況を更新" }, _inspect = new() { Content = "モデルを確認" };
-    private readonly TextBlock _generalError = Text(), _diagnosticError = Text(), _usage = Text(), _models = Text(), _transport = Text(), _preparation = Text("状態: 未取得"), _exportCurrent = Text();
-    private readonly ProgressRing _settingsProgress = Ring(), _modelsProgress = Ring(), _usageProgress = Ring();
     private readonly MicrophonePrivacyLauncher _privacyLauncher = new();
     private EngineDevicesResult? _deviceResult;
     private EngineSource? _deviceSource, _deferredDeviceSource;
     private bool _deferredDeviceForce, _hydrating, _disposed, _loadingDevices, _privacyPending, _pickerPending, _reloadRunning, _commitRunning, _prepareRunning, _draftPostPending;
     private int _editVersion;
     private string? _localError;
-    public SettingsDialog(ShellUiContext context, SettingsViewModel settings, DiagnosticsViewModel diagnostics, IPathPicker pathPicker, string logFolder, string logPath, IFolderRevealer folderRevealer) {
+    internal SettingsDialog(ShellUiContext context, SettingsViewModel settings, DiagnosticsViewModel diagnostics, IPathPicker pathPicker, string logFolder, string logPath, IFolderRevealer folderRevealer) {
         DefaultStyleKey = typeof(ContentDialog);
         ArgumentException.ThrowIfNullOrEmpty(logFolder); ArgumentException.ThrowIfNullOrEmpty(logPath);
         _logFolder = logFolder; _folderRevealer = folderRevealer ?? throw new ArgumentNullException(nameof(folderRevealer));
         _context = context ?? throw new ArgumentNullException(nameof(context)); _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _diagnostics = diagnostics ?? throw new ArgumentNullException(nameof(diagnostics)); _pathPicker = pathPicker ?? throw new ArgumentNullException(nameof(pathPicker));
         _capabilities = settings.Capabilities ?? throw new InvalidOperationException("Engine capabilities are unavailable.");
-        Title = "設定"; CloseButtonText = "閉じる"; MaxWidth = 620; BuildChoices();
-        var general = new StackPanel { Spacing = 8 };
-        AddField(general, "設定スキーマ", _schema); AddField(general, "録音元", _source); AddField(general, "デバイス", _device);
-        general.Children.Add(Text("マイクの音が入らないときは、Windows の［設定］→［プライバシーとセキュリティ］→［マイク］で「マイク アクセス」と「デスクトップ アプリにマイクへのアクセスを許可する」をオンにしてください。"));
-        general.Children.Add(_privacy); general.Children.Add(Text("入力音量の自動調整: " + (_settings.AutomaticInputVolume ?? throw new InvalidOperationException("Capability is unavailable."))));
-        general.Children.Add(Text("熱監視: " + (_settings.ThermalMonitoring ?? throw new InvalidOperationException("Capability is unavailable."))));
-        AddField(general, "スレッド数", _threads);
-        AddField(general, "低発熱ペーシング", _lowHeat); AddField(general, "発話文の判定", _decisions); AddField(general, "処理完了後に自動で書き出す", _autoExport);
-        AddField(general, "書き出し先", _exportPath); general.Children.Add(_exportCurrent);
-        general.Children.Add(_pickExport); general.Children.Add(Text("保存先 / 録音データ: LocalAppData/mac-ambient-jev/sessions（固定）"));
-        general.Children.Add(_settingsProgress); general.Children.Add(_prepare); general.Children.Add(_preparation); general.Children.Add(_generalError); general.Children.Add(_reload); general.Children.Add(_save);
-        var diag = new StackPanel { Spacing = 8 }; _refresh.Content = _diagnostics.RefreshLabel; _inspect.Content = _diagnostics.InspectModelsLabel;
-        _refresh.Click += OnRefresh; _inspect.Click += OnInspect; diag.Children.Add(_refresh); diag.Children.Add(_usageProgress); diag.Children.Add(_usage); diag.Children.Add(_inspect);
-        diag.Children.Add(_modelsProgress); diag.Children.Add(_models); diag.Children.Add(Text("エンジン / トランスポート")); diag.Children.Add(_transport);
-        diag.Children.Add(Text("ログファイル: " + logPath)); diag.Children.Add(_openLogs); _openLogs.Click += OnOpenLogs; diag.Children.Add(_diagnosticError);
-        var tabs = new TabView { IsAddTabButtonVisible = false, CanReorderTabs = false, MaxWidth = 620 };
-        tabs.TabItems.Add(new TabViewItem { Header = "一般", Content = View(general), IsClosable = false }); tabs.TabItems.Add(new TabViewItem { Header = "診断", Content = View(diag), IsClosable = false }); Content = tabs; Hydrate(context.Store.State.SettingsDraft);
+        InitializeComponent(); BuildChoices(); _sections.SelectedItem = _generalSection; _sections.SelectionChanged += OnSectionChanged;
+        _automaticInputVolume.Text = "入力音量の自動調整: " + (_settings.AutomaticInputVolume ?? throw new InvalidOperationException("Capability is unavailable."));
+        _thermalMonitoring.Text = "熱監視: " + (_settings.ThermalMonitoring ?? throw new InvalidOperationException("Capability is unavailable."));
+        _logPathText.Text = "ログファイル: " + logPath; _refresh.Content = _diagnostics.RefreshLabel; _inspect.Content = _diagnostics.InspectModelsLabel;
+        _refresh.Click += OnRefresh; _inspect.Click += OnInspect; _openLogs.Click += OnOpenLogs;
+        Hydrate(context.Store.State.SettingsDraft);
         _schema.SelectionChanged += OnDraftChanged; _source.SelectionChanged += OnSourceChanged; _device.SelectionChanged += OnDraftChanged;
         _threads.SelectionChanged += OnDraftChanged; _lowHeat.SelectionChanged += OnDraftChanged; _decisions.SelectionChanged += OnDraftChanged;
         _autoExport.SelectionChanged += OnDraftChanged; _exportPath.SelectionChanged += OnDraftChanged; _save.Click += OnSave; _reload.Click += OnReload; _privacy.Click += OnPrivacy; _prepare.Click += OnPrepare; _pickExport.Click += OnPickExport;
@@ -61,11 +40,11 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
         ToolTipService.SetToolTip(_save, "全項目を選択してください。録音中または処理中は設定を保存できません。"); context.Refreshed += OnRefreshed; UpdateViews();
         if (SelectedSource() is EngineSource source && context.Store.State.Devices?.Source != source) _ = LoadDevicesAsync(source, false);
     }
-    private static ComboBox Box() => new() { SelectedIndex = -1 };
-    private static ProgressRing Ring() => new() { IsActive = false, Visibility = Visibility.Collapsed };
-    private static TextBlock Text(string value = "") => new() { Text = value, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-    private static ScrollViewer View(UIElement content) => new() { Content = content, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private static void AddField(Panel panel, string label, ComboBox box) { AutomationProperties.SetName(box, label); panel.Children.Add(Text(label)); panel.Children.Add(box); }
+    private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args) {
+        _generalPanel.Visibility = ReferenceEquals(sender.SelectedItem, _generalSection) ? Visibility.Visible : Visibility.Collapsed;
+        _diagnosticPanel.Visibility = ReferenceEquals(sender.SelectedItem, _diagnosticSection) ? Visibility.Visible : Visibility.Collapsed;
+        _settingsScroll.ChangeView(null, 0, null, true);
+    }
     private static void Add(ComboBox box, object? value, string label) => box.Items.Add(new ComboBoxItem { Content = label, Tag = value });
     private static void Select(ComboBox box, object? value) { box.SelectedIndex = -1; for (var i = 0; i < box.Items.Count; i++) if (Equals(((ComboBoxItem)box.Items[i]).Tag, value)) { box.SelectedIndex = i; return; } }
     private void BuildChoices() {
@@ -161,8 +140,10 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
     }
     private void UpdateViews() {
         if (_disposed) return;
-        var state = _context.Store.State; var pending = state.IsPending(EngineCommandName.SettingsGet) || state.IsPending(EngineCommandName.SettingsReplace) || state.IsPending(EngineCommandName.ModelsPrepare);
-        _settingsProgress.IsActive = pending; _settingsProgress.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        var state = _context.Store.State; var settingsPending = state.IsPending(EngineCommandName.SettingsGet) || state.IsPending(EngineCommandName.SettingsReplace);
+        var preparationPending = state.IsPending(EngineCommandName.ModelsPrepare); var pending = settingsPending || preparationPending;
+        _settingsProgress.IsActive = settingsPending; _settingsProgress.Visibility = settingsPending ? Visibility.Visible : Visibility.Collapsed;
+        _preparationProgress.IsActive = preparationPending; _preparationProgress.Visibility = preparationPending ? Visibility.Visible : Visibility.Collapsed;
         var locked = _loadingDevices || state.IsPending(EngineCommandName.DevicesList); _source.IsEnabled = !locked; _device.IsEnabled = !locked; _reload.Visibility = state.SettingsConflict ? Visibility.Visible : Visibility.Collapsed;
         _save.IsEnabled = !_draftPostPending && !pending && !locked && !_commitRunning && !_reloadRunning && !_pickerPending && _settings.Commit.CanExecute(null) && state.SettingsDraft is not null;
         _reload.IsEnabled = !_reloadRunning && !_commitRunning && !_prepareRunning && !_pickerPending && _settings.Reload.CanExecute(null); _privacy.IsEnabled = !_privacyPending;
@@ -178,7 +159,7 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
         if (_diagnostics.LastError is { } last) errors.Add(last.Code + ": " + last.Message); if (_diagnostics.CommandError is not null) errors.Add(_diagnostics.CommandError);
         if (_diagnostics.StoreFailure is not null) errors.Add(_diagnostics.StoreFailure); Show(_diagnosticError, string.Join(Environment.NewLine, errors));
     }
-    private static void Show(TextBlock block, string value) { block.Text = value; block.Visibility = value.Length == 0 ? Visibility.Collapsed : Visibility.Visible; }
+    private static void Show(InfoBar bar, string value) { bar.Message = value; bar.IsOpen = value.Length > 0; bar.Visibility = value.Length == 0 ? Visibility.Collapsed : Visibility.Visible; }
     private void ReportError(Exception error) {
         if (_disposed) return; _localError = error.Message; Show(_generalError, _localError); Show(_diagnosticError, _localError);
     }
@@ -273,7 +254,7 @@ internal sealed class SettingsDialog : ContentDialog, IDisposable
         finally { if (!_disposed) { _privacyPending = false; try { UpdateViews(); } catch (Exception error) { ReportError(error); } } }
     }
     public void Dispose() {
-        if (_disposed) return; _disposed = true; _context.Refreshed -= OnRefreshed;
+        if (_disposed) return; _disposed = true; _context.Refreshed -= OnRefreshed; _sections.SelectionChanged -= OnSectionChanged;
         _schema.SelectionChanged -= OnDraftChanged; _source.SelectionChanged -= OnSourceChanged; _device.SelectionChanged -= OnDraftChanged;
         _threads.SelectionChanged -= OnDraftChanged; _lowHeat.SelectionChanged -= OnDraftChanged; _decisions.SelectionChanged -= OnDraftChanged; _autoExport.SelectionChanged -= OnDraftChanged; _exportPath.SelectionChanged -= OnDraftChanged;
         _save.Click -= OnSave; _reload.Click -= OnReload; _privacy.Click -= OnPrivacy; _prepare.Click -= OnPrepare; _pickExport.Click -= OnPickExport; _refresh.Click -= OnRefresh; _inspect.Click -= OnInspect; _openLogs.Click -= OnOpenLogs;
