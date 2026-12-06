@@ -166,7 +166,7 @@ struct SavedFinishToneCase: Sendable, CustomTestStringConvertible {
             #expect(warning.stage == .capture)
             #expect(warning.sessionID == sessionID.uuidString.lowercased())
             #expect(warning.recoveryAction == .none)
-            #expect(warning.message == "録音は保存しましたが、一部の音声が欠落した可能性があります")
+            #expect(warning.message == finished.recordingStatusText)
         } else {
             #expect(finished.recordingTone == .neutral)
             #expect(finished.recordingStatusText == "録音を保存しました（00:02）")

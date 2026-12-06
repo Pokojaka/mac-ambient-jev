@@ -369,26 +369,28 @@ public sealed partial class ShellStoreTests
         Assert.Equal(new ShellStatusItem(ShellStatusTone.Neutral, "音声認識モデルを読み込み中（25%）"), Assert.Single(live.StatusItems));
     }
 
-    [Fact]
-    public async Task StatusItemsOmitTextShownInNotice()
+    [Theory]
+    [InlineData(EngineSeverity.Warning, ShellNoticeSeverity.Warning)]
+    [InlineData(EngineSeverity.Fatal, ShellNoticeSeverity.Error)]
+    public async Task UnsolicitedErrorNoticeUsesSeverityAndSuppressesMatchingStatus(EngineSeverity severity, ShellNoticeSeverity noticeSeverity)
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
-        const string message = "録音を開始できませんでした";
-        await store.ReportCommandErrorAsync(message);
-        var failure = Failure(EngineErrorCode.DeviceFailure, "デバイスに接続できませんでした", EngineRecoveryAction.Retry);
+        const string commandError = "コマンドの実行に失敗しました";
+        await store.ReportCommandErrorAsync(commandError);
+        var failure = Failure(EngineErrorCode.DeviceFailure, "デバイスに接続できませんでした", EngineRecoveryAction.Retry) with { Severity = severity };
         var current = store.State.Engine!;
         var failedState = current with
         {
             Revision = new EngineID(2),
-            Presentation = current.Presentation with { RecordingStatusText = message, RecordingTone = EngineRecordingTone.Error }
+            Presentation = current.Presentation with { RecordingStatusText = failure.Message, RecordingTone = EngineRecordingTone.Error }
         };
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null, new EngineEvent.State(failedState)),
             new EngineOutput(1, new EngineID(2), null, new EngineEvent.Error(failure)));
         await ChangedTo(store, state => state.Engine?.Revision == new EngineID(2) && state.LastError == failure);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
         var live = new LiveViewModel(context);
-        Assert.Equal(new ShellNotice(ShellNoticeSeverity.Error, string.Join(Environment.NewLine, message, failure.Message), null), Assert.Single(live.Notices));
-        Assert.DoesNotContain(live.StatusItems, item => item.Text == message);
+        Assert.Equal(new[] { new ShellNotice(noticeSeverity, failure.Message, null), new ShellNotice(ShellNoticeSeverity.Error, commandError, null) }, live.Notices);
+        Assert.DoesNotContain(live.StatusItems, item => item.Text == failure.Message);
     }
 
     [Fact]

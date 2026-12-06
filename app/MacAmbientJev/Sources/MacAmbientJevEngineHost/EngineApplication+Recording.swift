@@ -421,14 +421,13 @@ extension EngineApplicationCore: RecordingFinishEffects {
                 events.captureFailed(failureMessage)
             }
         case let .saved(result, failureMessage, vadFailureText, vadSegmentCount):
+            let overflowWarning = "録音は保存しましたが、一部の音声が欠落した可能性があります。"
             if let failureMessage {
                 setRecordingStatus(failureMessage, tone: .error)
             } else if let release = result.systemAudioReleaseFailure {
                 setRecordingStatus("録音は保存しましたが、\(release)", tone: .warning)
             } else if result.didOverflow {
-                setRecordingStatus(
-                    "録音は保存しましたが、一部の音声が欠落した可能性があります。", tone: .warning
-                )
+                setRecordingStatus(overflowWarning, tone: .warning)
             } else if let vadFailureText {
                 setRecordingStatus(
                     "録音を保存しました。発話検出を後で再実行します: \(vadFailureText)", tone: .warning
@@ -451,7 +450,7 @@ extension EngineApplicationCore: RecordingFinishEffects {
             }
             if result.didOverflow {
                 report(EngineFailures.failure(
-                    code: .captureFailure, message: "録音は保存しましたが、一部の音声が欠落した可能性があります", stage: .capture,
+                    code: .captureFailure, message: overflowWarning, stage: .capture,
                     sessionID: sessionID, severity: .warning, recoveryAction: .none
                 ))
             }

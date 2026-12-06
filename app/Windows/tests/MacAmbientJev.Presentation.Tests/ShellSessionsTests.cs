@@ -64,6 +64,7 @@ public sealed partial class ShellStoreTests
             allowReprocess = !retry; allowRetry = retry; status = retry ? "再試行可能" : "再処理可能";
             Assert.True(await store.SelectSavedSessionAsync(candidate)); await RenderAsync(dispatcher, clock);
             Assert.Equal(!retry, vm.Reprocess.CanExecute(null)); Assert.Equal(retry, vm.RetryDecisions.CanExecute(null));
+            if (!retry) Assert.Null(vm.ActionDisabledReason);
             allowReprocess = false; allowRetry = false; status = "操作後の新しい検査";
             var before = requests.Count; var action = retry ? vm.RetryDecisions : vm.Reprocess;
             action.Execute(null); action.Execute(null); await action.Execution!;

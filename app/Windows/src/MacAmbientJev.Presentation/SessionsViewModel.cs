@@ -29,7 +29,8 @@ public sealed class SessionsViewModel : ScreenViewModel
     public bool CanSelectSession => ShellStore.CanUseSavedSelection(Context.Store.State);
     public bool IsBusy => Snapshot.IsPending(EngineCommandName.SessionList) || Snapshot.IsPending(EngineCommandName.SessionInspect) || Snapshot.IsPending(EngineCommandName.SessionReprocess) || Snapshot.IsPending(EngineCommandName.SessionRetryDecisions) || Snapshot.IsPending(EngineCommandName.SessionExport);
     public string? SelectionDisabledReason => CanSelectSession ? null : "録音中または処理中は録音を選択できません。";
-    public string? ActionDisabledReason => ShellStore.CanUseSavedSelection(Context.Store.State) ? Inspection?.StatusText : "録音中または処理中は録音を選択できません。";
+    public string? ActionDisabledReason =>
+        SelectionDisabledReason ?? (Reprocess.CanExecute(null) || RetryDecisions.CanExecute(null) ? null : Inspection?.StatusText);
     public string? ExportDisabledReason
     {
         get
