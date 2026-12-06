@@ -37,8 +37,8 @@
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Spacing="3" Margin="4">
-                            <TextBlock Text="{Binding DisplayName}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                            <TextBlock Text="{Binding StatusText}" ToolTipService.ToolTip="{Binding StatusText}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Style="{ThemeResource SessionStatusTextStyle}" />
+                            <TextBlock Text="{Binding DisplayName}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding StatusText}" ToolTipService.ToolTip="{Binding StatusText}" TextWrapping="Wrap" Style="{ThemeResource SessionStatusTextStyle}" />
                         </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -62,22 +62,22 @@
                         <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                             <StackPanel Spacing="8">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Command="{Binding Reprocess}" AutomationProperties.Name="{Binding ReprocessLabel}" ToolTipService.ToolTip="{Binding ActionDisabledReason}" MaxWidth="84">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Refresh" /><TextBlock Grid.Column="1" Text="{Binding ReprocessLabel}" TextWrapping="Wrap" /></Grid>
+                                    <Button Command="{Binding Reprocess}" AutomationProperties.Name="{Binding ReprocessLabel}" ToolTipService.ToolTip="{Binding ActionDisabledReason}">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Refresh" /><TextBlock Grid.Column="1" Text="{Binding ReprocessLabel}" /></Grid>
                                     </Button>
-                                    <Button Command="{Binding RetryDecisions}" AutomationProperties.Name="{Binding RetryDecisionsLabel}" ToolTipService.ToolTip="{Binding ActionDisabledReason}" MaxWidth="145">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="RepeatAll" /><TextBlock Grid.Column="1" Text="{Binding RetryDecisionsLabel}" TextWrapping="Wrap" /></Grid>
+                                    <Button Command="{Binding RetryDecisions}" AutomationProperties.Name="{Binding RetryDecisionsLabel}" ToolTipService.ToolTip="{Binding ActionDisabledReason}">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="RepeatAll" /><TextBlock Grid.Column="1" Text="{Binding RetryDecisionsLabel}" /></Grid>
                                     </Button>
-                                    <Button Command="{Binding RevealFolder}" AutomationProperties.Name="{Binding RevealFolderLabel}" ToolTipService.ToolTip="録音データのフォルダーをエクスプローラーで開きます" MaxWidth="181">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Folder" /><TextBlock Grid.Column="1" Text="{Binding RevealFolderLabel}" TextWrapping="Wrap" /></Grid>
+                                    <Button Command="{Binding RevealFolder}" AutomationProperties.Name="{Binding RevealFolderLabel}" ToolTipService.ToolTip="録音データのフォルダーをエクスプローラーで開きます">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Folder" /><TextBlock Grid.Column="1" Text="{Binding RevealFolderLabel}" /></Grid>
                                     </Button>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button x:Name="ExportButton" Style="{ThemeResource AccentButtonStyle}" Command="{Binding Export}" AutomationProperties.Name="{Binding ExportLabel}" ToolTipService.ToolTip="{Binding ExportDisabledReason}">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="SaveLocal" /><TextBlock Grid.Column="1" Text="{Binding ExportLabel}" TextWrapping="Wrap" /></Grid>
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="SaveLocal" /><TextBlock Grid.Column="1" Text="{Binding ExportLabel}" /></Grid>
                                     </Button>
                                     <Button Command="{Binding RevealExportFolder}" AutomationProperties.Name="{Binding RevealExportFolderLabel}" Visibility="{Binding Inspection.ExportPath, Converter={StaticResource VisibilityConverter}}" ToolTipService.ToolTip="エクスポートした録音データ一式のフォルダーをエクスプローラーで開きます">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Folder" /><TextBlock Grid.Column="1" Text="{Binding RevealExportFolderLabel}" TextWrapping="Wrap" /></Grid>
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Folder" /><TextBlock Grid.Column="1" Text="{Binding RevealExportFolderLabel}" /></Grid>
                                     </Button>
                                 </StackPanel>
                             </StackPanel>
