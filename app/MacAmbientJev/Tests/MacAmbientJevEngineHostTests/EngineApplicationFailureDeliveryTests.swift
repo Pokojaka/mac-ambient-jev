@@ -98,7 +98,7 @@ extension EngineApplicationCore {
         fixture.app.handlers.state.helloDidComplete()
         let sessionID = UUID()
         let captureWarning = EngineFailures.failure(
-            code: .captureFailure, message: "録音は保存しましたが、一部の音声が欠落した可能性があります", stage: .capture,
+            code: .captureFailure, message: "録音は保存しましたが、一部の音声が欠落した可能性があります。", stage: .capture,
             sessionID: sessionID, severity: .warning, recoveryAction: .none,
             details: [], cleanupErrors: []
         )

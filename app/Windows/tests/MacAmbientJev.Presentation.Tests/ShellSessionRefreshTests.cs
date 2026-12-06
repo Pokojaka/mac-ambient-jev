@@ -382,7 +382,7 @@ public sealed partial class ShellStoreTests
     }
 
     [Fact]
-    public async Task CancelledInspectionRequestFailureDoesNotReplaceLastError()
+    public async Task RecordingStartClearsNoticeAndCancelledInspectionDoesNotReplaceIt()
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         const string folderID = "settled-inspection-folder", sessionID = "settled-inspection-session";
@@ -394,6 +394,8 @@ public sealed partial class ShellStoreTests
         var previousError = Failure(EngineErrorCode.Filesystem, "previous engine error", EngineRecoveryAction.Retry);
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null, new EngineEvent.Error(previousError)));
         await ChangedTo(store, state => state.LastError == previousError);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var live = new LiveViewModel(context);
+        Assert.Contains(live.Notices, notice => notice.Message == previousError.Message);
 
         var current = store.State.Engine!;
         var changed = current with
@@ -411,13 +413,15 @@ public sealed partial class ShellStoreTests
         var startRequest = await engine.NextRequestAsync();
         startRequest.Complete(new EngineResult.RecordingStart(new EngineSessionPayload("live-session")));
         Assert.True(await start);
+        await RenderAsync(dispatcher, clock);
+        Assert.DoesNotContain(live.Notices, notice => notice.Message == previousError.Message);
         Assert.Null(store.State.SelectedFolderID);
         Assert.Null(store.State.SessionInspection);
 
         inspectionRequest.Reject(Failure(EngineErrorCode.SessionNotFound, "session no longer exists", EngineRecoveryAction.Retry));
         await ChangedTo(store, state => !state.IsPending(EngineCommandName.SessionInspect));
         await SelectedInspectionRefreshIdle(store);
-        Assert.Equal(previousError, store.State.LastError);
+        Assert.Null(store.State.LastError);
     }
 
     [Fact]

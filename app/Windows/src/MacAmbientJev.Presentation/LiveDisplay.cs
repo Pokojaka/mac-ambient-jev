@@ -70,11 +70,20 @@ public sealed partial class LiveViewModel
                     notices.Add(new ShellNotice(ShellNoticeSeverity.Error, failureNotice, null));
             if (presentation?.PreparationPhase == EnginePreparationPhase.Failed)
                 notices.Add(new ShellNotice(ShellNoticeSeverity.Error, presentation.PreparationStatusText!, null));
+            if (state.LastError is { } lastError)
+            {
+                var severity = lastError.Severity switch
+                {
+                    EngineSeverity.Warning => ShellNoticeSeverity.Warning,
+                    EngineSeverity.Error or EngineSeverity.Fatal => ShellNoticeSeverity.Error,
+                    _ => throw new InvalidOperationException($"Unknown engine failure severity: {lastError.Severity}.")
+                };
+                notices.Add(new ShellNotice(severity, lastError.Message, null));
+            }
 
             var messages = new List<string>();
             if (state.StoreFailure is not null) messages.Add(state.StoreFailure);
             if (state.CommandError is not null) messages.Add(state.CommandError);
-            if (state.LastError is not null) messages.Add(state.LastError.Message);
             if (state.EngineFailure is { } failure)
             {
                 messages.Add(failure.Message);

@@ -387,7 +387,7 @@ public sealed partial class ShellStore : IAsyncDisposable
                 break;
             case (EngineCommand.RecordingStart, EngineResult.RecordingStart started):
                 _recordingGeneration = checked(_recordingGeneration + 1);
-                _working = _working with { SelectedFolderID = null, SessionInspection = null };
+                _working = _working with { SelectedFolderID = null, SessionInspection = null, LastError = null };
                 CancelSelectedInspectionRefresh();
                 SelectSession(started.Result.SessionID, clearCommandError: true);
                 break;
