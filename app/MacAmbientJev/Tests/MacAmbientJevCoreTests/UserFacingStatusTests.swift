@@ -20,7 +20,7 @@ func userFacingStatusStringsRemainJapanese() {
 @Test
 func pausedAndSuspendedStatusesNameTheirCause() {
     #expect(
-        UserFacingStatus.finalizationPausedForHeat.text
+        UserFacingStatus.processingPausedForHeat.text
             == "発熱のため残りの処理を一時停止中"
     )
     #expect(

@@ -7,7 +7,7 @@ public enum SessionAudioStorage: Codable, Sendable, Equatable {
     /// The verified `audio/recording.flac` is the recording; PCM is no longer used.
     case recordingFLAC(TimelineAudioInfo)
     /// The imported original is the source. The info is the canonical timeline the latest
-    /// finalization built from it, or nil before the first build.
+    /// processing built from it, or nil before the first build.
     case importedOriginal(TimelineAudioInfo?)
 
     private enum CodingKeys: String, CodingKey {

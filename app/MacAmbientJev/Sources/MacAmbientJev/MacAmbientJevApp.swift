@@ -350,7 +350,7 @@ private struct SavedSessionsWindow: View {
             selectedSessionURL: appState.selectedSavedSessionURL,
             isUnavailableForReprocess: appState.recordingPhase != .idle || appState.processingQueue.isMaintainingStorage,
             isSelectionUnavailable: appState.recordingPhase != .idle,
-            queuedSessionIDs: appState.queuedFinalizationSessionIDs,
+            queuedSessionIDs: appState.queuedProcessingSessionIDs,
             sessionExports: appState.sessionExports,
             hasExportDestination: appState.exportDirectoryPath != nil,
             onRefresh: appState.refreshSavedSessions,

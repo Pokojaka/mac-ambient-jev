@@ -186,7 +186,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
 
 @MainActor
 @Suite(.timeLimit(.minutes(10))) struct EngineApplicationTranscriptTests {
-    @Test func rewatchFinalizedSilenceKeepsFinalScreen() async throws {
+    @Test func rewatchProcessedSilenceKeepsFinalScreen() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = ApplicationHarness(root: root, provider: SilentTranscriptProvider())
@@ -199,13 +199,13 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         guard case let .sessionImport(imported) = try await h.call(
             "session.import", payload: String(decoding: try JSONEncoder().encode(EngineImportPayload(inputPath: audio.path)), as: UTF8.self)
         ) else { Issue.record("session.import did not return a session"); return }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         await h.app.core.processingCoordinator.waitUntilIdle()
         guard case let .transcriptWatch(page) = try await h.call(
             "transcript.watch", payload: "{\"session_id\":\"\(imported.sessionID)\"}"
         ) else { Issue.record("transcript.watch did not return a page"); return }
         #expect(page.rows.isEmpty)
-        #expect(try await h.state().screen == .finalized)
+        #expect(try await h.state().screen == .complete)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
@@ -213,8 +213,8 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionA = try await recordAndFinalize(in: h)
-        let sessionB = try await recordAndFinalize(in: h)
+        let sessionA = try await recordAndProcess(in: h)
+        let sessionB = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
 
@@ -281,13 +281,13 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let transcriptText = LockedBox("通常の文字起こしです。")
         let provider = TranscriptMutableTextProvider(text: transcriptText)
         let h = try await prepared(root, provider: provider)
-        let sessionA = try await recordAndFinalize(in: h)
+        let sessionA = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         _ = try await h.app.core.watch(EngineSessionPayload(sessionID: sessionA), context: context)
         let cacheA = try #require(h.app.core.transcript)
 
         transcriptText.set(String(repeating: "x", count: EngineCodec.maxRowBytes))
-        let sessionB = try await recordAndFinalize(in: h)
+        let sessionB = try await recordAndProcess(in: h)
         do {
             _ = try await h.app.core.watch(EngineSessionPayload(sessionID: sessionB), context: context)
             Issue.record("watching an oversized row must fail")
@@ -319,7 +319,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let sessionUUID = try #require(UUID(uuidString: sessionID))
         let recoveryGate = TranscriptRecoveryMaintenanceGate()
@@ -446,7 +446,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         )?.generation.id)
         #expect(h.app.core.transcript?.generationID == generationID)
         await provider.gate.release()
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         _ = try await h.shutdown()
     }
 
@@ -454,7 +454,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let sessionUUID = try #require(UUID(uuidString: sessionID))
         let session = try await h.app.core.readableSession(sessionUUID)
         let eventsURL = SessionLayout(sessionURL: session.sessionURL).eventsURL
@@ -521,7 +521,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let sessionUUID = try #require(UUID(uuidString: sessionID))
@@ -557,8 +557,8 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionA = try await recordAndFinalize(in: h)
-        let sessionB = try await recordAndFinalize(in: h)
+        let sessionA = try await recordAndProcess(in: h)
+        let sessionB = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let sessionAUUID = try #require(UUID(uuidString: sessionA))
@@ -599,7 +599,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let provider = TranscriptGenerationTestProvider(transcriptText: "日本語のテストです。")
         await provider.gate.release()
         let h = try await prepared(root, provider: provider)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let sessionUUID = try #require(UUID(uuidString: sessionID))
@@ -655,7 +655,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let provider = TranscriptGenerationTestProvider(transcriptText: "日本語のテストです。")
         await provider.gate.release()
         let h = try await prepared(root, provider: provider)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let sessionUUID = try #require(UUID(uuidString: sessionID))
@@ -707,7 +707,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let provider = TranscriptGenerationTestProvider(transcriptText: "日本語のテストです。")
         await provider.gate.release()
         let h = try await prepared(root, provider: provider)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let sessionUUID = try #require(UUID(uuidString: sessionID))
         _ = try await h.app.core.watch(EngineSessionPayload(sessionID: sessionID), context: context)
@@ -758,7 +758,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let provider = TranscriptGenerationTestProvider(transcriptText: "日本語のテストです。")
         await provider.gate.release()
         let h = try await prepared(root, provider: provider)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let setupPayload = try EngineTranscriptReadPayload(
             sessionID: sessionID, revision: nil, cursor: nil, limit: 200
         )
@@ -831,7 +831,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
-    @Test func transcriptReadRebuildsAfterFinalizationDuringGenerationLookup() async throws {
+    @Test func transcriptReadRebuildsAfterProcessingDuringGenerationLookup() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let provider = TranscriptGenerationTestProvider(transcriptText: "日本語のテストです。")
@@ -847,12 +847,12 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
                 await provider.gate.release()
             }
         }
-        let exportPath = root.appending(path: "finalization-race-export", directoryHint: .isDirectory)
+        let exportPath = root.appending(path: "processing-race-export", directoryHint: .isDirectory)
         try await h.replaceSettings(
             engineTestSettings(automaticExport: true, exportPath: exportPath.path), expectedRevision: 1
         )
 
-        let audio = root.appending(path: "transcript-finalization-race.wav")
+        let audio = root.appending(path: "transcript-processing-race.wav")
         try Data("fake wav".utf8).write(to: audio)
         guard case let .sessionImport(imported) = try await h.call(
             "session.import",
@@ -884,7 +884,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         #expect(firstPage.rows.contains { $0.text == "日本語のテストです。" })
 
         await exportGate.release()
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         guard case let .transcriptRead(secondPage) = try await h.call(
             "transcript.read", payload: encodedReadPayload
         ) else {
@@ -912,7 +912,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         try await h.hello()
         try await h.replaceSettings(engineTestSettings(), expectedRevision: nil)
         await h.awaitModels()
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let sessionUUID = try #require(UUID(uuidString: sessionID))
@@ -974,7 +974,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let sessionUUID = try #require(UUID(uuidString: sessionID))
@@ -1038,7 +1038,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         _ = try await core.watch(EngineSessionPayload(sessionID: sessionID), context: context)
@@ -1175,7 +1175,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(
             EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h)
@@ -1260,7 +1260,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(
             EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h)
@@ -1438,7 +1438,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(
             EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h)
@@ -1505,7 +1505,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(
             EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h)
@@ -1554,7 +1554,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let watchedPage = try await core.watch(
@@ -1602,8 +1602,8 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
-        let otherSessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
+        let otherSessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         _ = try await core.watch(EngineSessionPayload(sessionID: sessionID), context: context)
@@ -1656,8 +1656,8 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let watchedSessionID = try await recordAndFinalize(in: h)
-        let unrelatedSessionID = try await recordAndFinalize(in: h)
+        let watchedSessionID = try await recordAndProcess(in: h)
+        let unrelatedSessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let priorPage = try await h.app.core.read(
             EngineTranscriptReadPayload(
@@ -1705,8 +1705,8 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
-        let otherSessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
+        let otherSessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let watchedPage = try await core.watch(EngineSessionPayload(sessionID: sessionID), context: context)
@@ -1823,8 +1823,8 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
-        let otherSessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
+        let otherSessionID = try await recordAndProcess(in: h)
         let context = try requestContext(for: h)
         let core = h.app.core
         let watchedPage = try await core.watch(
@@ -2211,7 +2211,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         return h
     }
 
-    private func recordAndFinalize(in h: ApplicationHarness) async throws -> String {
+    private func recordAndProcess(in h: ApplicationHarness) async throws -> String {
         guard case let .recordingStart(started) = try await h.call(
             "recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
         ) else {
@@ -2220,17 +2220,17 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         let capture = try #require(h.capture.session)
         try await capture.appendSpeech(seconds: 2)
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        try await waitForFinalized(started.sessionID, in: h)
+        try await waitForProcessed(started.sessionID, in: h)
         return started.sessionID
     }
 
-    private func waitForFinalized(_ sessionID: String, in h: ApplicationHarness) async throws {
+    private func waitForProcessed(_ sessionID: String, in h: ApplicationHarness) async throws {
         while true {
             let statesBefore = h.stateEventCount
-            if try await h.sessions().contains(where: { $0.sessionID == sessionID && $0.status == .finalized }) {
+            if try await h.sessions().contains(where: { $0.sessionID == sessionID && $0.status == .complete }) {
                 return
             }
-            try await h.sink.changes.wait("session \(sessionID) to finalize") { h.stateEventCount > statesBefore }
+            try await h.sink.changes.wait("session \(sessionID) to process") { h.stateEventCount > statesBefore }
         }
     }
 

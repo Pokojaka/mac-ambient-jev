@@ -48,7 +48,7 @@ extension EngineApplicationCore {
 
     private func reportableFailure(_ message: String) -> EngineFailure {
         EngineFailures.failure(
-            code: .filesystem, message: message, stage: .finalization,
+            code: .filesystem, message: message, stage: .processing,
             sessionID: nil, severity: .error, recoveryAction: .none,
             details: [], cleanupErrors: []
         )
@@ -66,7 +66,7 @@ extension EngineApplicationCore {
         fixture.app.handlers.state.helloDidComplete()
         let oversized = EngineFailures.failure(
             code: .rowTooLarge, message: "oversized transcript row",
-            stage: .finalization, sessionID: nil, severity: .error,
+            stage: .processing, sessionID: nil, severity: .error,
             recoveryAction: .inspectSession, details: [], cleanupErrors: []
         )
 

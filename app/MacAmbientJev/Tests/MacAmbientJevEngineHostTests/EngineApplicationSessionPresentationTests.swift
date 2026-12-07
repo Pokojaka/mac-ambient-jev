@@ -53,7 +53,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         EngineRequestContext(requestID: try EngineID(1), events: EngineEventEmitter(transport: harness.transport), terminalReplyClaim: {})
     }
 
-    private func recordAndFinalize(in harness: ApplicationHarness) async throws -> (id: String, folder: URL) {
+    private func recordAndProcess(in harness: ApplicationHarness) async throws -> (id: String, folder: URL) {
         guard case let .recordingStart(started) = try await harness.call(
             "recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
         ) else {
@@ -63,8 +63,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let capture = try #require(harness.capture.session)
         try await capture.appendSpeech(seconds: 2)
         try await harness.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        let finalized = try await harness.waitForSession(status: .finalized)
-        #expect(finalized.sessionID == started.sessionID)
+        let processed = try await harness.waitForSession(status: .complete)
+        #expect(processed.sessionID == started.sessionID)
         await harness.app.core.processingCoordinator.waitUntilIdle()
         let sessionID = try #require(UUID(uuidString: started.sessionID))
         let folder = try SessionDirectoryLocator(fileManager: .default).resolve(
@@ -217,7 +217,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
-        let recorded = try await recordAndFinalize(in: harness)
+        let recorded = try await recordAndProcess(in: harness)
         let sessionID = try #require(UUID(uuidString: recorded.id))
         try await completeDecisionProcessing(at: recorded.folder, sessionID: sessionID)
         let manifest = try SessionLayout(sessionURL: recorded.folder).loadManifest()
@@ -244,7 +244,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(listed.canReprocess)
         #expect(!listed.canRetryDecisions)
         #expect(listed.canExport)
-        #expect(listed.status == .finalized)
+        #expect(listed.status == .complete)
         #expect(listed.metadata == .readable(
             createdAt: manifest.createdAt.timeIntervalSince1970,
             source: .microphone,
@@ -363,7 +363,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
-        let recorded = try await recordAndFinalize(in: harness)
+        let recorded = try await recordAndProcess(in: harness)
         let sessionID = try #require(UUID(uuidString: recorded.id))
         let other = try createSession(
             in: harness, source: .recording(.microphone), createdAt: Date(timeIntervalSince1970: 1_700_000_000),
@@ -397,7 +397,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(listed.error?.severity == .error)
         #expect(listed.error?.recoveryAction == .retry)
         #expect(listed.exportPath == nil)
-        #expect(listed.status == .finalized)
+        #expect(listed.status == .complete)
         #expect(listed.statusText == "文字起こしあり・判定を再試行")
         #expect(listed.metadata == .readable(
             createdAt: try SessionLayout(sessionURL: recorded.folder).loadManifest().createdAt.timeIntervalSince1970,
@@ -449,7 +449,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
-        let recorded = try await recordAndFinalize(in: harness)
+        let recorded = try await recordAndProcess(in: harness)
         let destinationA = root.appending(path: "export-A", directoryHint: .isDirectory)
         let destinationB = root.appending(path: "export-B", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: destinationB, withIntermediateDirectories: false)
@@ -480,7 +480,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
-        let recorded = try await recordAndFinalize(in: harness)
+        let recorded = try await recordAndProcess(in: harness)
         let sessionID = try #require(UUID(uuidString: recorded.id))
         let core = harness.app.core
 
@@ -730,7 +730,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         }
         #expect(unreadableSummary.statusText == "音声を読めません: \(reason)")
 
-        let recorded = try await recordAndFinalize(in: harness)
+        let recorded = try await recordAndProcess(in: harness)
         let layout = SessionLayout(sessionURL: recorded.folder)
         try await harness.replaceSettings(try engineTestSettings(decisions: true), expectedRevision: 1)
         await harness.awaitModels()
@@ -785,7 +785,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
-        let recorded = try await recordAndFinalize(in: harness)
+        let recorded = try await recordAndProcess(in: harness)
         try await harness.replaceSettings(try engineTestSettings(decisions: true), expectedRevision: 1)
         let core = harness.app.core
         let context = try requestContext(for: harness)
@@ -840,8 +840,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root, decisions: false)
-        _ = try await recordAndFinalize(in: h)
-        let other = try await recordAndFinalize(in: h)
+        _ = try await recordAndProcess(in: h)
+        let other = try await recordAndProcess(in: h)
 
         let failure = EngineAdapterError(
             code: .modelMissing, message: "再処理用モデルを準備できません", recoveryAction: .prepareModels, details: []

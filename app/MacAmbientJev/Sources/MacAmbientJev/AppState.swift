@@ -264,7 +264,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    var queuedFinalizationSessionIDs: Set<UUID> {
+    var queuedProcessingSessionIDs: Set<UUID> {
         processingQueue.sessionIDs.union(liveCoordinator.processingWorkerSessionIDs)
     }
 }

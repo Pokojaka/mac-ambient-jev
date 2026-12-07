@@ -4,7 +4,7 @@ import MacAmbientJevCore
 @testable import MacAmbientJevPipeline
 
 private func request(_ sessionID: UUID) -> PendingProcessing {
-    .finalize(sessionID: sessionID, metadataPolicy: .reject)
+    .process(sessionID: sessionID, metadataPolicy: .reject)
 }
 
 @Test
@@ -169,8 +169,8 @@ func replacementReservationCanRetryAfterTheWriterDefinitelyWroteNothing() throws
     let admittedRequestID = queue.enqueueAdmittedReplacement(sessionID: UUID())
     let requestID = try #require(admittedRequestID)
     let admitted = try #require(queue.pending.first)
-    guard case .finalize(_, _, let policy) = admitted else {
-        Issue.record("replacement admission did not create finalization work")
+    guard case .process(_, _, let policy) = admitted else {
+        Issue.record("replacement admission did not create processing work")
         return
     }
     #expect(admitted.requestID == requestID)

@@ -136,7 +136,7 @@ public actor LiveASRSession {
     private var processing = false
     private var startingRun = false
     private var runStartWaiters: [CheckedContinuation<Void, any Error>] = []
-    private var finalized = false
+    private var finished = false
     private var completedFinish: LiveASRCompletion?
     private var finishing = false
     private var finishWaiters: [CheckedContinuation<LiveASRCompletion, any Error>] = []
@@ -223,7 +223,7 @@ public actor LiveASRSession {
         }
 
         if recovery.runCompletions[.asr] != nil {
-            finalized = true
+            finished = true
             completedFinish = currentCompletion()
         }
     }
@@ -266,7 +266,7 @@ public actor LiveASRSession {
         segments: [SegmentReference]
     ) async throws -> LiveASRProgress {
         try Task.checkCancellation()
-        guard !finalized else {
+        guard !finished else {
             return currentProgress()
         }
         beginWork()
@@ -283,7 +283,7 @@ public actor LiveASRSession {
         where registeredSegments[segment.segmentID] == nil
             && !registeringSegmentIDs.contains(segment.segmentID) {
             try Task.checkCancellation()
-            guard !finalized else { break }
+            guard !finished else { break }
             registeringSegmentIDs.insert(segment.segmentID)
             defer { registeringSegmentIDs.remove(segment.segmentID) }
             try Task.checkCancellation()
@@ -319,7 +319,7 @@ public actor LiveASRSession {
             )
         }
         try Task.checkCancellation()
-        guard !finalized else { return currentProgress() }
+        guard !finished else { return currentProgress() }
         let reader = try ProcessingTimelineReader(
             directory: processingDirectory,
             checkpoint: checkpoint,
@@ -403,13 +403,13 @@ public actor LiveASRSession {
         onSegmentFinished: (@Sendable (LiveASRSegmentStatus, LiveASRSnapshot) async -> Void)?
     ) async throws -> ASRRunResult? {
         try Task.checkCancellation()
-        guard !finalized else { return nil }
+        guard !finished else { return nil }
         beginWork()
         defer { endWork() }
 
         try await registerPendingSegments(segments)
         try Task.checkCancellation()
-        guard !finalized, !attemptFailed, !processing else { return nil }
+        guard !finished, !attemptFailed, !processing else { return nil }
 
         let pendingSegments = segmentStatuses.compactMap { status -> SegmentReference? in
             guard !finishedSegmentIDs.contains(status.segmentID) else { return nil }
@@ -424,7 +424,7 @@ public actor LiveASRSession {
 
         try await ensureRunStarted()
         try Task.checkCancellation()
-        guard !finalized, !attemptFailed else { return nil }
+        guard !finished, !attemptFailed else { return nil }
 
         let coordinator = PipelineCoordinator(
             sessionID: sessionID,
@@ -515,7 +515,7 @@ public actor LiveASRSession {
             }
         }
         finishing = true
-        finalized = true
+        finished = true
 
         do {
             if activeWorkCount > 0 {
@@ -601,7 +601,7 @@ public actor LiveASRSession {
     }
 
     private func canExecuteSegment() -> Bool {
-        !finalized && !attemptFailed
+        !finished && !attemptFailed
     }
 
     private func applyPersistedSegment(

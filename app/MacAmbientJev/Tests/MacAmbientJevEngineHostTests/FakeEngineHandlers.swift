@@ -179,7 +179,7 @@ final class FakeEngineHandlers:
         return try EngineSessionSummary(
             folderID: payload.folderID,
             sessionID: "session-1",
-            status: .finalized,
+            status: .complete,
             error: nil,
             displayName: "保存済み録音",
             statusText: "文字起こしあり",

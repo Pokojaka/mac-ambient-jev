@@ -75,13 +75,13 @@ Windows では root を CreateFileW で検査し、固定した親 handle から
 {"state":"importedOriginal","timeline":{"channelCount":1,"committedFrames":9600000,"gapEvents":[{"frameCount":8000,"reason":"overflow","startFrame":160000}],"sampleRate":16000}}
 ```
 
-状態ごとの audio ディレクトリの中身は次のとおりです。`.recording.flac.partial` は FLAC 化中だけ存在する一時ファイルで、確定処理の終了処理と起動時の保存整理で削除します。import の processing ディレクトリも確定処理の終了後は残りません。
+状態ごとの audio ディレクトリの中身は次のとおりです。`.recording.flac.partial` は FLAC 化中だけ存在する一時ファイルで、セッション処理の終了処理と起動時の保存整理で削除します。import の processing ディレクトリもセッション処理の終了後は残りません。
 
 | 状態 | 作られる時 | audio ディレクトリの中身 |
 | --- | --- | --- |
 | `recordingPCM` | 録音セッションの作成時から FLAC 化まで | `storage.json`、processing ディレクトリ（PCM chunk） |
 | `recordingFLAC` | FLAC 化の完了時 | `storage.json`、`recording.flac` |
-| `importedOriginal` | import セッションの作成時から | `storage.json`、`original*`。確定処理の間だけ processing ディレクトリ（処理タイムライン） |
+| `importedOriginal` | import セッションの作成時から | `storage.json`、`original*`。セッション処理の間だけ processing ディレクトリ（処理タイムライン） |
 
 - `storage.json` が保存音声の形を決める唯一の権威で、3 状態のどれかです。`recordingPCM` は processing ディレクトリの PCM chunk が録音です。`recordingFLAC` は `timeline`（長さと欠落記録）を持ち、`recording.flac` が録音です。`importedOriginal` は `timeline`（直近の処理タイムライン構築の長さと欠落記録。構築前は null）を持ち、original が元です。ファイルの欠落・破損・セッションの作成方法との不一致はセッションごとのエラーで、推測で補いません。状態が `recordingFLAC` なら PCM が残っていても読まず、FLAC が欠落または復号できなければエラーです。
 - 録音は `recordingPCM` の間、処理タイムライン自体が保存音声です。入力の全 channel を平均し、連続 SRC を通した **16,000 Hz・mono・32-bit float PCM** を保存します。
@@ -181,7 +181,7 @@ optional の nil は writer の JSON から省略します。音声区間の共�
 | `segmentation.progress` | seg run | `consumed_frames`: Int64 |
 | `segmentation.input.sealed` | seg run | `frame_count`: Int64 |
 | `segmentation.completed` | seg run | `consumed_frames`: Int64、`segment_count`: Int |
-| `asr.pending` | run、seg run、segment、開始・終了範囲 | 空 object `{}`。確定処理でのみ出力する |
+| `asr.pending` | run、seg run、segment、開始・終了範囲 | 空 object `{}`。セッション処理でのみ出力する |
 | `asr.completed` | run、seg run、segment、開始・終了範囲 | `text`: String、`detected_language`: optional String、`engine`: String、`model`: optional String、`outcome`: `recognized` または `empty` |
 | `asr.failed` | run、seg run、segment、開始・終了範囲 | `kind`: 下記の失敗種別、`message`: String |
 | `clause_boundaries.assessed` | run（境界判定 run） | 下記の境界判定 object |

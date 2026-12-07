@@ -128,10 +128,10 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         let admittedRequestID = try #require(admitted)
         let firstRequest = try #require(admission.pending.first)
         #expect(firstRequest.requestID == admittedRequestID)
-        let secondRequest = PendingProcessing.finalize(
+        let secondRequest = PendingProcessing.process(
             requestID: UUID(), sessionID: UUID(), metadataPolicy: .reject
         )
-        let pausedRequest = PendingProcessing.finalize(sessionID: UUID(), metadataPolicy: .reject)
+        let pausedRequest = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
         registry.register(requestID: firstRequest.requestID, terminalReplyClaim: {})
         registry.register(requestID: secondRequest.requestID, terminalReplyClaim: {})
         registry.register(requestID: pausedRequest.requestID, terminalReplyClaim: {})
@@ -140,10 +140,10 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             holdReason: .inference(.thermal)
         )
         let secondItem = ProcessingQueueItemSummary(
-            requestID: secondRequest.requestID, sessionID: secondRequest.sessionID, kind: .finalization, holdReason: nil
+            requestID: secondRequest.requestID, sessionID: secondRequest.sessionID, kind: .processing, holdReason: nil
         )
         let pausedItem = ProcessingQueueItemSummary(
-            requestID: pausedRequest.requestID, sessionID: pausedRequest.sessionID, kind: .finalization,
+            requestID: pausedRequest.requestID, sessionID: pausedRequest.sessionID, kind: .processing,
             holdReason: .paused
         )
         let probe = RPCCompletionProbe()
@@ -203,11 +203,11 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
 
     @Test func shutdownSweepsQueuedWaitersButPreservesActiveAndReportedOutcomes() async throws {
         let registry = EngineCompletionRegistry()
-        let pending = PendingProcessing.finalize(sessionID: UUID(), metadataPolicy: .reject)
-        let held = PendingProcessing.finalize(sessionID: UUID(), metadataPolicy: .reject)
-        let modelHeld = PendingProcessing.finalize(sessionID: UUID(), metadataPolicy: .reject)
-        let active = PendingProcessing.finalize(sessionID: UUID(), metadataPolicy: .reject)
-        let reported = PendingProcessing.finalize(sessionID: UUID(), metadataPolicy: .reject)
+        let pending = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
+        let held = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
+        let modelHeld = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
+        let active = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
+        let reported = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
         var queue = SessionProcessingQueue()
         try queue.enqueue(pending)
         queue.hold(held, reason: .inference(.thermal))
@@ -228,7 +228,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         await Task.yield()
         registry.finished(
             ProcessingQueueItemSummary(
-                requestID: reported.requestID, sessionID: reported.sessionID, kind: .finalization, holdReason: nil
+                requestID: reported.requestID, sessionID: reported.sessionID, kind: .processing, holdReason: nil
             ),
             result: .failed(
                 message: "durable failure", metrics: nil, replacementGeneration: .notOpened
@@ -274,16 +274,16 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         try await #require(h.capture.session).appendSpeech(seconds: 2)
         do {
             try await gate.waitUntilEntered()
-            // The failed live VAD flush retires the worker, so finalization can finish while ASR is still blocked.
+            // The failed live VAD flush retires the worker, so processing can finish while ASR is still blocked.
             try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-            let finalized = try await h.waitForSession(status: .finalized)
-            #expect(finalized.sessionID == started.sessionID)
+            let processed = try await h.waitForSession(status: .complete)
+            #expect(processed.sessionID == started.sessionID)
             await h.app.core.processingCoordinator.waitUntilIdle()
             await h.transport.drain()
             let busy = try #require(h.outputs.compactMap { output -> EngineState? in
                 if case let .state(state) = output.event { state } else { nil }
             }.last)
-            #expect(busy.presentation.recordingStartDisabledReason == "文字起こしの確定処理中は録音を開始できません" && busy.queue.isEmpty && busy.recording == nil)
+            #expect(busy.presentation.recordingStartDisabledReason == "残りを処理している間は録音を開始できません" && busy.queue.isEmpty && busy.recording == nil)
         } catch {
             await gate.release()
             _ = try? await h.shutdown()
@@ -322,7 +322,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             Issue.record("session.import did not return a session")
             return
         }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         await h.app.core.processingCoordinator.waitUntilIdle()
 
         let probe = RPCCompletionProbe()

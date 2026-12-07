@@ -87,11 +87,11 @@ import MacAmbientJevRuntime
     )
     _ = try AudioImporter().importFile(source, into: busySessionURL)
     state.refreshSavedSessions()
-    let existing = PendingProcessing.finalize(sessionID: busySessionID, metadataPolicy: .reject)
+    let existing = PendingProcessing.process(sessionID: busySessionID, metadataPolicy: .reject)
     state.processingCoordinator.enqueue(existing)
     await state.reprocess(sessionID: busySessionID)
     #expect(state.processingQueue.summaries.contains {
-        $0.sessionID == busySessionID && $0.kind == .finalization && $0.holdReason == .pending
+        $0.sessionID == busySessionID && $0.kind == .processing && $0.holdReason == .pending
     })
     #expect(state.processingQueue.claimedSessionIDs.isEmpty)
     #expect(state.processingStatusText == "このセッションは処理待ち・保留中または実行中のため再処理できません")

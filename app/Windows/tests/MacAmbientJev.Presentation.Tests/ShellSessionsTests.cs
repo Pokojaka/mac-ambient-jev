@@ -141,7 +141,7 @@ public sealed partial class ShellStoreTests
     }
 
     private static EngineSessionSummary Readable(string folder, string session, bool reprocess, bool retry, string status) =>
-        new(folder, session, EngineSessionStatus.Finalized, null, "Engine display", status, "/engine/actual/session", null,
+        new(folder, session, EngineSessionStatus.Complete, null, "Engine display", status, "/engine/actual/session", null,
             reprocess, retry, false, new EngineSessionMetadata.Readable(1, new EngineSessionSource.Microphone(), new EngineSessionAudio.Available(), true));
 
     private static EngineSessionSummary WithoutTranscript(EngineSessionSummary summary)

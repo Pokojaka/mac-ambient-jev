@@ -7,7 +7,7 @@ public protocol SessionProcessingExecuting: Sendable {
         pacingMode: ASRPacingMode,
         shouldPause: @escaping NativeSessionProcessor.PauseCheck,
         onPhase: @escaping NativeSessionProcessor.PhaseHandler,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         onStatus: @escaping NativeSessionProcessor.StatusHandler,
         onUpdate: @escaping NativeSessionProcessor.UpdateHandler,
         onGenerationOpened: @escaping NativeSessionProcessor.GenerationOpenedHandler
@@ -120,7 +120,7 @@ public final class SessionProcessingCoordinator {
         }
     }
 
-    /// Claims the stopped session until finalization is synchronously enqueued.
+    /// Claims the stopped session until processing is synchronously enqueued.
     func claimStopHandoff(sessionID: UUID) {
         guard queue.claimReprocessing(sessionID) else {
             preconditionFailure("stopping session already has a processing admission claim")
@@ -150,11 +150,11 @@ public final class SessionProcessingCoordinator {
         guard let requestID = queue.enqueueAdmittedReplacement(sessionID: sessionID) else {
             throw SessionProcessingAdmissionError.busy("このセッションの再処理はすでに開始されています")
         }
-        scheduleEnqueuedRequest(finalizesTranscript: true)
+        scheduleEnqueuedRequest(processesSession: true)
         return requestID
     }
 
-    public func enqueue(_ request: SessionFinalizeRequest) {
+    public func enqueue(_ request: SessionProcessingRequest) {
         enqueue(request.pending)
     }
 
@@ -170,12 +170,12 @@ public final class SessionProcessingCoordinator {
             preconditionFailure("replacement requests must enter through reprocess admission")
         }
         queue.enqueueOrdinary(request)
-        scheduleEnqueuedRequest(finalizesTranscript: request.finalizesTranscript)
+        scheduleEnqueuedRequest(processesSession: request.processesSession)
     }
 
-    private func scheduleEnqueuedRequest(finalizesTranscript: Bool) {
+    private func scheduleEnqueuedRequest(processesSession: Bool) {
         let effects = requiredEffects
-        if !effects.pausesProcessing, finalizesTranscript {
+        if !effects.pausesProcessing, processesSession {
             effects.prepareModels()
         }
 
@@ -230,7 +230,7 @@ public final class SessionProcessingCoordinator {
         // A live failure reported while the request was decided would otherwise find it in no list.
         if liveFailureDuringAttempt == request.sessionID {
             liveFailureDuringAttempt = nil
-            queue.wakeHeldFinalization(sessionID: request.sessionID)
+            queue.wakeHeldProcessing(sessionID: request.sessionID)
         }
         // An inference hold can end while the request moves from current to held, before any observer
         // could see it held; then nothing would change again, so resume at once.
@@ -239,7 +239,7 @@ public final class SessionProcessingCoordinator {
         }
     }
 
-    /// A live worker reported a durable ASR failure: a thermally held finalization is decided again,
+    /// A live worker reported a durable ASR failure: thermally held processing is decided again,
     /// because processing persists the failure without inference. While the request is being decided,
     /// the report is latched and applied when it is held.
     public func liveWorkerDidFail(sessionID: UUID) {
@@ -249,7 +249,7 @@ public final class SessionProcessingCoordinator {
             return
         }
         guard !effects.pausesProcessing,
-              queue.wakeHeldFinalization(sessionID: sessionID) else { return }
+              queue.wakeHeldProcessing(sessionID: sessionID) else { return }
         startDrainIfIdle()
     }
 
@@ -473,11 +473,11 @@ public final class SessionProcessingCoordinator {
             // Thermal holds at dequeue and keeps the live worker: a drain that waits for cooling would block the queue.
             // A durable ASR failure is the exception: processing persists it as failed without inference. The request
             // is current while the probe awaits, so a queue count sees it once.
-            if request.finalizesTranscript, currentHoldReason == .thermal {
+            if request.processesSession, currentHoldReason == .thermal {
                 queue.begin(request)
                 begun = true
                 var knownFailure = false
-                if case .finalize(_, let sessionID, let policy) = request,
+                if case .process(_, let sessionID, let policy) = request,
                    !policy.isReplacement || policy.replacementGeneration != .notOpened {
                     knownFailure = await hasUnresolvedASRFailure(sessionID: sessionID)
                 }
@@ -496,10 +496,10 @@ public final class SessionProcessingCoordinator {
                 try await pauseReasonBeforeSegment(at: point)
             }
 
-            var finalization: SessionProcessingResult?
+            var processingResult: SessionProcessingResult?
             var isCurrent = true
             switch request {
-            case .finalize(_, let sessionID, let metadataPolicy):
+            case .process(_, let sessionID, let metadataPolicy):
                 // Stop is a drain: a recording's live worker is finished in place, any other input is reopened.
                 let drainOutcome = await effects.waitForLiveASRDrain(sessionID: sessionID)
                 if let failure = effects.liveASRFailure(sessionID: sessionID) {
@@ -530,8 +530,8 @@ public final class SessionProcessingCoordinator {
                     // A pause wins: it waits for the explicit resume even while an inference hold applies too.
                     let reason = keepsWorker ? InferenceHoldReason.thermal : nil
                     hold(request, for: reason)
-                    finalization = SessionProcessingResult(
-                        disposition: .paused, metrics: nil, message: reason?.finalizationExplanation,
+                    processingResult = SessionProcessingResult(
+                        disposition: .paused, metrics: nil, message: reason?.processingExplanation,
                         noSpeech: false, replacementGeneration: metadataPolicy.replacementGeneration
                     )
                     if let reason { await statusHandler(.paused(reason)) }
@@ -559,7 +559,7 @@ public final class SessionProcessingCoordinator {
                     } else {
                         queue.releaseReprocessing(sessionID)
                     }
-                    finalization = result
+                    processingResult = result
                 }
                 effects.refreshSavedSessions()
             case .retryContentPriority(_, let sessionID, let boundarySegments, let clauses):
@@ -567,7 +567,7 @@ public final class SessionProcessingCoordinator {
                     queue.completeCurrent()
                     isCurrent = false
                     hold(request, for: nil)
-                    finalization = SessionProcessingResult(
+                    processingResult = SessionProcessingResult(
                         disposition: .paused,
                         metrics: nil,
                         message: nil,
@@ -585,15 +585,15 @@ public final class SessionProcessingCoordinator {
                     switch result.disposition {
                     case .failed:
                         // Durable terminal retry outcomes win over a late pause or cancellation.
-                        finalization = result
+                        processingResult = result
                     case .completed:
-                        // A successful retry has no finalization, so it cannot trigger auto-export.
-                        finalization = nil
+                        // A successful retry has no processing, so it cannot trigger auto-export.
+                        processingResult = nil
                     case .paused:
                         queue.completeCurrent()
                         isCurrent = false
                         hold(request, for: result.pauseReason)
-                        finalization = result
+                        processingResult = result
                     }
                     effects.refreshSavedSessions()
                 }
@@ -601,11 +601,11 @@ public final class SessionProcessingCoordinator {
 
             effects.processingDidChange(.finished(queue.summary(
                 for: request, holdReason: queue.completionHold(for: request.requestID)
-            ), finalization))
+            ), processingResult))
             if !queue.pending.isEmpty {
                 effects.processingDidChange(.next)
             }
-            if finalization?.disposition == .completed,
+            if processingResult?.disposition == .completed,
                !Task.isCancelled,
                !effects.pausesProcessing {
                 await effects.autoExportIfEnabled(sessionID: requestSessionID)

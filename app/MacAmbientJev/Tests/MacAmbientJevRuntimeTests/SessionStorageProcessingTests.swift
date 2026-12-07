@@ -218,12 +218,12 @@ private func everyOutcomeRemovesTheFLACPartialAndImportTimeline(outcome: Outcome
         #expect(metadata.state == .paused)
         let recovery = try SessionRecoveryScanner(sessionsRoot: fixture.paths.sessionsRoot)
             .inspect(sessionID: fixture.sessionID).recovery
-        #expect(recovery?.action == .finalize)
+        #expect(recovery?.action == .process)
     }
 }
 
 @Test
-func aFinalizationThatFailsToStartStillRemovesStaleTransients() async throws {
+func aProcessingThatFailsToStartStillRemovesStaleTransients() async throws {
     let fixture = try await makeFixture(.recording, samples: speechSamples)
     defer { fixture.cleanUp() }
     try fixture.seedStaleTransients()
@@ -381,7 +381,7 @@ func reprocessingAfterCompactionProducesTheSameTranscriptFromTheFLAC() async thr
     #expect(pcmRows.map(\.startMilliseconds) == [0])
     #expect(pcmRows.map(\.endMilliseconds) == [2_000])
     guard case .recordedFLAC = try fixture.source() else {
-        Issue.record("the stored recording is FLAC after finalization")
+        Issue.record("the stored recording is FLAC after processing")
         return
     }
     #expect(!exists(fixture.layout.processingDirectory))
@@ -411,7 +411,7 @@ func aCleanupFailureDuringAPauseStaysPausedAndReportsTheCleanupError() async thr
 
     #expect(result.disposition == .paused)
     let message = try #require(result.message)
-    #expect(message.contains(UserFacingStatus.finalizationPausedForHeat.text))
+    #expect(message.contains(UserFacingStatus.processingPausedForHeat.text))
     #expect(message.contains("音声の一時ファイルを削除できませんでした: "))
     #expect(await recorder.statuses.last == message)
     let metadata = try #require(try ProcessingMetadataStore(sessionURL: fixture.layout.sessionURL).load())
@@ -419,7 +419,7 @@ func aCleanupFailureDuringAPauseStaysPausedAndReportsTheCleanupError() async thr
 }
 
 @Test
-func aSessionCompactedByMaintenanceFinalizesFromTheFLACWithoutAStaleSource() async throws {
+func aSessionCompactedByMaintenanceProcessesFromTheFLACWithoutAStaleSource() async throws {
     let fixture = try await makeFixture(.recording, samples: speechSamples)
     defer { fixture.cleanUp() }
     guard case .recordedPCM = try fixture.source() else {
@@ -466,7 +466,7 @@ func completionCallbacksSeeTheFinishedFLAC() async throws {
 }
 
 private enum Reopening: CaseIterable, CustomTestStringConvertible {
-    case launchMaintenance, queuedFinalize
+    case launchMaintenance, queuedProcess
 
     var testDescription: String { String(describing: self) }
 }
@@ -501,10 +501,10 @@ private func recoveryAfterRecognitionCompletionRunsOnlyStorageWork(
     case .launchMaintenance:
         // Launch maintenance has no engines: the scan must also leave no recognition to redo.
         let scan = try SessionRecoveryScanner(sessionsRoot: fixture.paths.sessionsRoot).pendingSessions()
-        #expect(!scan.candidates.contains { $0.action == .finalize })
+        #expect(!scan.candidates.contains { $0.action == .process })
         let failures = await SessionStorageMaintainer.maintain(scan.maintenance, willMaintain: { _ in })
         #expect(scan.maintenance.count == 1 && failures.isEmpty)
-    case .queuedFinalize:
+    case .queuedProcess:
         let reopenedEngines = engines(for: .success)
         let vad = try #require(reopenedEngines.sessionVAD as? ProbeVAD)
         let asr = try #require(reopenedEngines.asr as? ProbeASR)

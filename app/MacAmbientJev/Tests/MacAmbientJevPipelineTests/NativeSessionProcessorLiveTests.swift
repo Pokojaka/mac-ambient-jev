@@ -4,7 +4,7 @@ import Testing
 @testable import MacAmbientJevCore
 @testable import MacAmbientJevPipeline
 
-private enum UnexpectedLiveTestFinalization: Error {
+private enum UnexpectedLiveTestProcessing: Error {
     case called
 }
 
@@ -12,7 +12,7 @@ private struct UnusedLiveTestVAD: SessionVADSegmenter {
     let provenance = RunProvenance(engine: "unused-live-test-vad", model: nil, version: "test", configuration: [:])
 
     func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
-        throw UnexpectedLiveTestFinalization.called
+        throw UnexpectedLiveTestProcessing.called
     }
 }
 
@@ -194,7 +194,7 @@ func nativeSessionProcessorStreamsLiveSegmentsWithoutRealModel() async throws {
 private enum SlowLiveStartupFailure: Error { case metadataSave }
 
 @Test(arguments: [false, true])
-func finalizationDuringSlowLiveStartupIsNotATerminalFailure(startupFails: Bool) async throws {
+func processingDuringSlowLiveStartupIsNotATerminalFailure(startupFails: Bool) async throws {
     let root = FileManager.default.temporaryDirectory
         .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -238,8 +238,8 @@ func finalizationDuringSlowLiveStartupIsNotATerminalFailure(startupFails: Bool) 
         }
     }
 
-    func finalizeWhileStartupIsHeld(on processor: isolated NativeSessionProcessor) async -> SessionProcessingResult {
-        // Actor inheritance delays release until finalization suspends; the task never waits for its result callbacks.
+    func processWhileStartupIsHeld(on processor: isolated NativeSessionProcessor) async -> SessionProcessingResult {
+        // Actor inheritance delays release until processing suspends; the task never waits for its result callbacks.
         let releaseTask = Task {
             processor.assertIsolated()
             releaseSignal.continuation.finish()
@@ -255,8 +255,8 @@ func finalizationDuringSlowLiveStartupIsNotATerminalFailure(startupFails: Bool) 
     try #require(await openedIterator.next() != nil)
     try await audio.append(samples: Array(repeating: Float(0.1), count: 16_000))
     let checkpoint = try await audio.finish()
-    let finalization = await finalizeWhileStartupIsHeld(on: processor)
-    #expect(finalization.disposition == .completed, "\(finalization.message ?? "no failure message")")
+    let processing = await processWhileStartupIsHeld(on: processor)
+    #expect(processing.disposition == .completed, "\(processing.message ?? "no failure message")")
     if startupFails {
         await #expect(throws: SlowLiveStartupFailure.self) { _ = try await startTask.value }
     } else {
@@ -278,7 +278,7 @@ private actor ScriptedStopASR: ASREngine {
     func transcribe(_ input: ASRAudioInput) async throws -> ASRResult {
         calls += 1
         onCall?(calls)
-        if failingCalls.contains(calls) { throw UnexpectedLiveTestFinalization.called }
+        if failingCalls.contains(calls) { throw UnexpectedLiveTestProcessing.called }
         return ASRResult(text: "認識\(calls)", detectedLanguage: "ja")
     }
     func unload() async {}
@@ -396,7 +396,7 @@ private actor PollFailingVAD: LiveVADProcessing {
     init(segmentationRunID: String) { self.segmentationRunID = segmentationRunID }
 
     func processAvailable(checkpoint: AudioCheckpoint) async throws -> LiveVADProgress {
-        throw UnexpectedLiveTestFinalization.called
+        throw UnexpectedLiveTestProcessing.called
     }
 
     func finish(checkpoint: AudioCheckpoint) async throws -> LiveVADProgress {
@@ -674,7 +674,7 @@ func coolingAfterStopContinuesTheSameGeneration() async throws {
         effects: effects, processor: fixture.processor, thermalMonitor: thermal
     )
 
-    coordinator.enqueue(.finalize(sessionID: fixture.sessionID, metadataPolicy: .reject))
+    coordinator.enqueue(.process(sessionID: fixture.sessionID, metadataPolicy: .reject))
     await coordinator.waitUntilIdle()
     #expect(effects.processingQueue.held.map(\.holdReason) == [.inference(.thermal)])
     #expect(await asr.callCount() == 1)
@@ -699,7 +699,7 @@ func aModelHoldAfterStopContinuesTheSameGeneration() async throws {
         effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.nominal)
     )
 
-    coordinator.enqueue(.finalize(sessionID: fixture.sessionID, metadataPolicy: .reject))
+    coordinator.enqueue(.process(sessionID: fixture.sessionID, metadataPolicy: .reject))
     await coordinator.waitUntilIdle()
     #expect(effects.processingQueue.modelHeld.count == 1)
     #expect(await asr.callCount() == 1)
@@ -816,7 +816,7 @@ func aDurableASRFailureIsReportedFailedUnderCriticalThermalNotHeld() async throw
         effects: effects, processor: fixture.processor, thermalMonitor: StopThermalMonitor(.critical)
     )
 
-    coordinator.enqueue(.finalize(sessionID: fixture.sessionID, metadataPolicy: .reject))
+    coordinator.enqueue(.process(sessionID: fixture.sessionID, metadataPolicy: .reject))
     await coordinator.waitUntilIdle()
 
     #expect(effects.finished == [.failed])
@@ -1904,11 +1904,11 @@ func nativeRetryWithoutTargetsOrUnpublishedRunFailsAndRetainsPublishedSnapshot()
     let fixture = try await NativeDecisionFixture(texts: ["再試行対象のない本文。"], factory: { decisions }, counter: counter)
     defer { try? FileManager.default.removeItem(at: fixture.root) }
 
-    let finalized = await fixture.processor.processSession(
+    let processed = await fixture.processor.processSession(
         sessionID: fixture.sessionID, pacingMode: .normal, shouldPause: { _ in nil }, onPhase: { _ in },
         metadataPolicy: .reject, onStatus: { _ in }, onUpdate: { _, _ in }, onGenerationOpened: { _ in }
     )
-    #expect(finalized.disposition == .completed)
+    #expect(processed.disposition == .completed)
     let store = ProcessingMetadataStore(sessionURL: fixture.sessionURL)
     let before = try #require(try store.load())
     #expect(try fixture.stored().pendingDecisions.pendingTargets.isEmpty)

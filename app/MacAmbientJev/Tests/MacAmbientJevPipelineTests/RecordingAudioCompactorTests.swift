@@ -528,7 +528,7 @@ func maintenanceCancellationBeforeFirstCandidateReportsEveryCandidateAsUncomplet
             ),
             sessionURL: item.sessionURL,
             generationID: nil,
-            action: .finalize
+            action: .process
         )
     }
     let requests = await MainActor.run {

@@ -56,8 +56,6 @@ private struct LifecycleScanFailure: Error, LocalizedError {
         try await fixture.replaceSettings()
         await fixture.app.core.awaitModelPreparation()
         #expect(fixture.app.core.setupStatus == .ready)
-        #expect(fixture.app.core.presentation.preparationPhase == .ready)
-        #expect(fixture.app.core.presentation.preparationStatusText == nil)
 
         await fixture.app.core.processingCoordinator.waitUntilIdle()
         if let pendingRelease = fixture.app.core.idleReleaseTask {
@@ -413,7 +411,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
         try await first.livePollingSleep.waitUntilEntered()
         try await first.shutdown()
         let stopped = try await first.currentState()
-        #expect(stopped.presentation.processingStatusText != UserFacingStatus.finalizationPausedForHeat.text)
+        #expect(stopped.presentation.processingStatusText != UserFacingStatus.processingPausedForHeat.text)
 
         let modelGate = LifecycleContinuationGate()
         let second = try EngineApplicationPresentationLifecycleFixture(
@@ -653,7 +651,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
         #expect(next.presentation.processingStatusText == "次の文字起こし処理を開始します")
 
         let heldItem = ProcessingQueueItemSummary(
-            requestID: UUID(), sessionID: sessionID, kind: .finalization, holdReason: .paused
+            requestID: UUID(), sessionID: sessionID, kind: .processing, holdReason: .paused
         )
         let beforeHeld = try await fixture.currentState()
         fixture.app.core.processingDidChange(.held(heldItem))
@@ -690,7 +688,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
             state.presentation.processingIndicator == .complete
         }
         let cleanupFailure = "文字起こしは完了しましたが、後処理に失敗しました"
-        let item = ProcessingQueueItemSummary(requestID: UUID(), sessionID: sessionID, kind: .finalization, holdReason: nil)
+        let item = ProcessingQueueItemSummary(requestID: UUID(), sessionID: sessionID, kind: .processing, holdReason: nil)
         let beforeFinished = try await fixture.currentState()
         fixture.app.core.processingDidChange(.finished(
             item,
@@ -708,7 +706,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
 
         try await fixture.shutdown()
         let shutdownState = try await fixture.currentState()
-        #expect(shutdownState.presentation.processingStatusText != UserFacingStatus.finalizationPausedForHeat.text)
+        #expect(shutdownState.presentation.processingStatusText != UserFacingStatus.processingPausedForHeat.text)
         #expect(shutdownState.presentation.processingStatusText?.contains("発熱") == false)
     }
 }

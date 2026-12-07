@@ -185,8 +185,8 @@ func testCheckpoint() -> AudioCheckpoint {
 }
 
 @MainActor
-@Test("durable write failure keeps the error visible and finalizes the healthy saved prefix", .timeLimit(.minutes(10)))
-func durableWriteFailureFinalizesHealthyPrefix() async throws {
+@Test("durable write failure keeps the error visible and processes the healthy saved prefix", .timeLimit(.minutes(10)))
+func durableWriteFailureProcessesHealthyPrefix() async throws {
     let (root, paths) = temporaryRecordingPaths()
     defer { try? FileManager.default.removeItem(at: root) }
     var startedSessionID: UUID?
@@ -227,7 +227,7 @@ func durableWriteFailureFinalizesHealthyPrefix() async throws {
     let queued = try #require(state.processingQueue.summaries.first(where: {
         $0.sessionID == sessionID && $0.holdReason == .pending
     }))
-    #expect(queued.kind == .finalization)
+    #expect(queued.kind == .processing)
 
     #expect(state.recordingPhase == .idle)
     #expect(!state.isRecording)
@@ -239,7 +239,7 @@ func durableWriteFailureFinalizesHealthyPrefix() async throws {
 
 @MainActor
 @Test("automatic capture failure and normal stop finish VAD with the stopped checkpoint", .timeLimit(.minutes(10)))
-func automaticFailureFinalizesLikeNormalStop() async throws {
+func automaticFailureProcessesLikeNormalStop() async throws {
     let (root, paths) = temporaryRecordingPaths()
     defer { try? FileManager.default.removeItem(at: root) }
     let checkpoint = testCheckpoint()
@@ -285,14 +285,14 @@ func automaticFailureFinalizesLikeNormalStop() async throws {
         let queued = try #require(state.processingQueue.summaries.first(where: {
             $0.sessionID == sessionID && $0.holdReason == .pending
         }))
-        #expect(queued.kind == .finalization)
+        #expect(queued.kind == .processing)
         #expect(state.processingState == .idle)
     }
 }
 
 @MainActor
-@Test("duplicate capture failures do not stop or finalize twice", .timeLimit(.minutes(10)))
-func duplicateCaptureFailuresDoNotStopOrFinalizeTwice() async throws {
+@Test("duplicate capture failures do not stop or process twice", .timeLimit(.minutes(10)))
+func duplicateCaptureFailuresDoNotStopOrProcessTwice() async throws {
     let (root, paths) = temporaryRecordingPaths()
     defer { try? FileManager.default.removeItem(at: root) }
     let (defaults, suiteName) = try temporaryDefaults()

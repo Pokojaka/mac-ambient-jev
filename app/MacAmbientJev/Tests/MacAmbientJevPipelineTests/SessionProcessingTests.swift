@@ -4,7 +4,7 @@ import Testing
 @testable import MacAmbientJevCore
 @testable import MacAmbientJevPipeline
 
-private actor FinalizationCallLog {
+private actor ProcessingCallLog {
     private var values: [String] = []
 
     func append(_ value: String) { values.append(value) }
@@ -28,13 +28,13 @@ private final class SynchronousCallRecorder: @unchecked Sendable {
     }
 }
 
-private actor FinalizationStatusRecorder {
+private actor ProcessingStatusRecorder {
     private var values: [String] = []
     func append(_ value: String) { values.append(value) }
     func snapshot() -> [String] { values }
 }
 
-private actor FinalizationStateRecorder {
+private actor ProcessingStateRecorder {
     struct Entry: Sendable {
         let texts: [String]
         let state: ProcessingState
@@ -52,7 +52,7 @@ private actor FinalizationStateRecorder {
 private struct FakeFinalVAD: SessionVADSegmenter {
     let provenance = RunProvenance(engine: "fake-vad", model: nil, version: "test", configuration: [:])
     let segments: [SegmentReference]
-    let log: FinalizationCallLog
+    let log: ProcessingCallLog
 
     func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
         await log.append("vad")
@@ -68,13 +68,13 @@ private struct FakeFinalVAD: SessionVADSegmenter {
 
 private actor FakeFinalASR: ASREngine {
     nonisolated let provenance = RunProvenance(engine: "fake-asr", model: nil, version: "test", configuration: [:])
-    private let log: FinalizationCallLog
+    private let log: ProcessingCallLog
     private let values: [String]
     private let failOnCall: Int?
     private var callIndex = 0
     private var audioFrameCounts: [Int] = []
 
-    init(log: FinalizationCallLog, values: [String], failOnCall: Int? = nil) {
+    init(log: ProcessingCallLog, values: [String], failOnCall: Int? = nil) {
         self.log = log
         self.values = values
         self.failOnCall = failOnCall
@@ -87,7 +87,7 @@ private actor FakeFinalASR: ASREngine {
         callIndex += 1
         audioFrameCounts.append(input.samples.count)
         await log.append("asr:\(index)")
-        guard index != failOnCall else { throw FakeFinalizationError.expected }
+        guard index != failOnCall else { throw FakeProcessingError.expected }
         return ASRResult(text: values[index], detectedLanguage: "ja")
     }
 
@@ -181,7 +181,7 @@ private struct CancellationGatedCompactionAudioHandling: SessionProcessingAudioH
     }
 }
 
-private enum FakeFinalizationError: Error {
+private enum FakeProcessingError: Error {
     case expected
 }
 
@@ -191,17 +191,17 @@ private actor PreparationFailingASR: ASREngine {
 
     func prepare() async throws {
         prepareCallCount += 1
-        throw FakeFinalizationError.expected
+        throw FakeProcessingError.expected
     }
 
     func transcribe(_ input: ASRAudioInput) async throws -> ASRResult {
-        throw FakeFinalizationError.expected
+        throw FakeProcessingError.expected
     }
 
     func unload() async {}
 }
 
-private func finalizationFixture(
+private func processingFixture(
     frames: Int = 16_000,
     samples: [Float]? = nil,
     sessionID: UUID = UUID()
@@ -234,10 +234,10 @@ private func processFinal(
     _ processor: NativeSessionProcessor,
     sessionID: UUID,
     sessionURL: URL,
-    metadataPolicy: SessionFinalizationPolicy,
-    statuses: FinalizationStatusRecorder,
-    states: FinalizationStateRecorder,
-    phases: FinalizationCallLog,
+    metadataPolicy: SessionProcessingPolicy,
+    statuses: ProcessingStatusRecorder,
+    states: ProcessingStateRecorder,
+    phases: ProcessingCallLog,
     pauseGate: @escaping NativeSessionProcessor.PauseCheck = { _ in nil }
 ) async throws -> SessionProcessingResult {
     return await processor.processSession(
@@ -252,11 +252,11 @@ private func processFinal(
     )
 }
 
-private func admittedReplacementPolicy(sessionID: UUID) -> SessionFinalizationPolicy {
+private func admittedReplacementPolicy(sessionID: UUID) -> SessionProcessingPolicy {
     var queue = SessionProcessingQueue()
     guard queue.enqueueAdmittedReplacement(sessionID: sessionID) != nil,
           let request = queue.pending.first,
-          case .finalize(_, _, let policy) = request else {
+          case .process(_, _, let policy) = request else {
         preconditionFailure("an idle test session admits one replacement")
     }
     return policy
@@ -297,7 +297,7 @@ private func resumableDecisionPriority() -> ContentPriorityAccess {
 
 private func recoveryProcessor(
     paths: AppPaths,
-    log: FinalizationCallLog,
+    log: ProcessingCallLog,
     audioHandling: any SessionProcessingAudioHandling = RecordingTestAudioHandling()
 ) -> NativeSessionProcessor {
     return NativeSessionProcessor(
@@ -324,7 +324,7 @@ private func eventObjects(_ sessionURL: URL) throws -> [[String: Any]] {
 func nativeProcessorPauseReasonForSessionProcessingCoordinator() async throws {
     let reason = InferenceHoldReason.thermal
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(frames: 16_000, sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(frames: 16_000, sessionID: sessionID)
     let temporaryDirectory = FileManager.default.temporaryDirectory.standardizedFileURL
     let fixtureRoot = paths.applicationSupportURL.deletingLastPathComponent().standardizedFileURL
     let cleanupRoot = try #require(
@@ -335,9 +335,9 @@ func nativeProcessorPauseReasonForSessionProcessingCoordinator() async throws {
     )
     defer { try? FileManager.default.removeItem(at: cleanupRoot) }
 
-    let log = FinalizationCallLog()
-    let typedStatusLog = FinalizationCallLog()
-    let statuses = FinalizationStatusRecorder()
+    let log = ProcessingCallLog()
+    let typedStatusLog = ProcessingCallLog()
+    let statuses = ProcessingStatusRecorder()
     let processor = recoveryProcessor(paths: paths, log: log)
 
     let result = await processor.processSession(
@@ -358,22 +358,22 @@ func nativeProcessorPauseReasonForSessionProcessingCoordinator() async throws {
 
     #expect(result.disposition == .paused)
     let message = try #require(result.message)
-    #expect(message.contains(reason.finalizationExplanation))
+    #expect(message.contains(reason.processingExplanation))
     let statusTexts = await statuses.snapshot()
-    #expect(statusTexts.contains { $0.contains(reason.finalizationExplanation) })
+    #expect(statusTexts.contains { $0.contains(reason.processingExplanation) })
     #expect(await typedStatusLog.snapshot() == ["selected-pause-reason"])
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .paused)
     #expect(!(await log.snapshot()).contains { $0.hasPrefix("asr:") })
-    #expect(InferenceHoldReason.thermal.finalizationExplanation == UserFacingStatus.finalizationPausedForHeat.text)
+    #expect(InferenceHoldReason.thermal.processingExplanation == UserFacingStatus.processingPausedForHeat.text)
 }
 
 @Test(.timeLimit(.minutes(10)))
 func nativeProcessorCancellationDuringASRPausesDurablyAndRecoversOnRelaunch() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
     let gate = CancellationGate()
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -394,12 +394,12 @@ func nativeProcessorCancellationDuringASRPausesDurablyAndRecoversOnRelaunch() as
     #expect(cancelled.message == "文字起こし処理が中断されたため、一時停止しました")
     #expect(cancelled.metrics?.initialPendingCount == 1)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .paused)
-    #expect(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery?.action == .finalize)
+    #expect(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery?.action == .process)
 
     let relaunch = recoveryProcessor(paths: paths, log: log)
     let resumed = try await processFinal(
         relaunch, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(resumed.disposition == .completed)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .complete)
@@ -410,10 +410,10 @@ func nativeProcessorCancellationDuringASRPausesDurablyAndRecoversOnRelaunch() as
 @Test(.timeLimit(.minutes(10)))
 func nativeProcessorCancellationDuringVADPausesDurablyAndRecoversOnRelaunch() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
     let gate = CancellationGate()
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -432,12 +432,12 @@ func nativeProcessorCancellationDuringVADPausesDurablyAndRecoversOnRelaunch() as
     #expect(cancelled.metrics == nil)
     #expect(await log.snapshot().isEmpty)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .paused)
-    #expect(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery?.action == .finalize)
+    #expect(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery?.action == .process)
 
     let relaunch = recoveryProcessor(paths: paths, log: log)
     let resumed = try await processFinal(
         relaunch, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(resumed.disposition == .completed)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .complete)
@@ -448,10 +448,10 @@ func nativeProcessorCancellationDuringVADPausesDurablyAndRecoversOnRelaunch() as
 @Test(.timeLimit(.minutes(10)))
 func nativeProcessorCancellationDuringPacingPausesDurablyAndRecoversOnRelaunch() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
     let gate = CancellationGate()
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -478,12 +478,12 @@ func nativeProcessorCancellationDuringPacingPausesDurablyAndRecoversOnRelaunch()
     #expect(cancelled.metrics?.initialPendingCount == 2)
     #expect(cancelled.metrics?.pacingWaitCount == 1)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .paused)
-    #expect(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery?.action == .finalize)
+    #expect(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery?.action == .process)
 
     let relaunch = recoveryProcessor(paths: paths, log: log)
     let resumed = try await processFinal(
         relaunch, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(resumed.disposition == .completed)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .complete)
@@ -494,10 +494,10 @@ func nativeProcessorCancellationDuringPacingPausesDurablyAndRecoversOnRelaunch()
 @Test(.timeLimit(.minutes(10)))
 func nativeProcessorCancellationDuringCompactionKeepsTheCompleteTranscriptForMaintenance() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
     let gate = CancellationGate()
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = recoveryProcessor(
         paths: paths,
         log: log,
@@ -521,9 +521,9 @@ func nativeProcessorCancellationDuringCompactionKeepsTheCompleteTranscriptForMai
 @Test
 func sessionProcessingPreservesVADContextForASR() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let asr = FakeFinalASR(log: log, values: ["文脈を保った発話", "予期しない再認識"])
     let vad = FakeFinalVAD(
         segments: [SegmentReference(segmentationRunID: "ignored", segmentID: "vad", speechRanges: [0..<4_000, 8_000..<16_000])],
@@ -539,11 +539,11 @@ func sessionProcessingPreservesVADContextForASR() async throws {
         contentPriority: .disabled,
         sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
+    let statuses = ProcessingStatusRecorder()
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: statuses, states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: statuses, states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
 
     #expect(result.disposition == .completed, Comment(rawValue: result.message ?? "no failure message"))
@@ -590,9 +590,9 @@ private struct UnavailableTagger: LocalizedError {
 @Test
 func decisionsSkipWhitespaceOnlyTranscript() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let decisionFactoryCalls = SynchronousCallRecorder()
     let processor = NativeSessionProcessor(
         paths: paths,
@@ -613,7 +613,7 @@ func decisionsSkipWhitespaceOnlyTranscript() async throws {
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
 
     #expect(result.disposition == .completed)
@@ -623,9 +623,9 @@ func decisionsSkipWhitespaceOnlyTranscript() async throws {
 @Test
 func failedASRMarksTheGenerationFailedAndKeepsTheRecognizedRows() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -642,12 +642,12 @@ func failedASRMarksTheGenerationFailedAndKeepsTheRecognizedRows() async throws {
         contentPriority: .disabled,
         sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
-    let states = FinalizationStateRecorder()
+    let statuses = ProcessingStatusRecorder()
+    let states = ProcessingStateRecorder()
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: statuses, states: states, phases: FinalizationCallLog()
+        statuses: statuses, states: states, phases: ProcessingCallLog()
     )
 
     #expect(result.disposition == .failed)
@@ -657,7 +657,7 @@ func failedASRMarksTheGenerationFailedAndKeepsTheRecognizedRows() async throws {
     let last = try #require(await states.snapshot().last)
     #expect(last.texts == ["最初の確定"])
     guard case .partialFailure = last.state else {
-        Issue.record("a failed finalization reports a partial failure")
+        Issue.record("a failed processing reports a partial failure")
         return
     }
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .failed)
@@ -665,11 +665,11 @@ func failedASRMarksTheGenerationFailedAndKeepsTheRecognizedRows() async throws {
 }
 
 @Test
-func stoppingALiveRecordingEndsWithFinalizationStatus() async throws {
+func stoppingALiveRecordingEndsWithProcessingStatus() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -686,7 +686,7 @@ func stoppingALiveRecordingEndsWithFinalizationStatus() async throws {
     _ = try await processor.startLiveTranscription(
         sessionID: sessionID, sampleRate: checkpoint.sampleRate, onGenerationOpened: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
+    let statuses = ProcessingStatusRecorder()
 
     let finish = await processor.processSession(
         sessionID: sessionID,
@@ -704,12 +704,12 @@ func stoppingALiveRecordingEndsWithFinalizationStatus() async throws {
 }
 
 @Test
-func noSpeechFinalizationSkipsASRPreparationAndCompletesZeroCountRun() async throws {
+func noSpeechProcessingSkipsASRPreparationAndCompletesZeroCountRun() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
     let asr = PreparationFailingASR()
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let decisionFactoryCalls = SynchronousCallRecorder()
     let processor = NativeSessionProcessor(
         paths: paths,
@@ -724,11 +724,11 @@ func noSpeechFinalizationSkipsASRPreparationAndCompletesZeroCountRun() async thr
         }, usageCounter: DecisionUsageCounter()),
         sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
+    let statuses = ProcessingStatusRecorder()
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: statuses, states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: statuses, states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
 
     #expect(result.disposition == .completed)
@@ -758,11 +758,11 @@ func noSpeechFinalizationSkipsASRPreparationAndCompletesZeroCountRun() async thr
 }
 
 @Test
-func deferredDecisionsKeepFinalizationRunningUntilLocalTranscriptIsVisible() async throws {
+func deferredDecisionsKeepProcessingRunningUntilLocalTranscriptIsVisible() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -776,12 +776,12 @@ func deferredDecisionsKeepFinalizationRunningUntilLocalTranscriptIsVisible() asy
         contentPriority: .localTagger({ throw UnavailableTagger() }, usageCounter: DecisionUsageCounter()),
         sleep: { _ in }
     )
-    let states = FinalizationStateRecorder()
-    let statuses = FinalizationStatusRecorder()
+    let states = ProcessingStateRecorder()
+    let statuses = ProcessingStatusRecorder()
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: statuses, states: states, phases: FinalizationCallLog()
+        statuses: statuses, states: states, phases: ProcessingCallLog()
     )
 
     #expect(result.disposition == .completed)
@@ -808,11 +808,11 @@ private struct FailingDecisionProvider: DecisionProvider {
 }
 
 @Test
-func failedModelRequestsDeferFinalizationAndRetryDecisions() async throws {
+func failedModelRequestsDeferProcessingAndRetryDecisions() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let counter = DecisionUsageCounter()
     let decisionFactoryCalls = SynchronousCallRecorder()
     let processor = NativeSessionProcessor(
@@ -840,11 +840,11 @@ func failedModelRequestsDeferFinalizationAndRetryDecisions() async throws {
         }, usageCounter: counter),
         sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
+    let statuses = ProcessingStatusRecorder()
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: statuses, states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: statuses, states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
 
     #expect(result.disposition == .completed)
@@ -854,7 +854,7 @@ func failedModelRequestsDeferFinalizationAndRetryDecisions() async throws {
     #expect(pending.map(\.segmentID) == ["seg_000001", "seg_000002"])
 
     decisionFactoryCalls.recordCall()
-    let retryStatuses = FinalizationStatusRecorder()
+    let retryStatuses = ProcessingStatusRecorder()
     let retryResult = await processor.retryContentPrioritySession(
         sessionID: sessionID,
         boundarySegments: pending,
@@ -871,9 +871,9 @@ func failedModelRequestsDeferFinalizationAndRetryDecisions() async throws {
 @Test
 func sessionProcessingEmitsASRPhaseBeforeTranscription() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -890,7 +890,7 @@ func sessionProcessingEmitsASRPhaseBeforeTranscription() async throws {
 
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: log
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: log
     )
 
     #expect(result.disposition == .completed)
@@ -906,9 +906,9 @@ func sessionProcessingEmitsASRPhaseBeforeTranscription() async throws {
 @Test
 func everyRunRecordsItsProvenanceOnceAndRepeatedProcessingReusesTheGeneration() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -926,7 +926,7 @@ func everyRunRecordsItsProvenanceOnceAndRepeatedProcessingReusesTheGeneration() 
     for _ in 0..<2 {
         let result = try await processFinal(
             processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-            statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+            statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
         )
         #expect(result.disposition == .completed)
         let runs = try storedFinal(sessionURL: sessionURL).state.runs
@@ -958,12 +958,12 @@ func everyRunRecordsItsProvenanceOnceAndRepeatedProcessingReusesTheGeneration() 
 @Test
 func unreadableMetadataIsReplacedOnlyByExplicitReprocessing() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: sessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
     let metadataURL = sessionURL.appending(path: "processing_metadata.json")
     let broken = Data("{broken".utf8)
     try broken.write(to: metadataURL)
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -984,7 +984,7 @@ func unreadableMetadataIsReplacedOnlyByExplicitReprocessing() async throws {
 
     let rejected = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(rejected.disposition == .failed)
     #expect(try Data(contentsOf: metadataURL) == broken)
@@ -992,7 +992,7 @@ func unreadableMetadataIsReplacedOnlyByExplicitReprocessing() async throws {
 
     let replaced = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: admittedReplacementPolicy(sessionID: sessionID),
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(replaced.disposition == .completed)
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .complete)
@@ -1001,9 +1001,9 @@ func unreadableMetadataIsReplacedOnlyByExplicitReprocessing() async throws {
 @Test
 func reprocessDiscardsAllStageResults() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let asr = FakeFinalASR(log: log, values: ["旧1", "旧2", "新1", "新2"])
     let decisions = FrozenReuseProvider(fillerRangesByText: ["旧1": [], "旧2": [], "新1": [], "新2": []])
     let usageCounter = DecisionUsageCounter()
@@ -1021,9 +1021,9 @@ func reprocessDiscardsAllStageResults() async throws {
         ),
         audioHandling: RecordingTestAudioHandling(), contentPriority: contentPriority, sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
-    let states = FinalizationStateRecorder()
-    let phases = FinalizationCallLog()
+    let statuses = ProcessingStatusRecorder()
+    let states = ProcessingStateRecorder()
+    let phases = ProcessingCallLog()
 
     let initial = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
@@ -1080,9 +1080,9 @@ func reprocessDiscardsAllStageResults() async throws {
 @Test
 func boundReplacementFailsIfItsGenerationChanged() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, _) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, _) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -1097,7 +1097,7 @@ func boundReplacementFailsIfItsGenerationChanged() async throws {
     let policy = admittedReplacementPolicy(sessionID: sessionID)
     let opened = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: policy,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(opened.disposition == .completed)
     let currentGenerationID = try storedFinal(sessionURL: sessionURL).state.generation.id
@@ -1113,7 +1113,7 @@ func boundReplacementFailsIfItsGenerationChanged() async throws {
 
     let staleAttempt = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: policy,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(staleAttempt.disposition == .failed)
     #expect(staleAttempt.message?.contains("対象世代が変わりました") == true)
@@ -1186,11 +1186,11 @@ private func readFinalRows(sessionURL: URL) throws -> [MaterializedTranscriptSeg
 @Test("Validated empty VAD completes without speech inference")
 func validatedEmptyVADCompletesWithoutSpeechInference() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(
+    let (paths, sessionURL, checkpoint) = try await processingFixture(
         samples: Array(repeating: 0, count: 16_000), sessionID: sessionID
     )
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let asr = PreparationFailingASR()
     let processor = NativeSessionProcessor(
         paths: paths,
@@ -1202,14 +1202,14 @@ func validatedEmptyVADCompletesWithoutSpeechInference() async throws {
         contentPriority: .disabled,
         sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
+    let statuses = ProcessingStatusRecorder()
     var previousRuns: ActiveRuns?
     var storedFLAC: Data?
     for _ in 1...2 {
         let result = try await processFinal(
             processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-            statuses: statuses, states: FinalizationStateRecorder(),
-            phases: FinalizationCallLog()
+            statuses: statuses, states: ProcessingStateRecorder(),
+            phases: ProcessingCallLog()
         )
         #expect(result.disposition == .completed)
         #expect(result.noSpeech)
@@ -1269,14 +1269,14 @@ private struct ThrowingFinalVAD: SessionVADSegmenter {
     let provenance = RunProvenance(engine: "failing-vad", model: nil, version: "test", configuration: [:])
 
     func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
-        throw FakeFinalizationError.expected
+        throw FakeProcessingError.expected
     }
 }
 
 @Test
 func failedVADDoesNotCompleteSegmentationOrReportNoSpeech() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(
+    let (paths, sessionURL, checkpoint) = try await processingFixture(
         samples: Array(repeating: 0, count: 16_000), sessionID: sessionID
     )
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
@@ -1290,10 +1290,10 @@ func failedVADDoesNotCompleteSegmentationOrReportNoSpeech() async throws {
         contentPriority: .disabled,
         sleep: { _ in }
     )
-    let statuses = FinalizationStatusRecorder()
+    let statuses = ProcessingStatusRecorder()
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: statuses, states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: statuses, states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(result.disposition == .failed)
     #expect(!result.noSpeech)
@@ -1311,9 +1311,9 @@ func failedVADDoesNotCompleteSegmentationOrReportNoSpeech() async throws {
 
 @Test func processorLookupFailuresDoNotPublishEmptyTranscriptsOrRunEngines() async throws {
     let sessionID = UUID()
-    let (paths, sessionURL, checkpoint) = try await finalizationFixture(sessionID: sessionID)
+    let (paths, sessionURL, checkpoint) = try await processingFixture(sessionID: sessionID)
     defer { try? FileManager.default.removeItem(at: paths.applicationSupportURL.deletingLastPathComponent()) }
-    let log = FinalizationCallLog()
+    let log = ProcessingCallLog()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(
@@ -1338,7 +1338,7 @@ func failedVADDoesNotCompleteSegmentationOrReportNoSpeech() async throws {
     let originalLog = try Data(contentsOf: SessionLayout(sessionURL: sessionURL).eventsURL)
     let result = try await processFinal(
         processor, sessionID: sessionID, sessionURL: sessionURL, metadataPolicy: .reject,
-        statuses: FinalizationStatusRecorder(), states: FinalizationStateRecorder(), phases: FinalizationCallLog()
+        statuses: ProcessingStatusRecorder(), states: ProcessingStateRecorder(), phases: ProcessingCallLog()
     )
     #expect(result.disposition == .failed)
     #expect(!result.noSpeech)

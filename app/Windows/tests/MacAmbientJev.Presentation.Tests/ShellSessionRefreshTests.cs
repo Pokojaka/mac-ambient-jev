@@ -563,7 +563,7 @@ public sealed partial class ShellStoreTests
         var sent = engine.SentCount;
         var unchanged = initial with
         {
-            Revision = new EngineID(2), Screen = EngineScreen.Finalized,
+            Revision = new EngineID(2), Screen = EngineScreen.Complete,
             Queue = initial.Queue.Select(item => item with { }).ToArray(),
             Failures = initial.Failures.Select(item => item with
             {
@@ -670,7 +670,7 @@ public sealed partial class ShellStoreTests
         await SessionsRefreshIdle(store);
         Assert.Equal(ShellPhase.Running, store.State.Phase); Assert.False(store.State.IsPending(EngineCommandName.SessionList));
         Assert.Equal(2, engine.SentCount); Assert.Equal(0, Volatile.Read(ref timers));
-        EmitSessionState(engine, store.State.Engine! with { Revision = new EngineID(2), Screen = EngineScreen.Finalized });
+        EmitSessionState(engine, store.State.Engine! with { Revision = new EngineID(2), Screen = EngineScreen.Complete });
         await ChangedTo(store, state => state.Engine?.Revision == new EngineID(2));
         clock.Advance(TimeSpan.FromDays(1)); await SessionsRefreshIdle(store); Assert.Equal(2, engine.SentCount);
 

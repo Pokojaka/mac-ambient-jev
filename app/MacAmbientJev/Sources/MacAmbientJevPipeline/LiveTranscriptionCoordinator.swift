@@ -49,7 +49,7 @@ public enum LiveTranscriptionEvent: Sendable, Equatable {
     case vadProgress(UUID, LiveVADProgress)
     case vadSegmentsEnqueued(UUID, Int)
     case vadFailed(UUID, String)
-    /// Live recognition is off because the models are not ready; finalization covers the session.
+    /// Live recognition is off because the models are not ready; processing covers the session.
     case waitingForModels(UUID)
     /// The live ASR worker and queue are idle, including completion of retired tasks.
     case asrDrained
@@ -88,7 +88,7 @@ public final class LiveTranscriptionCoordinator {
     private var asrTaskIDs: [UUID: UUID] = [:]
     private var retiredASRTasks: [UUID: Task<Void, Never>] = [:]
     private var retiredASRTaskSessionIDs: [UUID: UUID] = [:]
-    /// Sessions whose live worker waits for cooling; a finalization must not wait for them.
+    /// Sessions whose live worker waits for cooling; processing must not wait for them.
     private var thermalSuspensions: Set<UUID> = []
     /// Sessions whose segment gate stopped a batch, so the worker waits for cooling and continues.
     private var gatedSessions: Set<UUID> = []
@@ -264,7 +264,7 @@ public final class LiveTranscriptionCoordinator {
                 await processor.cancelLiveTranscription(sessionID: sessionID)
                 effects.recordingDidFinish(.failed(message))
                 processing.enqueue(
-                    .finalize(sessionID: sessionID, metadataPolicy: .reject)
+                    .process(sessionID: sessionID, metadataPolicy: .reject)
                 )
                 effects.refreshSavedSessions()
                 return
@@ -291,7 +291,7 @@ public final class LiveTranscriptionCoordinator {
                 cleanup(sessionID: sessionID)
                 await processor.cancelLiveTranscription(sessionID: sessionID)
             }
-            processing.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
+            processing.enqueue(.process(sessionID: sessionID, metadataPolicy: .reject))
 
             if failureMessage != nil { effects.refreshSavedSessions() }
         } catch {
@@ -362,7 +362,7 @@ public final class LiveTranscriptionCoordinator {
         }
     }
 
-    /// Returns when the live worker has drained, or when it waits for cooling: a finalization parks then
+    /// Returns when the live worker has drained, or when it waits for cooling: processing parks then
     /// and keeps the worker, so the queue never blocks behind heat.
     @discardableResult
     public func waitForDrain(sessionID: UUID) async -> LiveASRDrainOutcome {

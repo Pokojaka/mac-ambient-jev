@@ -73,7 +73,7 @@ private actor TailASR: ASREngine {
 }
 
 @Test(arguments: [48_000.0, 44_100.0])
-func recordingStopFinalizesTailAtNon16kHzDeviceRate(sampleRate: Double) async throws {
+func recordingStopProcessesTailAtNon16kHzDeviceRate(sampleRate: Double) async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let paths = AppPaths(applicationSupportURL: root.appending(path: "support"), cacheURL: root.appending(path: "cache"),
@@ -155,7 +155,7 @@ func recordingStopFinalizesTailAtNon16kHzDeviceRate(sampleRate: Double) async th
     #expect(transcript.map(\.startMilliseconds) == [89_900, 103_000])
     #expect(transcript.map(\.endMilliseconds) == [103_000, 107_250])
     guard case .recordingFLAC(let info) = try SessionAudioStorageStore(layout: layout).load() else {
-        Issue.record("Finalized recording must be compacted to FLAC")
+        Issue.record("Processed recording must be compacted to FLAC")
         return
     }
     #expect(info.committedFrames == checkpoint.committedFrames)

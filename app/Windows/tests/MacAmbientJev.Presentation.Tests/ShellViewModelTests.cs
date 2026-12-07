@@ -47,28 +47,28 @@ public sealed partial class ShellStoreTests
     }
 
     [Fact]
-    public async Task StartRecordingIsDisabledWhileStoppedRecordingIsFinalizing()
+    public async Task StartRecordingIsDisabledWhileStoppedRecordingIsProcessing()
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
         var live = new LiveViewModel(context);
         Assert.True(live.StartRecording.CanExecute(null));
 
-        // After Stop has replied, the recording is gone but its finalization is running.
+        // After Stop has replied, the recording is gone but its processing is running.
         var idle = store.State.Engine!;
-        var finalizing = idle with
+        var processing = idle with
         {
             Revision = new EngineID(2),
-            Screen = EngineScreen.Finalizing,
-            Queue = [new EngineQueuedOperation("stopped-session", EngineStage.Finalization)],
-            Presentation = idle.Presentation with { ProcessingIndicator = EngineProcessingIndicator.Running, RecordingStartDisabledReason = "文字起こしの確定処理中は録音を開始できません" }
+            Screen = EngineScreen.Processing,
+            Queue = [new EngineQueuedOperation("stopped-session", EngineStage.Processing)],
+            Presentation = idle.Presentation with { ProcessingIndicator = EngineProcessingIndicator.Running, RecordingStartDisabledReason = "残りを処理している間は録音を開始できません" }
         };
-        EmitSessionState(engine, finalizing);
-        await ChangedTo(store, state => state.Engine?.Revision == finalizing.Revision);
+        EmitSessionState(engine, processing);
+        await ChangedTo(store, state => state.Engine?.Revision == processing.Revision);
 
-        Assert.False(live.StartRecording.CanExecute(null), "Start is enabled while the engine is finalizing the stopped recording.");
-        Assert.Equal("文字起こしの確定処理中は録音を開始できません", live.StartDisabledReason);
-        var modelHeld = finalizing with { Revision = new EngineID(3), Recovery = EngineRecoveryStatus.Running, Presentation = finalizing.Presentation with { ProcessingIndicator = EngineProcessingIndicator.Idle, RecordingStartDisabledReason = null } };
+        Assert.False(live.StartRecording.CanExecute(null), "Start is enabled while the engine is processing the stopped recording.");
+        Assert.Equal("残りを処理している間は録音を開始できません", live.StartDisabledReason);
+        var modelHeld = processing with { Revision = new EngineID(3), Recovery = EngineRecoveryStatus.Running, Presentation = processing.Presentation with { ProcessingIndicator = EngineProcessingIndicator.Idle, RecordingStartDisabledReason = null } };
         EmitSessionState(engine, modelHeld);
         await ChangedTo(store, state => state.Engine?.Revision == modelHeld.Revision);
         Assert.True(live.StartRecording.CanExecute(null));
@@ -565,8 +565,8 @@ public sealed partial class ShellStoreTests
             await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run(); Assert.Equal(expected, live.BadgeText);
         }
         await RenderScreen(EngineScreen.Live, 2, null);
-        await RenderScreen(EngineScreen.Finalizing, 3, "残りを処理中");
-        await RenderScreen(EngineScreen.Finalized, 4, null);
+        await RenderScreen(EngineScreen.Processing, 3, "残りを処理中");
+        await RenderScreen(EngineScreen.Complete, 4, null);
         var failure = new EngineClientFailure("process exited", 7, Failure(EngineErrorCode.DeviceFailure, "final engine error", EngineRecoveryAction.Retry),
             new StderrSnapshot(System.Text.Encoding.UTF8.GetBytes("stderr details"), 0));
         engine.SignalFailure(failure); engine.CompleteFailure(failure);

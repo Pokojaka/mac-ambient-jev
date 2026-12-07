@@ -8,7 +8,7 @@ public struct EngineApplicationConfiguration: Sendable {
     public let logicalCPUCount: Int
     /// The pacing sleep of live transcription.
     public let sleep: @MainActor @Sendable (Duration) async throws -> Void
-    /// How long shutdown waits for running finalization to stop at its next boundary before it fails.
+    /// How long shutdown waits for running processing to stop at its next boundary before it fails.
     public let shutdownPauseTimeout: Duration
     /// The zone of session folder names and display names.
     public let timeZone: TimeZone
@@ -113,7 +113,7 @@ public final class EngineApplication {
         core.start()
     }
 
-    /// Returns when startup recovery has scanned, maintained and queued; queued finalizations may still run.
+    /// Returns when startup recovery has scanned, maintained and queued; queued processing may still run.
     public func waitForStartupRecovery() async {
         await core.startupTask?.value
     }
@@ -187,7 +187,7 @@ final class EngineApplicationCore {
 
     // Transcript
     var watchedSessionID: UUID?
-    var watchedSessionIsFinal = false
+    var watchedSessionIsComplete = false
     var transcript: EngineTranscriptCache?
     var readTranscript: EngineTranscriptCache?
     var transcriptReadSnapshot: EngineTranscriptCache?
@@ -370,11 +370,11 @@ final class EngineApplicationCore {
     private var screen: EngineScreen {
         switch recording.phase {
         case .starting, .recording: return .live
-        case .stopping: return .finalizing
+        case .stopping: return .processing
         case .idle, .requestingPermission, .importing: break
         }
-        if let watchedSessionID, processingQueue.sessionIDs.contains(watchedSessionID) { return .finalizing }
-        if watchedSessionID != nil, watchedSessionIsFinal { return .finalized }
+        if let watchedSessionID, processingQueue.sessionIDs.contains(watchedSessionID) { return .processing }
+        if watchedSessionID != nil, watchedSessionIsComplete { return .complete }
         return .idle
     }
 
@@ -395,7 +395,7 @@ final class EngineApplicationCore {
 
     private func queueState() throws -> [EngineQueuedOperation] {
         try processingQueue.summaries.prefix(Self.queueLimit).map { item in
-            let stage: EngineStage = item.kind == .decisionRetry ? .decisions : .finalization
+            let stage: EngineStage = item.kind == .decisionRetry ? .decisions : .processing
             return try EngineQueuedOperation(sessionID: EngineFailures.wireID(item.sessionID), stage: stage)
         }
     }
@@ -492,12 +492,12 @@ final class EngineApplicationCore {
         recording.phase == .idle && isProcessingIdle && !isPreparingModels
     }
 
-    /// No finalization, decision retry or live transcription is queued or running.
+    /// No processing, decision retry or live transcription is queued or running.
     var isProcessingIdle: Bool {
         !hasRunnableOrRunningProcessing && !processingQueue.summaries.contains { $0.holdReason == .models }
     }
 
-    /// Finalizing work that is queued, thermally held, draining, running or claimed. Work that only waits
+    /// Processing work that is queued, thermally held, draining, running or claimed. Work that only waits
     /// for the models is not running, so a recording may start while it waits.
     var hasRunnableOrRunningProcessing: Bool {
         processingQueue.summaries.contains { $0.holdReason != .models }
@@ -865,7 +865,7 @@ extension EngineApplicationCore: EngineModelsHandling {
             throw preparationError
         }
         updateRecoveryStatus()
-        // Finalizations queued while models were missing, such as launch recovery, can run now.
+        // Processing queued while models were missing, such as launch recovery, can run now.
         processingCoordinator.resumeModelHeldProcessing()
         processingCoordinator.startDrainIfIdle()
     }

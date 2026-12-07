@@ -510,7 +510,7 @@ struct SessionFileProcessingServiceTests {
     }
 
     @Test
-    func unprocessedImportedSessionResumesByFinalizing() async throws {
+    func unprocessedImportedSessionResumesByProcessing() async throws {
         let environment = try ServiceEnvironment()
         defer { environment.remove() }
         let audioURL = try environment.makeInput()
@@ -529,7 +529,7 @@ struct SessionFileProcessingServiceTests {
         let outputURL = environment.root.appending(path: "resumed.json")
 
         let before = try harness.service.inspect(sessionID: sessionID)
-        #expect(before.action == "finalize")
+        #expect(before.action == "process")
         #expect(harness.resourceFactoryCalls.snapshot() == 0)
         let result = try await harness.service.resume(
             SessionFileProcessingService.ResumeRequest(
@@ -819,7 +819,7 @@ struct SessionFileProcessingServiceTests {
     }
 
     @Test
-    func retainedImportKeepsOriginalAndSessionWithOneFinalizeRequestAndNoProcessingOrJSON() throws {
+    func retainedImportKeepsOriginalAndSessionWithOneProcessRequestAndNoProcessingOrJSON() throws {
         let environment = try ServiceEnvironment()
         defer { environment.remove() }
         let bytes = Data([0x52, 0x49, 0x46, 0x46, 0x11, 0x22, 0x33, 0x44, 0x80, 0xfe])
@@ -831,8 +831,8 @@ struct SessionFileProcessingServiceTests {
         let originalURL = SessionLayout(sessionURL: retained.sessionURL).audioDirectory.appending(path: "original.wav")
         #expect(try Data(contentsOf: originalURL) == bytes)
         #expect(try SessionLayout(sessionURL: retained.sessionURL).loadManifest().sessionID == retained.sessionID)
-        #expect(retained.finalize == SessionFinalizeRequest(sessionID: retained.sessionID, metadataPolicy: .reject))
-        #expect(retained.finalize.pending.sessionID == retained.sessionID)
+        #expect(retained.processing == SessionProcessingRequest(sessionID: retained.sessionID, metadataPolicy: .reject))
+        #expect(retained.processing.pending.sessionID == retained.sessionID)
         #expect(try ProcessingMetadataStore(sessionURL: retained.sessionURL).load() == nil)
         let sessionEntries = try FileManager.default.contentsOfDirectory(
             at: environment.paths.sessionsRoot, includingPropertiesForKeys: nil
@@ -905,23 +905,23 @@ struct SessionFileProcessingServiceTests {
     func recoveryPlanRoutesInspectionNamesInferenceAndEnqueueRequests() {
         let sessionID = UUID()
         let none = SessionRecoveryPlan(nil)
-        let finalize = SessionRecoveryPlan(.finalize)
+        let process = SessionRecoveryPlan(.process)
         let recover = SessionRecoveryPlan(.recoverDecisionRun(boundarySegments: [], clauses: []))
         let retry = SessionRecoveryPlan(.retryContentPriority(boundarySegments: [], clauses: []))
 
-        #expect([none, finalize, recover, retry].map(\.inspectionName)
-            == ["none", "finalize", "recoverDecisionRun", "retryContentPriority"])
+        #expect([none, process, recover, retry].map(\.inspectionName)
+            == ["none", "process", "recoverDecisionRun", "retryContentPriority"])
         #expect(!none.requiresInference(withDecisions: true))
-        #expect(finalize.requiresInference(withDecisions: false))
+        #expect(process.requiresInference(withDecisions: false))
         #expect(recover.requiresInference(withDecisions: true) && !recover.requiresInference(withDecisions: false))
         #expect(retry.requiresInference(withDecisions: true) && !retry.requiresInference(withDecisions: false))
 
-        #expect(finalize.launchRecoveryRequest(sessionID: sessionID)?.finalizesTranscript == true)
-        #expect(recover.launchRecoveryRequest(sessionID: sessionID)?.finalizesTranscript == false)
+        #expect(process.launchRecoveryRequest(sessionID: sessionID)?.processesSession == true)
+        #expect(recover.launchRecoveryRequest(sessionID: sessionID)?.processesSession == false)
         #expect(retry.launchRecoveryRequest(sessionID: sessionID) == nil)
         #expect(none.launchRecoveryRequest(sessionID: sessionID) == nil)
         #expect(recover.decisionRetryRequest(sessionID: sessionID) != nil)
         #expect(retry.decisionRetryRequest(sessionID: sessionID) != nil)
-        #expect(finalize.decisionRetryRequest(sessionID: sessionID) == nil)
+        #expect(process.decisionRetryRequest(sessionID: sessionID) == nil)
     }
 }

@@ -116,8 +116,8 @@ struct EngineApplicationDeviceReconnectTests {
 
         try await harness.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
         #expect(captureSession.isStopped)
-        let finalized = try await harness.waitForSession(status: .finalized)
-        #expect(finalized.sessionID == started.sessionID)
+        let processed = try await harness.waitForSession(status: .complete)
+        #expect(processed.sessionID == started.sessionID)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
@@ -217,10 +217,10 @@ struct EngineApplicationDeviceReconnectTests {
         #expect(failureEvent.failure.cleanupErrors.isEmpty)
         #expect(captureSession.isStopped)
 
-        let finalized = try await harness.waitForSession(status: .finalized)
-        #expect(finalized.sessionID == started.sessionID)
+        let processed = try await harness.waitForSession(status: .complete)
+        #expect(processed.sessionID == started.sessionID)
         guard case let .recordingFLAC(storedAudio) = try SessionAudioStorageStore(layout: layout).load() else {
-            Issue.record("device-lost recording was not retained as finalized audio")
+            Issue.record("device-lost recording was not retained as saved audio")
             return
         }
         let storedReader = try FLACTimelineReader(
@@ -254,7 +254,7 @@ struct EngineApplicationDeviceReconnectTests {
         let listedSessions = try await harness.sessions()
         #expect(listedSessions.count == 1)
         #expect(listedSessions.first?.sessionID == started.sessionID)
-        #expect(listedSessions.first?.status == .finalized)
+        #expect(listedSessions.first?.status == .complete)
         #expect(try deviceLostErrors(in: harness).count == 1)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }

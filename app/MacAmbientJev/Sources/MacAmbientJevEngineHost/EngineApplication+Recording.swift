@@ -62,7 +62,7 @@ extension EngineApplicationCore: EngineRecordingHandling {
         }
         if hasRunnableOrRunningProcessing {
             return EngineFailures.commandError(
-                .busy, "文字起こしの確定処理中は録音を開始できません", stage: .capture, recoveryAction: .retry
+                .busy, "残りを処理している間は録音を開始できません", stage: .capture, recoveryAction: .retry
             )
         }
         return nil
@@ -400,7 +400,7 @@ extension EngineApplicationCore: RecordingFinishEffects {
         let sessionID = recording.sessionID
         recording.finish()
         activeRecording = nil
-        // Work held for models while this recording ran goes ahead of this recording's own finalization.
+        // Work held for models while this recording ran goes ahead of this recording's own processing.
         processingCoordinator.resumeModelHeldProcessing()
         presentation.isSilent = false
         presentation.isWaitingForDevice = false

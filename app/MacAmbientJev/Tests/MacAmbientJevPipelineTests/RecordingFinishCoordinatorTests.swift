@@ -71,10 +71,10 @@ final class RecordingFinishEffectsFake: RecordingFinishEffects, LiveTranscriptio
         guard let previous, snapshot.pending.count > previous.pending.count,
               let request = snapshot.pending.last else { return }
         switch request.kind {
-        case .finalization:
-            orderLog.append("enqueue.finalize.reject")
+        case .processing:
+            orderLog.append("enqueue.process.reject")
         case .replacement:
-            orderLog.append("enqueue.finalize.replacement")
+            orderLog.append("enqueue.process.replacement")
         case .decisionRetry:
             preconditionFailure("Unexpected retry request")
         }
@@ -213,12 +213,12 @@ actor FinishTestExecutor: LiveTranscriptionExecuting, SessionProcessingExecuting
     func processSession(
         sessionID: UUID, pacingMode: ASRPacingMode,
         shouldPause: @escaping NativeSessionProcessor.PauseCheck, onPhase: @escaping NativeSessionProcessor.PhaseHandler,
-        metadataPolicy: SessionFinalizationPolicy, onStatus: @escaping NativeSessionProcessor.StatusHandler,
+        metadataPolicy: SessionProcessingPolicy, onStatus: @escaping NativeSessionProcessor.StatusHandler,
         onUpdate: @escaping NativeSessionProcessor.UpdateHandler,
         onGenerationOpened: @escaping NativeSessionProcessor.GenerationOpenedHandler
     ) async -> SessionProcessingResult {
         _ = (sessionID, pacingMode, shouldPause, onPhase, metadataPolicy, onStatus, onUpdate, onGenerationOpened)
-        preconditionFailure("Paused queue must retain finalization without model work")
+        preconditionFailure("Paused queue must retain processing without model work")
     }
     func retryContentPrioritySession(
         sessionID: UUID, boundarySegments: [SegmentTextReference], clauses: [ClauseReference],
@@ -335,10 +335,10 @@ private func makeFixture(
 }
 
 @MainActor
-private func expectQueuedFinalize(_ effects: RecordingFinishEffectsFake, sessionID: UUID) throws {
+private func expectQueuedProcess(_ effects: RecordingFinishEffectsFake, sessionID: UUID) throws {
     let request = try #require(effects.processingQueue.pending.first)
     #expect(request.sessionID == sessionID)
-    #expect(request.kind == .finalization)
+    #expect(request.kind == .processing)
 }
 
 @MainActor
@@ -383,7 +383,7 @@ func finishingRecordingDoesNotReportVADFailureWhileCaptureStops() async throws {
 
 @MainActor
 @Test
-func successfulFinishCancelsPollingBeforeVADAndQueuesFinalization() async throws {
+func successfulFinishCancelsPollingBeforeVADAndQueuesProcessing() async throws {
     let sessionID = UUID()
     let checkpoint = makeCheckpoint(32_000)
     let result = makeStopResult(checkpoint: checkpoint, dropouts: 13, writerFailure: nil, releaseFailure: nil)
@@ -408,14 +408,14 @@ func successfulFinishCancelsPollingBeforeVADAndQueuesFinalization() async throws
     #expect(fixture.state.vadFailureText == nil)
     #expect(fixture.orderLog.events == [
         "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
-        "capture.stopped:13", "live.seal", "vad.finish:32000", "live.complete", "finish.saved", "enqueue.finalize.reject"
+        "capture.stopped:13", "live.seal", "vad.finish:32000", "live.complete", "finish.saved", "enqueue.process.reject"
     ])
-    try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
+    try expectQueuedProcess(fixture.effects, sessionID: sessionID)
 }
 
 @MainActor
 @Test
-func writerFailureKeepsDurablePrefixAndOrdersCleanupBeforeRejectFinalization() async throws {
+func writerFailureKeepsDurablePrefixAndOrdersCleanupBeforeRejectProcessing() async throws {
     let checkpoint = makeCheckpoint(48_000)
     for (writerFailure, releaseFailure, expectedFailure) in [
         ("writer failed", "release failed", "writer failed。release failed"),
@@ -445,15 +445,15 @@ func writerFailureKeepsDurablePrefixAndOrdersCleanupBeforeRejectFinalization() a
         #expect(fixture.orderLog.events == [
             "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
             "capture.stopped:7", "live.cancel.queue-clean.vad-reset", "finish.failed",
-            "enqueue.finalize.reject", "refresh"
+            "enqueue.process.reject", "refresh"
         ])
-        try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
+        try expectQueuedProcess(fixture.effects, sessionID: sessionID)
     }
 }
 
 @MainActor
 @Test
-func cancelledVADFinishDiscardsLiveQueueBeforeFullFinalization() async throws {
+func cancelledVADFinishDiscardsLiveQueueBeforeFullProcessing() async throws {
     let sessionID = UUID()
     let checkpoint = makeCheckpoint(64_000)
     let result = makeStopResult(checkpoint: checkpoint, dropouts: 2, writerFailure: nil, releaseFailure: nil)
@@ -485,17 +485,17 @@ func cancelledVADFinishDiscardsLiveQueueBeforeFullFinalization() async throws {
     #expect(fixture.orderLog.events == [
         "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
         "capture.stopped:2", "live.seal", "vad.finish:64000", "finish.saved",
-        "live.cancel.queue-clean.vad-reset", "enqueue.finalize.reject"
+        "live.cancel.queue-clean.vad-reset", "enqueue.process.reject"
     ])
     #expect(fixture.state.pendingSegmentCount(sessionID: sessionID) == 0)
     #expect(fixture.state.vadFailureText == nil)
     #expect(fixture.state.vadSegmentCount == 0)
-    try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
+    try expectQueuedProcess(fixture.effects, sessionID: sessionID)
 }
 
 @MainActor
 @Test
-func stoppingSessionClaimBlocksReprocessUntilFinalizationHandoff() async throws {
+func stoppingSessionClaimBlocksReprocessUntilProcessingHandoff() async throws {
     let sessionID = UUID()
     let checkpoint = makeCheckpoint(72_000)
     let result = makeStopResult(checkpoint: checkpoint, dropouts: 1, writerFailure: nil, releaseFailure: nil)
@@ -524,7 +524,7 @@ func stoppingSessionClaimBlocksReprocessUntilFinalizationHandoff() async throws 
     #expect(admissionError != nil)
     #expect(fixture.effects.processingQueue.pending.count == 1)
     #expect(fixture.effects.processingQueue.claimedSessionIDs.isEmpty)
-    try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
+    try expectQueuedProcess(fixture.effects, sessionID: sessionID)
 }
 
 @MainActor
@@ -587,16 +587,16 @@ func savedReleaseFailureIsDeduplicatedAndRefreshDependsOnIncomingFailure() async
         #expect(fixture.effects.refreshCount == expectedRefreshCount)
         #expect(fixture.effects.idleReleaseCount == 0)
         #expect(await fixture.executor.counts().cancellations == 0)
-        var expectedEvents = ["capture.stop", "capture.stopped:4", "finish.saved", "enqueue.finalize.reject"]
+        var expectedEvents = ["capture.stop", "capture.stopped:4", "finish.saved", "enqueue.process.reject"]
         if incoming != nil { expectedEvents.append("refresh") }
         #expect(fixture.orderLog.events == expectedEvents)
-        try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
+        try expectQueuedProcess(fixture.effects, sessionID: sessionID)
     }
 }
 
 @MainActor
 @Test
-func prefailedLiveASRStillQueuesFinalizationForProcessingCoordinator() async throws {
+func prefailedLiveASRStillQueuesProcessingForProcessingCoordinator() async throws {
     let sessionID = UUID()
     let checkpoint = makeCheckpoint(112_000)
     let result = makeStopResult(checkpoint: checkpoint, dropouts: 0, writerFailure: nil, releaseFailure: nil)
@@ -616,7 +616,7 @@ func prefailedLiveASRStillQueuesFinalizationForProcessingCoordinator() async thr
     #expect(await fixture.executor.counts().cancellations == 0)
     #expect(fixture.orderLog.events == [
         "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
-        "capture.stopped:0", "live.seal", "vad.finish:112000", "finish.saved", "enqueue.finalize.reject"
+        "capture.stopped:0", "live.seal", "vad.finish:112000", "finish.saved", "enqueue.process.reject"
     ])
-    try expectQueuedFinalize(fixture.effects, sessionID: sessionID)
+    try expectQueuedProcess(fixture.effects, sessionID: sessionID)
 }

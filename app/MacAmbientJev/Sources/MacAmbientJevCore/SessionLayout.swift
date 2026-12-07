@@ -104,7 +104,7 @@ public struct SessionLayout: Sendable, Equatable {
 }
 
 extension SessionLayout {
-    /// The source finalization processes. A PCM recording with a valid zero-frame checkpoint is an
+    /// The source session processing reads. A PCM recording with a valid zero-frame checkpoint is an
     /// empty recording; one without a checkpoint is an error.
     public func processingSource(for manifest: SessionManifest) throws -> SessionAudioSource {
         if let source = try audioSource(for: manifest) { return source }

@@ -7,7 +7,7 @@ import MacAmbientJevEngineProtocol
 import MacAmbientJevTestSupport
 
 @MainActor
-@Suite(.timeLimit(.minutes(10))) struct EngineApplicationStorageFinalizationTests {
+@Suite(.timeLimit(.minutes(10))) struct EngineApplicationStorageProcessingTests {
 #if os(macOS)
     @Test func failedPCMCompactionDoesNotOfferAnExportThatMustFail() async throws {
         let root = try ApplicationHarness.makeRoot()
@@ -54,7 +54,7 @@ import MacAmbientJevTestSupport
         }
         let summary = try #require(page.sessions.first { $0.folderID == sessionURL.lastPathComponent })
         let expected = "録音の FLAC 化が終わっていないため書き出せません"
-        #expect(summary.status == .finalized)
+        #expect(summary.status == .complete)
         #expect(summary.statusText.contains(expected))
         #expect(!summary.canExport)
 

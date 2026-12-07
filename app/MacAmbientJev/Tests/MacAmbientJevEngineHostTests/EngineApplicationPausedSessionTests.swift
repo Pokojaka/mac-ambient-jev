@@ -6,7 +6,7 @@ import MacAmbientJevEngineProtocol
 @testable import MacAmbientJevPipeline
 import MacAmbientJevTestSupport
 
-private actor PausedSessionFinalizationGate {
+private actor PausedSessionProcessingGate {
     private var entered = false
     private var released = false
     private var cancellationObserved = false
@@ -30,11 +30,11 @@ private actor PausedSessionFinalizationGate {
     }
 
     func waitUntilEntered() async throws {
-        try await changes.wait("offline ASR finalization entry") { entered }
+        try await changes.wait("offline ASR processing entry") { entered }
     }
 
     func waitUntilCancelled() async throws {
-        try await changes.wait("offline ASR finalization cancellation") { cancellationObserved }
+        try await changes.wait("offline ASR processing cancellation") { cancellationObserved }
     }
 
     private func observeCancellation() {
@@ -43,7 +43,7 @@ private actor PausedSessionFinalizationGate {
     }
 
     func release() {
-        guard !released else { preconditionFailure("finalization gate released more than once") }
+        guard !released else { preconditionFailure("processing gate released more than once") }
         released = true
         let continuation = continuation
         self.continuation = nil
@@ -52,7 +52,7 @@ private actor PausedSessionFinalizationGate {
 }
 
 private struct PausedSessionGatedASR: ASREngine {
-    let gate: PausedSessionFinalizationGate
+    let gate: PausedSessionProcessingGate
     let calls: CallCounter
     let provenance = RunProvenance(engine: "host-test-paused-session-asr", model: nil, version: "test", configuration: [:])
 
@@ -86,12 +86,12 @@ private struct PausedSessionFailingLiveVAD: LiveVADProcessing {
 }
 
 private final class PausedSessionInferenceProvider: EngineInferenceProviding, @unchecked Sendable {
-    private let gate: PausedSessionFinalizationGate
+    private let gate: PausedSessionProcessingGate
     private let calls = CallCounter()
     private let usageCounter = DecisionUsageCounter()
     private let inspectionProvider = FakeInferenceProvider()
 
-    init(gate: PausedSessionFinalizationGate) {
+    init(gate: PausedSessionProcessingGate) {
         self.gate = gate
     }
 
@@ -122,14 +122,14 @@ private final class PausedSessionInferenceProvider: EngineInferenceProviding, @u
 }
 
 @MainActor
-private final class PausedSessionFinalizationHarness {
+private final class PausedSessionProcessingHarness {
     let root: URL
     let paths: AppPaths
     let capture = FakeCapture()
     let app: EngineApplication
     let context: EngineRequestContext
 
-    init(root: URL, gate: PausedSessionFinalizationGate) throws {
+    init(root: URL, gate: PausedSessionProcessingGate) throws {
         self.root = root
         paths = engineTestPaths(root: root)
         let transport = EngineTransport(source: ScriptedSource(), sink: ScriptedSink(), limits: testLimits())
@@ -150,11 +150,11 @@ private final class PausedSessionFinalizationHarness {
 
 @MainActor
 @Suite(.timeLimit(.minutes(10))) struct EngineApplicationPausedSessionTests {
-    @Test func cancelledFinalizationListsPausedAudioWithRestartStatus() async throws {
+    @Test func cancelledProcessingListsPausedAudioWithRestartStatus() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let gate = PausedSessionFinalizationGate()
-        let first = try PausedSessionFinalizationHarness(root: root, gate: gate)
+        let gate = PausedSessionProcessingGate()
+        let first = try PausedSessionProcessingHarness(root: root, gate: gate)
         let settings = try engineTestSettings()
         _ = try await first.app.core.replace(
             EngineSettingsReplacePayload(expectedRevision: nil, settings: settings), context: first.context

@@ -1,32 +1,32 @@
 # ライブ文字起こし
 
-録音中のライブ表示は、最新の durable `pipeline.started` generation が選択する区間・ASR 成功行を保存直後に表示します。停止・確定処理は同じ generation を sealed source まで完了します。録音保存、発話検出（VAD）、音声認識（ASR）は別々に進み、ASR が遅れても録音保存を止めません。ASR 結果は保存直後に、フィラー・相槌や LOW を除かず、RAW ASR とイベントを変更せずに表示用の数字表記変換だけを適用して表示し、区間ごとの境界 assessment が保存された後にだけ、その assessment の F・B除去範囲を表示から除きます。macOS は app bundle 同梱の Core ML 発話文モデル、Windows は同じ重みの ONNX モデルで、BTSJ 発話文単位の境界・継続・F・B除去範囲・優先度を任意に判定します。保存 key や内部名の `clause` / `節` はこの発話文単位を識別し、別の節分割器はありません。[停止と確定処理](final.md)
+録音中のライブ表示は、最新の durable `pipeline.started` generation が選択する区間・ASR 成功行を保存直後に表示します。停止後の残りの処理は同じ generation を sealed source まで完了します。録音保存、発話検出（VAD）、音声認識（ASR）は別々に進み、ASR が遅れても録音保存を止めません。ASR 結果は保存直後に、フィラー・相槌や LOW を除かず、RAW ASR とイベントを変更せずに表示用の数字表記変換だけを適用して表示し、区間ごとの境界 assessment が保存された後にだけ、その assessment の F・B除去範囲を表示から除きます。macOS は app bundle 同梱の Core ML 発話文モデル、Windows は同じ重みの ONNX モデルで、BTSJ 発話文単位の境界・継続・F・B除去範囲・優先度を任意に判定します。保存 key や内部名の `clause` / `節` はこの発話文単位を識別し、別の節分割器はありません。[停止とセッション処理](final.md)
 
 ## VAD と ASR の区切り
 
 - 保存済みの処理タイムラインだけを VAD に渡します。まだディスクに確定していない音声は対象にしません。
 - 録音中の durable chunk（必須処理完了後、sealed source を検証してから FLAC 化・削除する PCM）は 0.5 秒、アプリの checkpoint 確認間隔は 250 ms です。ライブ中・未完了 generation の compaction はありません。保存済みの 16 kHz mono float32 を直接 FluidAudio のストリーミング VAD に渡します。VAD と ASR は入力形式を検証し、処理段階の SRC・downmix は行いません。
-- 発話開始は VAD 確率 0.50 以上、発話終了は 0.35 未満（FluidAudio streaming VAD は開始閾値から 0.15 引く）です。発話開始前に 0.10 秒の pre-roll を含め、無音終了は 0.75 秒です。確定処理も同じ設定で区間を作り、Linux / Windows は同じ値を Silero VAD の確率に適用します（[Windows の VAD](windows.md#silero-vad-の区間検出)）。
+- 発話開始は VAD 確率 0.50 以上、発話終了は 0.35 未満（FluidAudio streaming VAD は開始閾値から 0.15 引く）です。発話開始前に 0.10 秒の pre-roll を含め、無音終了は 0.75 秒です。セッション処理も同じ設定で区間を作り、Linux / Windows は同じ値を Silero VAD の確率に適用します（[Windows の VAD](windows.md#silero-vad-の区間検出)）。
 - `SpeechRangeAssembler` は 0.10 秒の VAD pre-roll を含む speech range を作り、独立 speech range が 0.5 秒未満なら破棄します。これは最終 ASR segment の長さ判定ではありません。VAD が利用できない録音ではライブ ASR を実行しません。
 - speech range が 14 秒に達すると、`[rangeStart+12s,rangeStart+14s)` の範囲で、絶対 sample 0 に揃えた 320 sample（20 ms）frame の RMS が最小の位置で分割します。
   分割位置は frame の midpoint とし、同値なら最も早い frame を選びます。14 秒到達時点で対象範囲の音声は処理済みなので先読みしません。
   RMS の rolling history は直近 3 秒（150 frame）だけ保持し、必要な範囲が履歴にない場合は error にします。分割後の continuation は speech range として保持し、独立 range の最小長判定では破棄しません。
-- ライブと確定処理は同じ `VADSegmentationState` の chunking を使います。利用可能な連続 speech ranges は、先頭 range の開始から追加対象 range の終了まで（間の gap を含めて）30秒以内なら一 segment にまとめます。1 segment は ASR 一回・transcript row 一つで、ASR は speech range 部分だけを連結し gap の音声は含めません。
+- ライブとセッション処理は同じ `VADSegmentationState` の chunking を使います。利用可能な連続 speech ranges は、先頭 range の開始から追加対象 range の終了まで（間の gap を含めて）30秒以内なら一 segment にまとめます。1 segment は ASR 一回・transcript row 一つで、ASR は speech range 部分だけを連結し gap の音声は含めません。
 - 追加した range の終了が segment 先頭 range の開始から30秒を超えると、追加前の segment を閉じて新しい segment を開きます。release 後に報告された range は次の segment に入ります。音声末尾では `finish` が開いた segment を閉じます。
 - 4096 sample chunk ごとの `settledFrame` heuristic は、`settledFrame` の値が先頭 range 開始 + 30秒以上になった時点で開いた segment を release します。0.75秒の無音終了と2 chunk 分の余裕、および静かな分割位置を見込む実用上の判定であり、遅れて届く発話終了時刻を保証しません。
 - 長い連続発話では、最初の speech frame から segment release まで約31〜32秒を見込みますが、普遍的な保証ではありません。表示には ASR・checkpoint overhead が加わります。短い発話も蓄積または無音終了による release まで待つことがあり、残りは停止時に flush します。
 - 0.5 秒未満で独立した speech range は ASR に送りません。Haas-ja-v1.0 は連結後の ASR 入力が 20 ms 未満なら推論せず空本文を返します。この 20 ms 条件は各 speech range ではなく、結合した ASR 入力に対するものです。
 
 ファイル replay は capture device を開かず、ファイルまたは指定した device 相当形式を原速で ingress に投入します。replay input と保存形式は別で、durable timeline とイベント frame 座標は常に 16 kHz mono です。詳細は[原速 replay のライブ遅延計測](testing.md#原速-replay-のライブ遅延計測)を参照してください。
-- 検出した区間は ASR の待ち行列に入れる前に `segment.created` として保存します。ライブ経路は `asr.pending` を書きません。このイベントは確定処理の ASR 待ち状態に使います。
-- 区間の音声読取・認識・pacing・計測・結果保存は確定処理・ファイル評価と同じ [`PipelineCoordinator.execute`](../app/MacAmbientJev/Sources/MacAmbientJevCore/PipelineCoordinator.swift) を使い、保存後の callback で行と件数を更新します。ライブは通常 pacing を指定し、モデル準備は共有 `execute` に集約し、成功する session では一度だけ行います。pending age の起点は保存した `segment.created` の時刻です。各バッチは段階を終了せず、`LiveASRSession.finish` が ASR run の完了を保存します。
+- 検出した区間は ASR の待ち行列に入れる前に `segment.created` として保存します。ライブ経路は `asr.pending` を書きません。このイベントはセッション処理の ASR 待ち状態に使います。
+- 区間の音声読取・認識・pacing・計測・結果保存はセッション処理・ファイル評価と同じ [`PipelineCoordinator.execute`](../app/MacAmbientJev/Sources/MacAmbientJevCore/PipelineCoordinator.swift) を使い、保存後の callback で行と件数を更新します。ライブは通常 pacing を指定し、モデル準備は共有 `execute` に集約し、成功する session では一度だけ行います。pending age の起点は保存した `segment.created` の時刻です。各バッチは段階を終了せず、`LiveASRSession.finish` が ASR run の完了を保存します。
 - 未認識区間の新規登録・同じ ID の再登録は認識済み行を変えず、ライブセッション内の行配列を返し、登録 progress 取得は履歴全体の sort・materialization・ID 集合差の生成を行いません。`LiveASRSession.open` は durable events から指定した segmentation / ASR runs を復元し、`segment.created` の全 `speechRanges` と登録時刻、成功した空結果を含む `asr.completed`、既存の `processing.run.started` を保持します。成功結果の重複は consistency error です。
 - `process(reader:)` は任意の `TimelineAudioReading` を受け取り、durable events から pending set を再導出して、未成功区間を古い順に処理します。pending count は登録 ID 数から成功 `asr.completed` ID 数を引いた値で、failure も pending に含みます。成功済み区間・登録・run-start を重複保存せず、ASR event の durable write 後に行・status・件数を更新します。保存失敗は元の error を throw します。recognized / empty / failed / pending status は独立した判定 queue に渡り、pending と failure を後続 ASR 成功として扱いません。最初の `asr.failed` はその attempt を停止し、先行成功行を保持して後続を処理しません。未解決 ASR failure は起動時に自動復旧せず、明示 CLI `--resume-session` は同 generation で不足区間だけを再開できます。利用者の再処理は空の新 generation から始めます。成功した空結果は区切りです。空白・改行・句読点だけの ASR 原文は空の結果です。
 - [`VADSession`](../app/MacAmbientJev/Sources/MacAmbientJevPipeline/VADSession.swift) の saved-reader API は固定4096 sample chunk を保持し、partial chunk は EOF の一度だけ flush します。4096 frame 境界に揃う実消費 progress（無音を含む）は、今回の全 segment を `segment.created` として保存後だけ記録し、正確な EOF frame 数の seal、tail 保存、完了の順です（[保存形式](storage.md#eventsjsonl)）。
-- `VADSession` saved-reader API は未完了 run を sample 0 から replay し、全 ordinal の ID / speech ranges が一致する prefix だけを受け入れ、不一致を error にします。完了済み run は保存済み segments を使い、processor factory / VAD を呼びません（[recovery と保存形式](storage.md#eventsjsonl)）。production の live VAD は `LiveVADSession` で、停止時に `LiveASRSession` が `segmentation.input.sealed`（EOF flush の前、正確な最終 frame 数）と、tail 区間を登録した後の `segmentation.completed` を保存します（`segment.created` を保存するのは `LiveASRSession` だけです。ASR 失敗・登録失敗があれば completed を書かず、stop が未完了 segmentation として開き直します）。stop/finalize は同じ generation に対する `StoredSegmentation.finish` を使います。後者は segmentation が未完了の場合だけ sealed source を sample 0 から再生成・prefix 照合し、完了済みなら保存済み segments を使います。`LiveASRSession.open` / `drain` は stop/finalize と明示 CLI resume で同じ ASR run の durable 成功行を復元し、不足区間だけを処理します。
+- `VADSession` saved-reader API は未完了 run を sample 0 から replay し、全 ordinal の ID / speech ranges が一致する prefix だけを受け入れ、不一致を error にします。完了済み run は保存済み segments を使い、processor factory / VAD を呼びません（[recovery と保存形式](storage.md#eventsjsonl)）。production の live VAD は `LiveVADSession` で、停止時に `LiveASRSession` が `segmentation.input.sealed`（EOF flush の前、正確な最終 frame 数）と、tail 区間を登録した後の `segmentation.completed` を保存します（`segment.created` を保存するのは `LiveASRSession` だけです。ASR 失敗・登録失敗があれば completed を書かず、stop が未完了 segmentation として開き直します）。stop/process は同じ generation に対する `StoredSegmentation.finish` を使います。後者は segmentation が未完了の場合だけ sealed source を sample 0 から再生成・prefix 照合し、完了済みなら保存済み segments を使います。`LiveASRSession.open` / `drain` は stop/process と明示 CLI resume で同じ ASR run の durable 成功行を復元し、不足区間だけを処理します。
 - アプリのライブ ASR 待ち行列はバッチごとの `SegmentReference` だけを保持します。`AudioCheckpoint` はセッションごとに最新の保存済み checkpoint を 1 件だけ保持し、各バッチの認識時に使います。保存範囲は単調に伸びるため、最新 checkpoint は待機中の全区間を含みます。バッチとして渡した区間の終端が渡した checkpoint の確定範囲を超える場合は、区間を登録する前に `LiveASRSessionError.segmentBeyondCheckpoint` で失敗します。checkpoint の外に残るのは、別に登録済みの区間だけです。checkpoint の chunk 一覧・フレーム数・gap 一覧をバッチごとに保持せず、区間参照はメモリ内に残します。冷却後も登録順で処理し、停止後のライブ処理終了・取消時にキューと checkpoint を解放します。
 
-`LiveTranscriptionState.enqueue` の前提条件は、区間が空でなく、失敗が記録されていないことです。VAD が空の終端区間を返す場合、coordinator は enqueue 前に空を除外します。`await registerLiveSegments` の待機中に ASR 認識失敗が記録されることがあり、登録完了後に coordinator は失敗状態を再確認し、失敗済みならキューへ追加しません。認識失敗が記録されると、既存の待機バッチも破棄します。一方、区間登録の永続化失敗は失敗を記録しても既存の未処理キューを空にせず保持します。未処理キューが残る間はアイドル時のモデル解放条件を満たさず、確定処理または取消時の後始末までモデルは解放されません。
+`LiveTranscriptionState.enqueue` の前提条件は、区間が空でなく、失敗が記録されていないことです。VAD が空の終端区間を返す場合、coordinator は enqueue 前に空を除外します。`await registerLiveSegments` の待機中に ASR 認識失敗が記録されることがあり、登録完了後に coordinator は失敗状態を再確認し、失敗済みならキューへ追加しません。認識失敗が記録されると、既存の待機バッチも破棄します。一方、区間登録の永続化失敗は失敗を記録しても既存の未処理キューを空にせず保持します。未処理キューが残る間はアイドル時のモデル解放条件を満たさず、セッション処理または取消時の後始末までモデルは解放されません。
 
 Mac の ASR は日本語専用 Haas-ja-v1.0 を ONNX Runtime の CPU で実行し、演算スレッド数は固定 4 です。実エンジン名は `onnxruntime-haas-tdt`、モデル ID は [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn) です。このモデルへの Mac の呼び出しに言語引数はありません。[Haas ASR manifest](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) は commit `354baedfd9612b00e74cc1ae87dff7f2c558db6f` の7ファイルを固定し、model store が全ファイルの byte 数と SHA-256 を検証したディレクトリから読み込みます。
 
@@ -34,9 +34,9 @@ Mac の ASR は日本語専用 Haas-ja-v1.0 を ONNX Runtime の CPU で実行�
 
 モデルが app に同梱されていなくても、録音は始められて保存されます。ライブ文字起こしは、2つのモデル（ASR、VAD）の取得・照合・読み込みが終わった状態（ready）でだけ動きます。
 
-- 取得中・未取得・取得に失敗した間はライブ ASR を実行せず、表示は「モデルの取得後に文字起こしします」（失敗したときは理由）です。モデルが揃う前の音声も保存され、停止後の finalization は既存 generation を続けるか、generation がなければ新規開始し、未完了 segmentation / 未成功 ASR を処理します。保存済み成功 ASR 行は再認識しません。
+- 取得中・未取得・取得に失敗した間はライブ ASR を実行せず、表示は「モデルの取得後に文字起こしします」（失敗したときは理由）です。モデルが揃う前の音声も保存され、停止後の処理は既存 generation を続けるか、generation がなければ新規開始し、未完了 segmentation / 未成功 ASR を処理します。保存済み成功 ASR 行は再認識しません。
 - 照合と読み込みの間（毎回の起動後は ASR の SHA-256 照合に数秒かかります）だけは、読み込み中の既存バッチを保持します。ready になれば処理し、失敗に終わればその attempt を停止します。未処理区間の durable 登録は残り、ASR failure が発生した generation は起動時に自動再試行せず、明示 CLI resume または利用者の新 generation 再処理を待ちます。
-- 録音を始めた時点で VAD のモデルが取得済みでなければ、その録音は全長にわたってライブ VAD なしで進みます（録音は継続）。録音中に VAD を始めません。停止後は `finalize`（`.reject`）がモデルの取得を待ちます。録音の停止は常にこの `finalize` を一件 enqueue します。live VAD が完了し live worker が残っていればそれを drain し、なければ event log から開き直して drain します。
+- 録音を始めた時点で VAD のモデルが取得済みでなければ、その録音は全長にわたってライブ VAD なしで進みます（録音は継続）。録音中に VAD を始めません。停止後は `process`（`.reject`）がモデルの取得を待ちます。録音の停止は常にこの `process` を一件 enqueue します。live VAD が完了し live worker が残っていればそれを drain し、なければ event log から開き直して drain します。
 - 録音の開始時にモデルの取得を始めます。取得は録音の開始・停止をまたいで続き、録音を止めても止まりません。`asr.completed` の engine/model は実際に認識したエンジンの来歴から取得します。
 
 ## 画面の状態と操作
@@ -74,11 +74,11 @@ source の同一性、境界候補、次区間の原文 head、時間順、組�
 
 モデルの初期化失敗、符号化失敗、または判定結果の検証失敗なら、該当境界／優先度を保留して本文を表示したままにします。境界保留では分割せず、継続を no と偽装しません。優先度だけが保留の発話文も本文を表示します。ライブの後続待ちは、登録済みでも成功結果がない区間（`asr.failed` を含む）を待ち続け、EOF にもしません。成功した空 ASR 区間は現在のテキスト列だけを区切り、それ以前の保留を解決せず、次の列と切り離します。
 
-`LiveContentPrioritySession.open` は録音中と通常 stop/finalization で、同じ選択済み decision run ID 群を開きます。durable な boundary / assignment を再要求せず、cursor・successor wait・open clause parts を復元します。既存 event 間で中断していれば不足する derived closure と未割当の非空 clause だけを続けます。ASR が完了した stop/finalization は `finishInput` を通知して同 worker を drain し、確定専用の新しい batch pass を作りません。
+`LiveContentPrioritySession.open` は録音中と通常 stop/処理で、同じ選択済み decision run ID 群を開きます。durable な boundary / assignment を再要求せず、cursor・successor wait・open clause parts を復元します。既存 event 間で中断していれば不足する derived closure と未割当の非空 clause だけを続けます。ASR が完了した stop/処理は `finishInput` を通知して同 worker を drain し、確定専用の新しい batch pass を作りません。
 
 判定 `processing.run.started` の provenance は run 開始時に実際にロードした tagger の engine/model/revision を記録します。本文のある各区間には、終端で候補がない場合も F・B除去範囲を得る実際の境界 request があり、終端を理由に判定呼出しや provenance を省略しません。`unavailable` はモデルの初期化失敗など、tagger を取得していない場合に限ります。成功した各判定呼出しの request record は request ID と入力 token 数を持ち、モデルは run の provenance が示します。モデル確認は live 判定 request ではありません。
 
-通常の録音停止では VAD polling の停止要求が次の polling を防ぎ、進行中の poll は完了まで待ちます。sleep 中なら polling sleep だけをキャンセルし、durable な `segment.created` 登録は完了させて同じ ASR drain に渡します。VAD polling を止めてから capture を停止し、最後の checkpoint は `finishVAD` で処理します。final VAD enqueue も同じ segmentation generation / ASR drain に加わり、poll と final の両区間を処理します。finalization は正確な committed frame count を sealed input boundary として記録し、未完了 segmentation を再生する場合は sample 0 から再生成した prefix を保存済み区間と比較します。ASR は同じ run の成功行を保持し、未成功区間だけを認識します。失敗は隠さず、その attempt を止めます。ASR completion 後は同じ初期 decision pair の worker を開き、durable boundary / priority events を復元して `finishInput` と drain を行います。後続の判定結果もこの worker が同じ選択 run のイベントとして保存します。
+通常の録音停止では VAD polling の停止要求が次の polling を防ぎ、進行中の poll は完了まで待ちます。sleep 中なら polling sleep だけをキャンセルし、durable な `segment.created` 登録は完了させて同じ ASR drain に渡します。VAD polling を止めてから capture を停止し、最後の checkpoint は `finishVAD` で処理します。final VAD enqueue も同じ segmentation generation / ASR drain に加わり、poll と final の両区間を処理します。処理は正確な committed frame count を sealed input boundary として記録し、未完了 segmentation を再生する場合は sample 0 から再生成した prefix を保存済み区間と比較します。ASR は同じ run の成功行を保持し、未成功区間だけを認識します。失敗は隠さず、その attempt を止めます。ASR completion 後は同じ初期 decision pair の worker を開き、durable boundary / priority events を復元して `finishInput` と drain を行います。後続の判定結果もこの worker が同じ選択 run のイベントとして保存します。
 
 ASR drain は判定に関係なく動作します。CLI の `ContentPriorityAccess.disabled` は境界・F・B除去範囲・優先度の判定を行わず、assessment と `filler_ranges` を作らないため、表示本文は RAW ASR 原文に表示用の数字表記変換だけを適用し、ASR とイベントは変更しません。ライブ判定と確定判定は共通の confidence ≥ 0.90 の優先度表示規則を使います。
 
@@ -94,9 +94,9 @@ ASR drain は判定に関係なく動作します。CLI の `ContentPriorityAcce
 | serious | 各区間の推論の直前に 750 ms 待機し、判定し直す |
 | critical、または未知の熱状態 | 新しいバッチの認識を一時停止 |
 
-`critical` または状態不明では「発熱のためライブ表示を一時停止中」と表示します。録音保存、VAD、durable な区間登録は継続し、滞留時間が長くても認識を強行しません。熱状態を 1 秒ごとに確認し、認識を再開できる状態になったらキューの最古のバッチから処理します。バッチの途中で `critical` になった場合も、次の区間の音声を読む前の区間境界で（待機なしに）止まり、冷却後にそのバッチの checkpoint が覆う残りの区間から続けます。冷却中に登録された後続の区間は、それぞれのバッチで処理します。`serious` まで冷えた場合は区間ごとに 750 ms 待機します。冷却待ちの間、停止後の確定処理はこの live worker を待たずに `thermal` 保留となり、worker を残します。進行中の同期推論を途中で中断する仕組みではありません。
+`critical` または状態不明では「発熱のためライブ表示を一時停止中」と表示します。録音保存、VAD、durable な区間登録は継続し、滞留時間が長くても認識を強行しません。熱状態を 1 秒ごとに確認し、認識を再開できる状態になったらキューの最古のバッチから処理します。バッチの途中で `critical` になった場合も、次の区間の音声を読む前の区間境界で（待機なしに）止まり、冷却後にそのバッチの checkpoint が覆う残りの区間から続けます。冷却中に登録された後続の区間は、それぞれのバッチで処理します。`serious` まで冷えた場合は区間ごとに 750 ms 待機します。冷却待ちの間、停止後の残りの処理はこの live worker を待たずに `thermal` 保留となり、worker を残します。進行中の同期推論を途中で中断する仕組みではありません。
 
-このライブ熱判定は録音停止の前後で同じです。停止は入力を封印するだけで、`critical` の待機を飛ばさず、新しい generation も run ID も作りません。停止後の残存ライブキューも `critical` の間は認識せず、冷却後に最古の区間から同じ generation の続きを処理します。続く確定処理も同じ判定（`serious` は 750 ms 待機、`critical` または状態不明は一時停止）に従います。一時停止中は同 generation の durable rows を保持し、冷却後は未完了 segmentation / 未成功 ASR だけを再開します。CLI は明示的な再開操作を必要とします。[確定処理](final.md#発熱による一時停止と再開)
+このライブ熱判定は録音停止の前後で同じです。停止は入力を封印するだけで、`critical` の待機を飛ばさず、新しい generation も run ID も作りません。停止後の残存ライブキューも `critical` の間は認識せず、冷却後に最古の区間から同じ generation の続きを処理します。続く残りの処理も同じ判定（`serious` は 750 ms 待機、`critical` または状態不明は一時停止）に従います。一時停止中は同 generation の durable rows を保持し、冷却後は未完了 segmentation / 未成功 ASR だけを再開します。CLI は明示的な再開操作を必要とします。[セッション処理](final.md#発熱による一時停止と再開)
 
 ## メモリ・CPU 圧力によるライブ認識停止
 
@@ -104,7 +104,7 @@ Mac と Windows はメモリ圧力や CPU stall を監視せず、これらを�
 
 ## ライブ処理の失敗
 
-VAD の失敗時は「録音は継続しています。発話検出を停止しました: …」と表示し、マイクの発話音量監視も利用不能にします。ASR の開始失敗、区間登録失敗、認識結果や失敗イベントの保存失敗は、それぞれ理由を表示します。ライブ ASR が継続できなくても録音保存は継続し、停止後は同じ generation の finalization が保存済み segmentation / ASR を検証して不足分を処理します。録音保存自体が失敗した場合は[キャプチャの保存障害](capture.md#保存障害と健全範囲の確定処理)の扱いになります。
+VAD の失敗時は「録音は継続しています。発話検出を停止しました: …」と表示し、マイクの発話音量監視も利用不能にします。ASR の開始失敗、区間登録失敗、認識結果や失敗イベントの保存失敗は、それぞれ理由を表示します。ライブ ASR が継続できなくても録音保存は継続し、停止後は同じ generation の処理が保存済み segmentation / ASR を検証して不足分を処理します。録音保存自体が失敗した場合は[キャプチャの保存障害](capture.md#保存障害と健全範囲のセッション処理)の扱いになります。
 
 登録・ASR 完了・ASR 失敗の件数と status は、それぞれのイベントが durable になってから更新します。イベント保存失敗は元の error を throw し、その event の行・件数・status を公開しません。
 model prepare・音声読取・文字起こしの最初の失敗は `asr.failed` 診断を保存してその attempt を止めます。それ以前の成功は保持し、後続区間は処理しません。未解決 failure がある generation は起動時に自動復旧せず、明示 CLI resume だけが同じ generation で未成功区間を再試行します。利用者の再処理は新 generation を空から開始します。未処理区間や failure があればライブ run の終了結果は成功になりません。終了は進行中の保存・推論を待ち、終了結果を保存した後は同じ completion を返します。
