@@ -898,6 +898,53 @@ func finishingFailedVADDoesNotStopNextRecordingVAD() async throws {
 
 @MainActor
 @Test
+func failedStopDoesNotLeaveStoppedSessionOwningVAD() async throws {
+    let id = UUID(), checkpoint = makeCheckpoint(700)
+    let state = LiveTranscriptionState(), log = SharedCoordinatorOrderLog()
+    let effects = FakeLiveTranscriptionEffects(recordingSessionID: id, checkpoint: checkpoint, orderLog: log, stopsRecordingOnVADEnqueue: false)
+    let processor = FakeLiveTranscriptionExecutor(startRunID: "run", registrationScript: [], processingScript: [], orderLog: log)
+    let factoryGate = OneShotAsyncGate(), cancelGate = OneShotAsyncGate(), pollSleep = CancellationAwareSleepGate()
+    let coordinator = LiveTranscriptionCoordinator(state: state, effects: effects, processor: processor,
+        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal)) { _ in try await pollSleep.wait() }
+    let vad = FakeLiveVAD(segmentationRunID: "a", processScript: [], finishScript: [])
+    let finishLog = FinishOrderLog()
+    let stop = AudioCaptureStopResult(checkpoint: checkpoint, didOverflow: false, dropoutCount: 0, gapCount: 0,
+        totalGapFrames: 0, sleepAssertionHeld: false, writerFailure: "disk full", systemAudioReleaseFailure: nil)
+    let finishEffects = RecordingFinishEffectsFake(state: state, sessionID: id, stopPlan: .succeed(stop), orderLog: finishLog)
+    let processing = SessionProcessingCoordinator(effects: finishEffects, processor: FinishTestExecutor(state: state, sessionID: id, orderLog: finishLog),
+        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal))
+    let starting = Task { try await coordinator.startVAD(sessionID: id, checkpoint: checkpoint) { _ in await factoryGate.wait(); return vad } }
+    await factoryGate.waitUntilEntered()
+    await processor.setCancellationGate(cancelGate)
+    let finishing = Task { await coordinator.finishRecording(sessionID: id, failureMessage: nil, processing: processing, effects: finishEffects) }
+    await cancelGate.waitUntilEntered()
+    await factoryGate.release()
+    try await starting.value
+    await cancelGate.release()
+    await finishing.value
+    let ownsWork = coordinator.hasWork(sessionID: id)
+    effects.recordingSessionID = nil
+    await coordinator.stopVADPolling()
+    #expect(!ownsWork)
+}
+
+@MainActor
+@Test
+func segmentBeyondCheckpointIsRejectedBeforeRegistration() async throws {
+    let id = UUID(), checkpoint = makeCheckpoint(8_000)
+    let state = LiveTranscriptionState(), log = SharedCoordinatorOrderLog()
+    let effects = FakeLiveTranscriptionEffects(recordingSessionID: id, checkpoint: checkpoint, orderLog: log, stopsRecordingOnVADEnqueue: false)
+    let processor = FakeLiveTranscriptionExecutor(startRunID: "run", registrationScript: [], processingScript: [], orderLog: log)
+    let coordinator = LiveTranscriptionCoordinator(state: state, effects: effects, processor: processor,
+        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal)) { _ in preconditionFailure("must not sleep") }
+    await coordinator.enqueue(sessionID: id, segments: [makeSegment("seg_beyond", at: 8_000)], checkpoint: checkpoint)
+    #expect(await processor.registrations().isEmpty)
+    #expect(state.failure(sessionID: id) != nil)
+    #expect(state.queuedBatchCount(sessionID: id) == 0)
+}
+
+@MainActor
+@Test
 func pollingDeliversMicProgressBeforeASREnqueueAndStopOwnsPolling() async throws {
     let sessionID = UUID()
     let state = LiveTranscriptionState()

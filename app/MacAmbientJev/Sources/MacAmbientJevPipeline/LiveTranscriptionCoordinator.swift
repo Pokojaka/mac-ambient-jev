@@ -251,9 +251,9 @@ public final class LiveTranscriptionCoordinator {
                 let message = Self.combinedFailureMessage(
                     writerFailure, result.systemAudioReleaseFailure
                 ) ?? writerFailure
-                resetVAD()
                 cleanup(sessionID: sessionID)
                 await processor.cancelLiveTranscription(sessionID: sessionID)
+                resetVAD()
                 effects.recordingDidFinish(.failed(message))
                 processing.enqueue(
                     .process(sessionID: sessionID, metadataPolicy: .reject)
@@ -287,9 +287,9 @@ public final class LiveTranscriptionCoordinator {
 
             if failureMessage != nil { effects.refreshSavedSessions() }
         } catch {
-            resetVAD()
             cleanup(sessionID: sessionID)
             await processor.cancelLiveTranscription(sessionID: sessionID)
+            resetVAD()
             effects.recordingDidFinish(
                 .failed(Self.combinedFailureMessage(failureMessage, error.localizedDescription))
             )
@@ -311,6 +311,7 @@ public final class LiveTranscriptionCoordinator {
         }
 
         do {
+            try LiveASRSession.requireWithinCheckpoint(segments, checkpoint)
             _ = try await processor.registerLiveSegments(
                 sessionID: sessionID,
                 segments: segments
