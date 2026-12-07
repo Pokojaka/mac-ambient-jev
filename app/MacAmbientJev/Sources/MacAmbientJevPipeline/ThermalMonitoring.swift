@@ -11,9 +11,9 @@ public protocol ThermalMonitoring: Sendable {
 }
 
 public extension InferenceHoldReason {
-    var finalizationExplanation: String {
+    var processingExplanation: String {
         switch self {
-        case .thermal: UserFacingStatus.finalizationPausedForHeat.text
+        case .thermal: UserFacingStatus.processingPausedForHeat.text
         }
     }
 }

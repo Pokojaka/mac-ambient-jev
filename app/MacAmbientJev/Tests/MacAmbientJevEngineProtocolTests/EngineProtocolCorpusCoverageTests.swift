@@ -304,7 +304,7 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
         sessionID: "coverage-session", source: .microphone,
         device: .id("coverage-device"), phase: .recording
     )
-    let queued = try EngineQueuedOperation(sessionID: "coverage-session", stage: .finalization)
+    let queued = try EngineQueuedOperation(sessionID: "coverage-session", stage: .processing)
     let state = try EngineState(
         revision: id,
         screen: .idle,
@@ -329,7 +329,7 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
     let summary = try EngineSessionSummary(
         folderID: "coverage-folder",
         sessionID: "coverage-session",
-        status: .finalized,
+        status: .complete,
         error: nil,
         displayName: "確認用",
         statusText: "確認用",

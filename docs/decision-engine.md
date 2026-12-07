@@ -1,6 +1,6 @@
 # 発話文の境界・優先度判定
 
-境界判定と優先度判定の単位は BTSJ 発話文（以下「発話文」）です。保存形式・コード上の `clause` / `節` はこの発話文単位を識別し、別の節分割器を意味しません。境界、継続、フィラー・相槌除去範囲、優先度は macOS では app bundle 同梱のローカル Core ML モデル、Linux / Windows では同じ重みのローカル ONNX モデルだけが判定し、ネットワークを使いません。録音、VAD、ASR、フィラー・相槌除去、発話文判定は端末内で動作します。確定処理のローカル必須 pipeline は VAD（segmentation）→ ASR の2段階で、判定段階は任意です。初回のライブ・確定処理で任意の判定エンジン初期化または判定呼出しが失敗した場合は対象を保留として保存し、別の方式で補いません。明示的な判定再試行と未公開判定 run の復旧では、新たに要求した判定の失敗を保留にせず処理を失敗させます。
+境界判定と優先度判定の単位は BTSJ 発話文（以下「発話文」）です。保存形式・コード上の `clause` / `節` はこの発話文単位を識別し、別の節分割器を意味しません。境界、継続、フィラー・相槌除去範囲、優先度は macOS では app bundle 同梱のローカル Core ML モデル、Linux / Windows では同じ重みのローカル ONNX モデルだけが判定し、ネットワークを使いません。録音、VAD、ASR、フィラー・相槌除去、発話文判定は端末内で動作します。セッション処理のローカル必須 pipeline は VAD（segmentation）→ ASR の2段階で、判定段階は任意です。初回のライブ・セッション処理で任意の判定エンジン初期化または判定呼出しが失敗した場合は対象を保留として保存し、別の方式で補いません。明示的な判定再試行と未公開判定 run の復旧では、新たに要求した判定の失敗を保留にせず処理を失敗させます。
 
 ## 処理の流れ
 
@@ -31,7 +31,7 @@
 
 優先度判定は、閉じた発話文のうちフィラー・相槌除去後の本文が空白・改行だけでない発話文だけを対象にします。各対象は request 内の key `u0001` 等で識別し、一呼出しは最大 40 発話文で原文順に並べます。ライブでは一つの境界結果で新しく閉じた発話文をまとめ、確定と再試行では全境界の後に、最大40発話文ずつ直列に判定します。40 発話文が貯まるまで待つことも、batch を一発話文ずつに分解することもしません（対象が一発話文なら一発話文の batch です）。境界と優先度を一つの呼出しにまとめることはしません。
 
-ライブ・確定・再試行は [ClausePriorityBatches.swift](../app/MacAmbientJev/Sources/MacAmbientJevCore/ClausePriorityBatches.swift) の同じ直列 batch 処理を使います。初回のライブ・確定処理では、モデル初期化に失敗した batch は未判定の保留にし、判定呼出しが失敗した batch は部分成功にせず全対象を `request: null` の保留にして、後続の境界・優先度判定を続けます。ライブは判定する batch ごとに provider factory から coordinator を取得します。明示的・復旧の判定再試行では、新たに要求した境界または優先度の判定呼出しが失敗すると、保留 batch として続行せず fail-fast で失敗します。取り消しは保留を作らず、遅れて戻った結果を保存・表示しません。引き継ぎは優先度 batch の対象外です。
+ライブ・確定・再試行は [ClausePriorityBatches.swift](../app/MacAmbientJev/Sources/MacAmbientJevCore/ClausePriorityBatches.swift) の同じ直列 batch 処理を使います。初回のライブ・セッション処理では、モデル初期化に失敗した batch は未判定の保留にし、判定呼出しが失敗した batch は部分成功にせず全対象を `request: null` の保留にして、後続の境界・優先度判定を続けます。ライブは判定する batch ごとに provider factory から coordinator を取得します。明示的・復旧の判定再試行では、新たに要求した境界または優先度の判定呼出しが失敗すると、保留 batch として続行せず fail-fast で失敗します。取り消しは保留を作らず、遅れて戻った結果を保存・表示しません。引き継ぎは優先度 batch の対象外です。
 
 ProcessRecording CLI は既定で `ContentPriorityAccess.disabled` を使い、`--with-decisions` を明示した場合だけ platform-local provider（Mac Core ML / Linux・Windows ONNX）で境界・優先度判定を有効にします。システム音声キャプチャ CLI とライブ遅延計測 CLI は常に `ContentPriorityAccess.disabled` です。判定無効モードは tagger をロードせず、assessment と F・B 除去範囲を作らないため、フィラー・相槌や LOW slice を除きませんが、`displayText` 最終段階の数字表記変換は適用します。VAD → ASR の必須2段階は通常どおり実行します。
 
@@ -153,8 +153,8 @@ tagger は Core ML の出力ごとに、各確率が有限の閉区間 0..1 に�
 
 | 失敗 | 扱い |
 | --- | --- |
-| 初回のライブ・確定処理での判定呼出し失敗（符号化エラー、Core ML の推論エラー・不正な出力、回答の不足・余分、優先度の確率・confidence の不正） | そのリクエストの全対象を保留し（`request_failed`）、後続のリクエストを続ける |
-| 初回のライブ・確定処理でのモデル初期化失敗 | 判定せず保留（`initialization_failed`） |
+| 初回のライブ・セッション処理での判定呼出し失敗（符号化エラー、Core ML の推論エラー・不正な出力、回答の不足・余分、優先度の確率・confidence の不正） | そのリクエストの全対象を保留し（`request_failed`）、後続のリクエストを続ける |
+| 初回のライブ・セッション処理でのモデル初期化失敗 | 判定せず保留（`initialization_failed`） |
 | 明示的・復旧の判定再試行で新たに要求した境界・優先度判定の実際の失敗 | fail-fast で処理を失敗させ、置換 snapshot を公開しない |
 | 結果公開前かつ failed-end cleanup 開始前の判定再試行 CancellationError / 取り消し済み task | 公開済みの保留を保持して一時停止する。キャンセル扱いはこの時点に限り、durable outcome 後は完了または失敗の結果を維持する |
 

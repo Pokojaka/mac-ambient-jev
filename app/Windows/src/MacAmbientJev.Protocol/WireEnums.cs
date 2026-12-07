@@ -79,7 +79,7 @@ public enum EngineStage
     [WireValue("vad")] Vad,
     [WireValue("asr")] Asr,
     [WireValue("decisions")] Decisions,
-    [WireValue("finalization")] Finalization,
+    [WireValue("processing")] Processing,
     [WireValue("export")] Export,
     [WireValue("shutdown")] Shutdown,
     [WireValue("protocol")] Protocol,
@@ -141,8 +141,8 @@ public enum EngineScreen
 {
     [WireValue("idle")] Idle,
     [WireValue("live")] Live,
-    [WireValue("finalizing")] Finalizing,
-    [WireValue("finalized")] Finalized,
+    [WireValue("processing")] Processing,
+    [WireValue("complete")] Complete,
 }
 
 public enum EngineSetupStatus
@@ -179,7 +179,7 @@ public enum EngineSessionStatus
     [WireValue("recording")] Recording,
     [WireValue("queued")] Queued,
     [WireValue("processing")] Processing,
-    [WireValue("finalized")] Finalized,
+    [WireValue("complete")] Complete,
     [WireValue("failed")] Failed,
 }
 

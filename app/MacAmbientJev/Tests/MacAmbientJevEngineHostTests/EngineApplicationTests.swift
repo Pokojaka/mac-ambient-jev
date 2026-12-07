@@ -27,7 +27,7 @@ import MacAmbientJevTestSupport
         }
         try await h.capture.session?.appendSpeech(seconds: 2)
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
 
         guard case let .transcriptRead(page) = try await h.call(
             "transcript.read",
@@ -97,7 +97,7 @@ import MacAmbientJevTestSupport
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
         #expect(h.capture.session?.isStopped == true)
 
-        let finalized = try await h.waitForSession(status: .finalized)
+        let finalized = try await h.waitForSession(status: .complete)
         #expect(finalized.sessionID == started.sessionID)
         let finalState = try await h.state()
         #expect(finalState.recording == nil)
@@ -220,7 +220,7 @@ import MacAmbientJevTestSupport
         #expect(try await h.state().setup == .ready)
         let session = try #require(try await h.state().recording)
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(session.sessionID)\"}")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
 
         try await h.replaceSettings(changedSettings, expectedRevision: 2)
         await h.awaitModels()
@@ -240,7 +240,7 @@ import MacAmbientJevTestSupport
         }
         try await first.capture.session?.appendSpeech(seconds: 2)
         try await first.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        _ = try await first.waitForSession(status: .finalized)
+        _ = try await first.waitForSession(status: .complete)
         let sessionUUID = try #require(UUID(uuidString: started.sessionID))
         let sessionURL = try await first.app.core.readableSession(sessionUUID).sessionURL
         let layout = SessionLayout(sessionURL: sessionURL)
@@ -291,7 +291,7 @@ import MacAmbientJevTestSupport
         await second.app.waitForStartupRecovery()
         // Saved settings start the preparation by themselves, and the interrupted session finalizes after it.
         #expect(try await second.state().setup == .ready)
-        _ = try await second.waitForSession(status: .finalized)
+        _ = try await second.waitForSession(status: .complete)
         let state = try await second.state()
         #expect(state.recovery == .completed)
         #expect(state.queue.isEmpty)
@@ -336,7 +336,7 @@ import MacAmbientJevTestSupport
         second.start()
         try await second.hello()
         await second.app.waitForStartupRecovery()
-        let completed = try await second.waitForSession(status: .finalized)
+        let completed = try await second.waitForSession(status: .complete)
         #expect(completed.sessionID == started.sessionID)
         #expect(try await second.state().recovery == .completed)
         let completedMetadata = try #require(try ProcessingMetadataStore(sessionURL: recovery.sessionURL).load())
@@ -385,7 +385,7 @@ import MacAmbientJevTestSupport
         second.start()
         try await second.hello()
         await second.app.waitForStartupRecovery()
-        let recovered = try await second.waitForSession(status: .finalized)
+        let recovered = try await second.waitForSession(status: .complete)
         #expect(recovered.sessionID == started.sessionID)
         guard case let .transcriptRead(page) = try await second.call(
             "transcript.read",
@@ -420,7 +420,7 @@ import MacAmbientJevTestSupport
         try await h.hello()
         await h.app.waitForStartupRecovery()
         await h.awaitModels()
-        let recovered = try await h.waitForSession(status: .finalized)
+        let recovered = try await h.waitForSession(status: .complete)
         #expect(recovered.sessionID == EngineFailures_wireID(sessionID))
         guard case let .transcriptRead(page) = try await h.call(
             "transcript.read",
@@ -458,14 +458,14 @@ import MacAmbientJevTestSupport
             Issue.record("session.import did not return a session")
             return
         }
-        let finalized = try await h.waitForSession(status: .finalized)
+        let finalized = try await h.waitForSession(status: .complete)
         #expect(finalized.sessionID == imported.sessionID)
 
         // Reprocess completes only after its finalization ran.
         let before = h.inference.calls.count("asr")
         try await h.call("session.reprocess", payload: "{\"session_id\":\"\(imported.sessionID)\"}")
         #expect(h.inference.calls.count("asr") > before)
-        #expect(try await h.sessions().first?.status == .finalized)
+        #expect(try await h.sessions().first?.status == .complete)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 

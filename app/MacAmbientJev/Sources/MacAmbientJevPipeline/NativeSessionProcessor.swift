@@ -61,7 +61,7 @@ public actor NativeSessionProcessor {
             switch self {
             case .activity(let status): status.text
             case .message(let text): text
-            case .paused(let reason): reason.finalizationExplanation
+            case .paused(let reason): reason.processingExplanation
             }
         }
     }
@@ -687,7 +687,7 @@ public actor NativeSessionProcessor {
             if let drained {
                 switch drained.disposition {
                 case .paused(let reason):
-                    let message = reason.finalizationExplanation
+                    let message = reason.processingExplanation
                     try saveStatus(sessionID: sessionID, layout: layout, generationID: generationID, state: .paused, reason: message)
                     let (rows, reportedMessage) = rowsForFailure(layout: layout, sessionID: sessionID, message: message)
                     await onPhase(.complete)

@@ -327,7 +327,7 @@ private actor ScriptedSessionProcessingExecutor: SessionProcessingExecuting {
         await onStatus(.paused(holdReason))
         return .paused(
             metrics: result.metrics,
-            message: holdReason.finalizationExplanation,
+            message: holdReason.processingExplanation,
             replacementGeneration: result.replacementGeneration
         )
     }

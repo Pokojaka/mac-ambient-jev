@@ -41,7 +41,7 @@ public sealed partial class ShellStore
         });
     }
 
-    private const string NoTranscriptReason = "この録音には確定文字起こしがありません";
+    private const string NoTranscriptReason = "この録音には文字起こしがありません";
     private const string UnavailableAudioReason = "保存済み音声を使えないため、文字起こしを表示できません";
 
     private void SelectInspectedTranscript(EngineSessionSummary summary, bool clearCommandError)

@@ -531,7 +531,7 @@ public final class SessionProcessingCoordinator {
                     let reason = keepsWorker ? InferenceHoldReason.thermal : nil
                     hold(request, for: reason)
                     finalization = SessionProcessingResult(
-                        disposition: .paused, metrics: nil, message: reason?.finalizationExplanation,
+                        disposition: .paused, metrics: nil, message: reason?.processingExplanation,
                         noSpeech: false, replacementGeneration: metadataPolicy.replacementGeneration
                     )
                     if let reason { await statusHandler(.paused(reason)) }

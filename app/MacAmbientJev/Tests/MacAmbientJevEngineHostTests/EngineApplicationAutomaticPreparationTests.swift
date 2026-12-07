@@ -108,7 +108,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         #expect(importingState.presentation.recordingStartDisabledReason == importReason)
         await h.app.core.processingCoordinator.waitUntilIdle()
         let finalized = try #require(try await h.sessions().first)
-        #expect(finalized.status == .finalized && finalized.sessionID == imported.sessionID)
+        #expect(finalized.status == .complete && finalized.sessionID == imported.sessionID)
         await h.transport.drain()
         let idleState = try #require(h.outputs.compactMap { output -> EngineState? in
             if case let .state(state) = output.event { state } else { nil }
@@ -128,10 +128,10 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             $0.queue.map(\.sessionID) == [sessionID]
                 && $0.presentation.processingStatusText == ModelPreparationStatus.waitingForModelsText
         }
-        #expect(try await h.sessions().first?.status != .finalized)
+        #expect(try await h.sessions().first?.status != .complete)
 
         h.inference.releasePrepare()
-        let finalized = try await h.waitForSession(status: .finalized)
+        let finalized = try await h.waitForSession(status: .complete)
         #expect(finalized.sessionID == sessionID)
         #expect(try await h.state().queue.isEmpty)
         #expect(try await h.shutdown() == .shutdownRequested)
@@ -153,7 +153,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         await h.awaitModels()
         let sessionID = try await recordTwoSeconds(h)
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(sessionID)\"}")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         try await waitForProcessingIdle(h)
 
         h.inference.holdPrepare()
@@ -201,7 +201,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             return
         }
         #expect(result.sessionID == sessionID)
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         #expect(!h.app.core.processingQueue.summaries.contains { $0.holdReason == .models })
         #expect(try await h.shutdown() == .shutdownRequested)
     }
@@ -245,7 +245,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         h.inference.failPrepare(with: nil)
         try await h.call("models.prepare")
         #expect(h.inference.calls.count("prepare") == 2)
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
@@ -262,7 +262,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             Issue.record("session.import did not return a session")
             return
         }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         try await waitForProcessingIdle(h)
 
         let failure = EngineAdapterError(
@@ -310,7 +310,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
 
         h.inference.failPrepare(with: nil)
         try await h.call("models.prepare")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         try await waitForProcessingIdle(h)
         #expect(!h.app.core.processingQueue.summaries.contains { $0.holdReason == .models })
         #expect(!h.app.core.processingQueue.claimedSessionIDs.contains(sessionID))
@@ -331,7 +331,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
             Issue.record("session.import did not return a session")
             return
         }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         try await waitForProcessingIdle(h)
 
         h.inference.holdPrepare()
@@ -367,7 +367,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
 
         h.inference.releasePrepare()
         try await h.call("models.prepare")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         try await waitForProcessingIdle(h)
         #expect(!h.app.core.processingQueue.summaries.contains { $0.holdReason == .models })
         #expect(!h.app.core.processingQueue.claimedSessionIDs.contains(sessionID))
@@ -429,7 +429,7 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         }
         let sessions = try await h.sessions()
         #expect(sessions.count == 2)
-        #expect(sessions.allSatisfy { $0.status == .finalized })
+        #expect(sessions.allSatisfy { $0.status == .complete })
 
         // The import leaves the queue no later than the recording's finalization does.
         let queues = try h.outputs.compactMap { output -> [String]? in

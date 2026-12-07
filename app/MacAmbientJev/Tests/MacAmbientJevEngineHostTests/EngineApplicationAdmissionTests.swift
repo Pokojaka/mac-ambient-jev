@@ -21,7 +21,7 @@ import MacAmbientJevEngineProtocol
 
         var stage: EngineStage {
             switch self {
-            case .reprocess: return .finalization
+            case .reprocess: return .processing
             case .retryDecisions: return .decisions
             }
         }
@@ -113,7 +113,7 @@ import MacAmbientJevEngineProtocol
             Issue.record("session.import did not return a session")
             return
         }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         let sessionUUID = try #require(UUID(uuidString: imported.sessionID))
         let gate = h.sessionCatalogLookupGate
         h.app.core.savedSessionsAreStale = true
@@ -143,7 +143,7 @@ import MacAmbientJevEngineProtocol
         }
         #expect(!h.app.core.processingQueue.containsProcessing(sessionUUID))
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(recording.sessionID)\"}")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
@@ -166,7 +166,7 @@ import MacAmbientJevEngineProtocol
             Issue.record("session.import did not return a session")
             return
         }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         await h.app.core.processingCoordinator.waitUntilIdle()
 
         let preparationFailure = EngineAdapterError(
@@ -377,7 +377,7 @@ import MacAmbientJevEngineProtocol
             Issue.record("reprocess should be busy for the recording session's own ID")
         } catch let error as EngineCommandError {
             #expect(error.code == .busy)
-            #expect(error.stage == .finalization)
+            #expect(error.stage == .processing)
         }
         #expect(fixture.app.core.processingQueue.pending.isEmpty)
     }

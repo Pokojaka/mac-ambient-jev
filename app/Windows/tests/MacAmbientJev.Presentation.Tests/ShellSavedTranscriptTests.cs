@@ -27,7 +27,7 @@ public sealed partial class ShellStoreTests
     }
 
     [Theory]
-    [InlineData("no-transcript", "この録音には確定文字起こしがありません")]
+    [InlineData("no-transcript", "この録音には文字起こしがありません")]
     [InlineData("missing-audio", "保存済み音声を使えないため、文字起こしを表示できません")]
     [InlineData("unreadable", "保存済み音声を使えないため、文字起こしを表示できません")]
     public async Task SavedRecordingWithoutReadableTranscriptClearsPreviousRowsAndExplains(string kind, string reason)
@@ -60,7 +60,7 @@ public sealed partial class ShellStoreTests
         var select = store.SelectSavedSessionAsync(summary); var inspect = await engine.NextRequestAsync();
         inspect.Complete(new EngineResult.SessionInspect(summary)); Assert.True(await select);
         Assert.Null(store.State.Transcript.SessionID);
-        Assert.Equal("この録音には確定文字起こしがありません", store.State.Transcript.UnavailableReason);
+        Assert.Equal("この録音には文字起こしがありません", store.State.Transcript.UnavailableReason);
 
         var reprocess = store.ReprocessSessionAsync(); var request = await engine.NextRequestAsync();
         Assert.IsType<EngineCommand.SessionReprocess>(request.Command);
@@ -126,7 +126,7 @@ public sealed partial class ShellStoreTests
         await ChangedTo(store, state => state.Transcript.Tail?.Revision == new EngineID(2));
         var finished = store.State.Engine! with
         {
-            Revision = new EngineID(store.State.Engine!.Revision.Value + 1), Queue = [], Screen = EngineScreen.Finalized
+            Revision = new EngineID(store.State.Engine!.Revision.Value + 1), Queue = [], Screen = EngineScreen.Complete
         };
         engine.EmitBatch(new EngineOutput(1, finished.Revision, null, new EngineEvent.State(finished)));
         await ChangedTo(store, state => state.Engine?.Revision == finished.Revision);

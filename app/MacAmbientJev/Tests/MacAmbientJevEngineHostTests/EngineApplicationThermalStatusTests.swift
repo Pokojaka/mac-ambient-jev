@@ -38,7 +38,7 @@ func processorPresentationTextForSessionProcessingCoordinatorRejectsThermalPause
 @Test
 func processorPresentationTextRejectsFinalizationPausedForHeat() async {
     await #expect(processExitsWith: .failure) {
-        _ = EngineApplicationCore.processorPresentationText(.activity(.finalizationPausedForHeat))
+        _ = EngineApplicationCore.processorPresentationText(.activity(.processingPausedForHeat))
     }
 }
 

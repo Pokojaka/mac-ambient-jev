@@ -199,13 +199,13 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         guard case let .sessionImport(imported) = try await h.call(
             "session.import", payload: String(decoding: try JSONEncoder().encode(EngineImportPayload(inputPath: audio.path)), as: UTF8.self)
         ) else { Issue.record("session.import did not return a session"); return }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         await h.app.core.processingCoordinator.waitUntilIdle()
         guard case let .transcriptWatch(page) = try await h.call(
             "transcript.watch", payload: "{\"session_id\":\"\(imported.sessionID)\"}"
         ) else { Issue.record("transcript.watch did not return a page"); return }
         #expect(page.rows.isEmpty)
-        #expect(try await h.state().screen == .finalized)
+        #expect(try await h.state().screen == .complete)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
@@ -446,7 +446,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         )?.generation.id)
         #expect(h.app.core.transcript?.generationID == generationID)
         await provider.gate.release()
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         _ = try await h.shutdown()
     }
 
@@ -884,7 +884,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         #expect(firstPage.rows.contains { $0.text == "日本語のテストです。" })
 
         await exportGate.release()
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         guard case let .transcriptRead(secondPage) = try await h.call(
             "transcript.read", payload: encodedReadPayload
         ) else {
@@ -2227,7 +2227,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
     private func waitForFinalized(_ sessionID: String, in h: ApplicationHarness) async throws {
         while true {
             let statesBefore = h.stateEventCount
-            if try await h.sessions().contains(where: { $0.sessionID == sessionID && $0.status == .finalized }) {
+            if try await h.sessions().contains(where: { $0.sessionID == sessionID && $0.status == .complete }) {
                 return
             }
             try await h.sink.changes.wait("session \(sessionID) to finalize") { h.stateEventCount > statesBefore }

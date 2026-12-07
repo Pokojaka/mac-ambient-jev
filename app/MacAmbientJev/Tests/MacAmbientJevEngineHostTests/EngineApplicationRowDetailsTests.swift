@@ -346,7 +346,7 @@ import MacAmbientJevTestSupport
 
         let catalog = try await h.sessions()
         for sessionID in [watchedSessionID, readSessionID, corruptTargetID, validTargetID] {
-            #expect(catalog.contains { $0.sessionID == sessionID && $0.status == .finalized })
+            #expect(catalog.contains { $0.sessionID == sessionID && $0.status == .complete })
         }
         let corruptUUID = try #require(UUID(uuidString: corruptTargetID))
         let corruptSession = try await core.readableSession(corruptUUID)
@@ -483,7 +483,7 @@ private func recordAndFinalize(in h: ApplicationHarness) async throws -> String 
     try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
     while true {
         let stateCount = h.stateEventCount
-        if try await h.sessions().contains(where: { $0.sessionID == started.sessionID && $0.status == .finalized }) {
+        if try await h.sessions().contains(where: { $0.sessionID == started.sessionID && $0.status == .complete }) {
             return started.sessionID
         }
         try await h.sink.changes.wait("session \(started.sessionID) to finalize") { h.stateEventCount > stateCount }

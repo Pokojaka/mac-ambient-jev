@@ -267,7 +267,7 @@ extension EngineApplicationCore {
         }
     }
 
-    /// Replaces matching caches with the saved transcript after a successful finalization.
+    /// Replaces matching caches with the saved transcript after a successful processing run.
     /// Publication always invalidates existing cursors, even when projected rows are identical.
     func transcriptDidPublish(sessionID: UUID) async {
         retireTranscriptSnapshots(sessionID: sessionID)
@@ -293,14 +293,14 @@ extension EngineApplicationCore {
             guard watchedValid || readValid else { return }
             guard session.audioSource != nil else {
                 throw EngineFailures.commandError(
-                    .filesystem, "保存済み音声を使えないため、文字起こしを表示できません", stage: .finalization,
+                    .filesystem, "保存済み音声を使えないため、文字起こしを表示できません", stage: .processing,
                     sessionID: sessionID, recoveryAction: .inspectSession
                 )
             }
             switch try SavedTranscriptLoader.load(sessionURL: session.sessionURL) {
             case .unavailable:
                 throw EngineFailures.commandError(
-                    .processingFailure, "文字起こしを読み込めませんでした", stage: .finalization,
+                    .processingFailure, "文字起こしを読み込めませんでした", stage: .processing,
                     sessionID: sessionID, recoveryAction: .reprocess
                 )
             case let .segments(savedGenerationID, segments):
@@ -423,7 +423,7 @@ extension EngineApplicationCore {
         }
         return EngineFailures.failure(
             code: .processingFailure, message: "文字起こし表示を更新できませんでした: \(error.localizedDescription)",
-            stage: .finalization, sessionID: sessionID, severity: .error, recoveryAction: .reprocess,
+            stage: .processing, sessionID: sessionID, severity: .error, recoveryAction: .reprocess,
             details: [EngineFailures.detail(for: error)]
         )
     }
@@ -448,7 +448,7 @@ extension EngineApplicationCore {
     private func staleRevision(sessionID: UUID) -> EngineCommandError {
         EngineFailures.commandError(
             .staleRevision, "文字起こしの revision が古くなっています。最初から読み直してください",
-            stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+            stage: .processing, sessionID: sessionID, recoveryAction: .retry
         )
     }
 
@@ -513,7 +513,7 @@ extension EngineApplicationCore {
         }
         guard session.audioSource != nil else {
             throw EngineFailures.commandError(
-                .filesystem, "保存済み音声を使えないため、文字起こしを表示できません", stage: .finalization,
+                .filesystem, "保存済み音声を使えないため、文字起こしを表示できません", stage: .processing,
                 sessionID: sessionID, recoveryAction: .inspectSession
             )
         }
@@ -539,7 +539,7 @@ extension EngineApplicationCore {
             }
         } catch {
             throw EngineFailures.commandError(
-                from: error, fallback: .processingFailure, stage: .finalization, sessionID: sessionID,
+                from: error, fallback: .processingFailure, stage: .processing, sessionID: sessionID,
                 recoveryAction: .reprocess
             )
         }
@@ -556,10 +556,10 @@ extension EngineApplicationCore {
 
 extension EngineApplicationCore: EngineTranscriptHandling {
     func read(_ payload: EngineTranscriptReadPayload, context: EngineRequestContext) async throws -> EngineTranscriptPage {
-        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .finalization)
+        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .processing)
         if payload.revision == nil, payload.cursor != nil {
             throw EngineFailures.commandError(
-                .invalidCursor, "cursor には revision が必要です", stage: .finalization, sessionID: sessionID
+                .invalidCursor, "cursor には revision が必要です", stage: .processing, sessionID: sessionID
             )
         }
 
@@ -591,7 +591,7 @@ extension EngineApplicationCore: EngineTranscriptHandling {
                     guard !isContinuation else {
                         throw EngineFailures.commandError(
                             .invalidCursor, "cursor に対応する文字起こし snapshot がありません",
-                            stage: .finalization, sessionID: sessionID
+                            stage: .processing, sessionID: sessionID
                         )
                     }
                     cache = latestCache
@@ -599,7 +599,7 @@ extension EngineApplicationCore: EngineTranscriptHandling {
                 } else {
                     throw EngineFailures.commandError(
                         .staleRevision, "文字起こしの revision が古くなっています。最初から読み直してください",
-                        stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+                        stage: .processing, sessionID: sessionID, recoveryAction: .retry
                     )
                 }
             } else {
@@ -623,7 +623,7 @@ extension EngineApplicationCore: EngineTranscriptHandling {
             if isContinuation, transcriptReadNavigation?.id != navigation.id {
                 throw EngineFailures.commandError(
                     .invalidCursor, "cursor に対応する文字起こし snapshot がありません",
-                    stage: .finalization, sessionID: sessionID
+                    stage: .processing, sessionID: sessionID
                 )
             }
 
@@ -650,7 +650,7 @@ extension EngineApplicationCore: EngineTranscriptHandling {
         _ payload: EngineTranscriptRowDetailsPayload,
         context: EngineRequestContext
     ) async throws -> EngineTranscriptRowDetailsPage {
-        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .finalization)
+        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .processing)
         let session = try await readableSession(sessionID)
         let revision = payload.revision.value
         if let snapshot = transcriptRowDetailsSnapshot,
@@ -694,13 +694,13 @@ extension EngineApplicationCore: EngineTranscriptHandling {
         guard cache.rows.contains(where: { $0.rowID == payload.rowID }) else {
             throw EngineFailures.commandError(
                 .rowNotFound, "指定された文字起こし行が見つかりません",
-                stage: .finalization, sessionID: sessionID, recoveryAction: .inspectSession
+                stage: .processing, sessionID: sessionID, recoveryAction: .inspectSession
             )
         }
         guard let segment = cache.materializedSegments.first(where: { $0.segmentID == payload.rowID }) else {
             throw EngineFailures.commandError(
                 .internalError, "文字起こし行の詳細に対応する materialized segment がありません",
-                stage: .finalization, sessionID: sessionID, recoveryAction: .restart
+                stage: .processing, sessionID: sessionID, recoveryAction: .restart
             )
         }
         let snapshot = try EngineTranscriptRowDetailsSnapshot(
@@ -712,7 +712,7 @@ extension EngineApplicationCore: EngineTranscriptHandling {
     }
 
     func watch(_ payload: EngineSessionPayload, context: EngineRequestContext) async throws -> EngineTranscriptPage {
-        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .finalization)
+        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .processing)
         let cacheResult = try await transcriptCache(for: sessionID, asWatched: true)
         let cache = cacheResult.cache
         let session = cacheResult.session
@@ -735,7 +735,7 @@ extension EngineApplicationCore: EngineTranscriptHandling {
         // Commit both cache and selection only after session validation and page construction succeeded.
         transcript = cache
         watchedSessionID = sessionID
-        watchedSessionIsFinal = isFinal
+        watchedSessionIsComplete = isFinal
         stateDidChange()
         return page
     }

@@ -358,13 +358,13 @@ func nativeProcessorPauseReasonForSessionProcessingCoordinator() async throws {
 
     #expect(result.disposition == .paused)
     let message = try #require(result.message)
-    #expect(message.contains(reason.finalizationExplanation))
+    #expect(message.contains(reason.processingExplanation))
     let statusTexts = await statuses.snapshot()
-    #expect(statusTexts.contains { $0.contains(reason.finalizationExplanation) })
+    #expect(statusTexts.contains { $0.contains(reason.processingExplanation) })
     #expect(await typedStatusLog.snapshot() == ["selected-pause-reason"])
     #expect(try ProcessingMetadataStore(sessionURL: sessionURL).load()?.state == .paused)
     #expect(!(await log.snapshot()).contains { $0.hasPrefix("asr:") })
-    #expect(InferenceHoldReason.thermal.finalizationExplanation == UserFacingStatus.finalizationPausedForHeat.text)
+    #expect(InferenceHoldReason.thermal.processingExplanation == UserFacingStatus.processingPausedForHeat.text)
 }
 
 @Test(.timeLimit(.minutes(10)))
