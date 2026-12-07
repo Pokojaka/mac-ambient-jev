@@ -12,7 +12,7 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
 
         guard case let .transcriptWatch(watched) = try await h.call(
             "transcript.watch", payload: try json(EngineSessionPayload(sessionID: sessionID))
@@ -54,7 +54,7 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h))
 
@@ -109,7 +109,7 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h))
         let segments = try materializedClauseStateRows()
@@ -153,7 +153,7 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         _ = try await core.watch(EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h))
         let uuid = try #require(UUID(uuidString: sessionID))
@@ -232,7 +232,7 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         let watched = try await core.watch(
             EngineSessionPayload(sessionID: sessionID), context: requestContext(for: h)
@@ -276,7 +276,7 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let sessionID = try await recordAndFinalize(in: h)
+        let sessionID = try await recordAndProcess(in: h)
         let core = h.app.core
         let uuid = try #require(UUID(uuidString: sessionID))
         try await populateWatchedAndReadCaches(h, sessionID: sessionID)
@@ -338,10 +338,10 @@ import MacAmbientJevTestSupport
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
-        let watchedSessionID = try await recordAndFinalize(in: h)
-        let readSessionID = try await recordAndFinalize(in: h)
-        let corruptTargetID = try await recordAndFinalize(in: h)
-        let validTargetID = try await recordAndFinalize(in: h)
+        let watchedSessionID = try await recordAndProcess(in: h)
+        let readSessionID = try await recordAndProcess(in: h)
+        let corruptTargetID = try await recordAndProcess(in: h)
+        let validTargetID = try await recordAndProcess(in: h)
         let core = h.app.core
 
         let catalog = try await h.sessions()
@@ -474,7 +474,7 @@ private func prepared(_ root: URL) async throws -> ApplicationHarness {
 }
 
 @MainActor
-private func recordAndFinalize(in h: ApplicationHarness) async throws -> String {
+private func recordAndProcess(in h: ApplicationHarness) async throws -> String {
     guard case let .recordingStart(started) = try await h.call(
         "recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
     ) else { throw TestTimeout(description: "recording.start returned the wrong result") }
@@ -486,7 +486,7 @@ private func recordAndFinalize(in h: ApplicationHarness) async throws -> String 
         if try await h.sessions().contains(where: { $0.sessionID == started.sessionID && $0.status == .complete }) {
             return started.sessionID
         }
-        try await h.sink.changes.wait("session \(started.sessionID) to finalize") { h.stateEventCount > stateCount }
+        try await h.sink.changes.wait("session \(started.sessionID) to process") { h.stateEventCount > stateCount }
     }
 }
 

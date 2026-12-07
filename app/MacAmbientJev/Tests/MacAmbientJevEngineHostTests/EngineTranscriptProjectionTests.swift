@@ -161,8 +161,8 @@ import MacAmbientJevEngineProtocol
     }
 
     @Test @MainActor func incrementalUpdateRemovesRowsFromSeededBaseline() throws {
-        let finalized = try segment(id: "finalized", text: "finalized cache")
-        let baselineRows = try EngineTranscriptProjection.rows(for: [finalized])
+        let processed = try segment(id: "processed", text: "processed cache")
+        let baselineRows = try EngineTranscriptProjection.rows(for: [processed])
         let incremental = EngineTranscriptProjection.Incremental(rows: baselineRows)
         let live = try segment(id: "live", text: "manual live row")
 
@@ -170,7 +170,7 @@ import MacAmbientJevEngineProtocol
 
         #expect(updated.rows == (try EngineTranscriptProjection.rows(for: [live])))
         #expect(updated.changes.upserts.map(\.rowID) == ["live"])
-        #expect(updated.changes.removedRowIDs == ["finalized"])
+        #expect(updated.changes.removedRowIDs == ["processed"])
     }
 
     @Test @MainActor func incrementalRowsAndChangesMatchFullProjectionAcrossLowPriorityChanges() throws {

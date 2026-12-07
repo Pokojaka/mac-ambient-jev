@@ -68,7 +68,7 @@ private func writeTone(to url: URL, sampleRate: Double, channels: AVAudioChannel
 }
 
 @Test
-func finalizationEnginesReceiveCanonicalAudioForRecordedAndImportedSessions() async throws {
+func processingEnginesReceiveCanonicalAudioForRecordedAndImportedSessions() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let paths = AppPaths(applicationSupportURL: root.appending(path: "support"), cacheURL: root.appending(path: "cache"),

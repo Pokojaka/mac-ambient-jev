@@ -74,7 +74,7 @@ import MacAmbientJevEngineProtocol
     private func seedQueue(in fixture: Fixture) async throws -> QueueSnapshot {
         let pendingIDs = [UUID(), UUID(), UUID()]
         for sessionID in pendingIDs {
-            fixture.app.core.processingCoordinator.enqueue(.finalize(sessionID: sessionID, metadataPolicy: .reject))
+            fixture.app.core.processingCoordinator.enqueue(.process(sessionID: sessionID, metadataPolicy: .reject))
         }
         await fixture.app.core.processingCoordinator.waitUntilIdle()
         return queueSnapshot(in: fixture)
@@ -231,7 +231,7 @@ import MacAmbientJevEngineProtocol
         await start(fixture)
 
         for _ in 0..<EngineApplicationCore.queueLimit {
-            fixture.app.core.processingCoordinator.enqueue(.finalize(sessionID: UUID(), metadataPolicy: .reject))
+            fixture.app.core.processingCoordinator.enqueue(.process(sessionID: UUID(), metadataPolicy: .reject))
         }
         let input = fixture.root.appending(path: "invalid-audio.wav")
         try Data("not audio".utf8).write(to: input)
@@ -255,7 +255,7 @@ import MacAmbientJevEngineProtocol
         await start(fixture)
 
         for _ in 0..<(EngineApplicationCore.queueLimit - 1) {
-            fixture.app.core.processingCoordinator.enqueue(.finalize(sessionID: UUID(), metadataPolicy: .reject))
+            fixture.app.core.processingCoordinator.enqueue(.process(sessionID: UUID(), metadataPolicy: .reject))
         }
         let input = fixture.root.appending(path: "retained-audio.wav")
         try Data("retained audio".utf8).write(to: input)
@@ -393,7 +393,7 @@ import MacAmbientJevEngineProtocol
         await fixture.app.core.awaitModelPreparation()
 
         let sessionID = UUID()
-        let existing = PendingProcessing.finalize(sessionID: sessionID, metadataPolicy: .reject)
+        let existing = PendingProcessing.process(sessionID: sessionID, metadataPolicy: .reject)
         fixture.app.core.processingCoordinator.enqueue(existing)
         await fixture.app.core.processingCoordinator.waitUntilIdle()
         #expect(fixture.app.core.processingQueue.modelHeld.contains {

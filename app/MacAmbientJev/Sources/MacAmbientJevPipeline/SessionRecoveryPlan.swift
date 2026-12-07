@@ -5,14 +5,14 @@ import MacAmbientJevCore
 /// launch recovery and decision retry all route through it.
 public enum SessionRecoveryPlan: Sendable, Equatable {
     case none
-    case finalize
+    case process
     case recoverDecisionRun(boundarySegments: [SegmentTextReference], clauses: [ClauseReference])
     case retryContentPriority(boundarySegments: [SegmentTextReference], clauses: [ClauseReference])
 
     public init(_ action: RecoverableProcessingAction?) {
         switch action {
         case nil: self = .none
-        case .finalize?: self = .finalize
+        case .process?: self = .process
         case .recoverDecisionRun(let boundarySegments, let clauses)?:
             self = .recoverDecisionRun(boundarySegments: boundarySegments, clauses: clauses)
         case .retryContentPriority(let boundarySegments, let clauses)?:
@@ -23,7 +23,7 @@ public enum SessionRecoveryPlan: Sendable, Equatable {
     public var inspectionName: String {
         switch self {
         case .none: "none"
-        case .finalize: "finalize"
+        case .process: "process"
         case .recoverDecisionRun: "recoverDecisionRun"
         case .retryContentPriority: "retryContentPriority"
         }
@@ -31,7 +31,7 @@ public enum SessionRecoveryPlan: Sendable, Equatable {
 
     public func requiresInference(withDecisions: Bool) -> Bool {
         switch self {
-        case .finalize: true
+        case .process: true
         case .recoverDecisionRun, .retryContentPriority: withDecisions
         case .none: false
         }
@@ -40,7 +40,7 @@ public enum SessionRecoveryPlan: Sendable, Equatable {
     /// What launch recovery enqueues. A published snapshot with pending results waits for the user's retry.
     public func launchRecoveryRequest(sessionID: UUID) -> PendingProcessing? {
         switch self {
-        case .finalize: .finalize(sessionID: sessionID, metadataPolicy: .reject)
+        case .process: .process(sessionID: sessionID, metadataPolicy: .reject)
         case .recoverDecisionRun: decisionRetryRequest(sessionID: sessionID)
         case .retryContentPriority, .none: nil
         }
@@ -52,7 +52,7 @@ public enum SessionRecoveryPlan: Sendable, Equatable {
         case .recoverDecisionRun(let boundarySegments, let clauses),
              .retryContentPriority(let boundarySegments, let clauses):
             .retryContentPriority(sessionID: sessionID, boundarySegments: boundarySegments, clauses: clauses)
-        case .finalize, .none:
+        case .process, .none:
             nil
         }
     }

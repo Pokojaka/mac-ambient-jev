@@ -25,7 +25,7 @@ func completionRegistryRoutesSameSessionAndKindByRequestUUID() async throws {
 
     registry.finished(
         ProcessingQueueItemSummary(
-            requestID: secondRequestID, sessionID: sessionID, kind: .finalization, holdReason: nil
+            requestID: secondRequestID, sessionID: sessionID, kind: .processing, holdReason: nil
         ),
         result: result,
         isShutdownCancellation: false
@@ -37,7 +37,7 @@ func completionRegistryRoutesSameSessionAndKindByRequestUUID() async throws {
 
     registry.finished(
         ProcessingQueueItemSummary(
-            requestID: firstRequestID, sessionID: sessionID, kind: .finalization, holdReason: nil
+            requestID: firstRequestID, sessionID: sessionID, kind: .processing, holdReason: nil
         ),
         result: result,
         isShutdownCancellation: false

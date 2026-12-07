@@ -38,7 +38,7 @@ private struct StorageHarnessASR: ASREngine {
 private enum StorageHarnessError: Error {
     case missingConfiguration
     case invalidAudio
-    case finalizationFailed(String?)
+    case processingFailed(String?)
     case catalogUnreadable
 }
 
@@ -64,7 +64,7 @@ private func storageHarnessBytes(_ directory: URL) throws -> Int64 {
 }
 
 /// Opt-in measurement, not a compression-ratio or recognition-quality test.
-/// Engines are injected; the durable writer, import builder, finalization and export are real.
+/// Engines are injected; the durable writer, import builder, processing and export are real.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["STORAGE_HARNESS_ROOT"] != nil))
 func storageDiskUsageHarness() async throws {
     let environment = ProcessInfo.processInfo.environment
@@ -143,7 +143,7 @@ func storageDiskUsageHarness() async throws {
         onStatus: { _ in }, onUpdate: { _, _ in }, onGenerationOpened: { _ in }
     )
     guard recordingResult.disposition == .completed else {
-        throw StorageHarnessError.finalizationFailed(recordingResult.message)
+        throw StorageHarnessError.processingFailed(recordingResult.message)
     }
     let recordingAfter = try storageHarnessBytes(recordingURL)
 
@@ -153,7 +153,7 @@ func storageDiskUsageHarness() async throws {
         createdAt: Date(timeIntervalSince1970: 1_700_000_001), timeZone: TimeZone(secondsFromGMT: 0)!
     )
     let original = try AudioImporter().importFile(source, into: importURL).originalURL
-    // Snapshot the same import timeline that finalization builds from the original.
+    // Snapshot the same import timeline that processing builds from the original.
     _ = try await AudioFileTimelineBuilder().build(
         from: original, into: SessionLayout(sessionURL: importURL).processingDirectory, sessionURL: importURL
     )
@@ -164,7 +164,7 @@ func storageDiskUsageHarness() async throws {
         onStatus: { _ in }, onUpdate: { _, _ in }, onGenerationOpened: { _ in }
     )
     guard importResult.disposition == .completed else {
-        throw StorageHarnessError.finalizationFailed(importResult.message)
+        throw StorageHarnessError.processingFailed(importResult.message)
     }
     let importAfter = try storageHarnessBytes(importURL)
     let exportRoot = root.appending(path: "exports")
@@ -182,13 +182,13 @@ func storageDiskUsageHarness() async throws {
         "recording": [
             "session_path": recordingURL.path,
             "during_recording_bytes": recordingDuring,
-            "after_finalization_bytes": recordingAfter,
+            "after_processing_bytes": recordingAfter,
             "export_bytes": try #require(exportSizes[recordingID]),
         ],
         "import": [
             "session_path": importURL.path,
             "processing_timeline_ready_bytes": importDuring,
-            "after_finalization_bytes": importAfter,
+            "after_processing_bytes": importAfter,
             "export_bytes": try #require(exportSizes[importID]),
         ],
     ]

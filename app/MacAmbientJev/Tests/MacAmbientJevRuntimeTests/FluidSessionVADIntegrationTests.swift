@@ -6,14 +6,14 @@ import MacAmbientJevPipeline
 import MacAmbientJevAppleSupport
 @testable import MacAmbientJevRuntime
 
-private actor FinalizationCallLog {
+private actor ProcessingCallLog {
     private var values: [String] = []
 
     func append(_ value: String) { values.append(value) }
     func snapshot() -> [String] { values }
 }
 
-private actor FinalizationSleepRecorder {
+private actor ProcessingSleepRecorder {
     private var durations: [Duration] = []
 
     func append(_ duration: Duration) { durations.append(duration) }
@@ -23,7 +23,7 @@ private actor FinalizationSleepRecorder {
 private struct FakeFinalVAD: SessionVADSegmenter {
     let provenance = RunProvenance(engine: "fake-vad", model: nil, version: "test", configuration: [:])
     let segments: [SegmentReference]
-    let log: FinalizationCallLog
+    let log: ProcessingCallLog
 
     func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
         await log.append("vad")
@@ -39,11 +39,11 @@ private struct FakeFinalVAD: SessionVADSegmenter {
 
 private actor FakeFinalASR: ASREngine {
     nonisolated let provenance = RunProvenance(engine: "fake-asr", model: nil, version: "test", configuration: [:])
-    private let log: FinalizationCallLog
+    private let log: ProcessingCallLog
     private let values: [String]
     private var callIndex = 0
 
-    init(log: FinalizationCallLog, values: [String]) {
+    init(log: ProcessingCallLog, values: [String]) {
         self.log = log
         self.values = values
     }
@@ -60,7 +60,7 @@ private actor FakeFinalASR: ASREngine {
     func unload() async {}
 }
 
-private func finalizationFixture(
+private func processingFixture(
     frames: Int = 16_000,
     samples: [Float]? = nil,
     sessionID: UUID = UUID()
@@ -92,7 +92,7 @@ private func finalizationFixture(
 @Test
 func sessionProcessingForwardsPacingAndPauseToASR() async throws {
     let sourceSessionID = UUID()
-    let (paths, sourceSessionURL, checkpoint) = try await finalizationFixture(sessionID: sourceSessionID)
+    let (paths, sourceSessionURL, checkpoint) = try await processingFixture(sessionID: sourceSessionID)
     defer { try? FileManager.default.removeItem(at: sourceSessionURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()) }
     let sessionID = UUID()
     let importURL = try SessionBootstrapper(fileManager: .default).createSession(
@@ -113,8 +113,8 @@ func sessionProcessingForwardsPacingAndPauseToASR() async throws {
         let file = try AVAudioFile(forWriting: originalURL, settings: format.settings)
         try file.write(from: buffer)
     }
-    let log = FinalizationCallLog()
-    let sleepRecorder = FinalizationSleepRecorder()
+    let log = ProcessingCallLog()
+    let sleepRecorder = ProcessingSleepRecorder()
     let processor = NativeSessionProcessor(
         paths: paths,
         engines: SessionProcessingEngines(

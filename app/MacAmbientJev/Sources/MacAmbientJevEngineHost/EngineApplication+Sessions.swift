@@ -366,7 +366,7 @@ extension EngineApplicationCore: EngineSessionHandling {
         }
         savedSessionsAreStale = true
         savedSessionsVersion += 1
-        processingCoordinator.enqueue(retained.finalize)
+        processingCoordinator.enqueue(retained.processing)
         return try EngineSessionPayload(sessionID: EngineFailures.wireID(retained.sessionID))
     }
 

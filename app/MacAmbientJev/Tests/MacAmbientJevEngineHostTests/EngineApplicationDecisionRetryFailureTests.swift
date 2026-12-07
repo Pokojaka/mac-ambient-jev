@@ -375,10 +375,10 @@ private final class DecisionRetryFailureApplicationHarness {
                 if case let .sessionImport(imported) = importResult { return imported }
                 return nil
             }())
-            let finalized = try await harness.waitForSession(status: .complete)
-            #expect(finalized.sessionID == imported.sessionID)
+            let processed = try await harness.waitForSession(status: .complete)
+            #expect(processed.sessionID == imported.sessionID)
 
-            let sessionURL = harness.paths.sessionsRoot.appending(path: finalized.folderID, directoryHint: .isDirectory)
+            let sessionURL = harness.paths.sessionsRoot.appending(path: processed.folderID, directoryHint: .isDirectory)
             let pending = try pendingDecisions(sessionURL: sessionURL)
             #expect(pending.boundarySegments.isEmpty)
             #expect(pending.clauses.count == 1)
@@ -537,10 +537,10 @@ private final class DecisionRetryFailureApplicationHarness {
                 if case let .sessionImport(imported) = importResult { return imported }
                 return nil
             }())
-            let finalized = try await harness.waitForSession(status: .complete)
-            #expect(finalized.sessionID == imported.sessionID)
+            let processed = try await harness.waitForSession(status: .complete)
+            #expect(processed.sessionID == imported.sessionID)
 
-            let sessionURL = harness.paths.sessionsRoot.appending(path: finalized.folderID, directoryHint: .isDirectory)
+            let sessionURL = harness.paths.sessionsRoot.appending(path: processed.folderID, directoryHint: .isDirectory)
             let metadata = try #require(try ProcessingMetadataStore(sessionURL: sessionURL).load())
             let pending = try pendingDecisions(sessionURL: sessionURL)
             #expect(pending.boundarySegments.isEmpty)
@@ -877,11 +877,11 @@ private final class DecisionRetryFailureApplicationHarness {
             if case let .sessionImport(imported) = importResult { return imported }
             return nil
         }())
-        let finalized = try await harness.waitForSession(status: .complete)
-        #expect(finalized.sessionID == imported.sessionID)
+        let processed = try await harness.waitForSession(status: .complete)
+        #expect(processed.sessionID == imported.sessionID)
 
         let sessionURL = harness.paths.sessionsRoot.appending(
-            path: finalized.folderID, directoryHint: .isDirectory
+            path: processed.folderID, directoryHint: .isDirectory
         )
         let metadata = try #require(try ProcessingMetadataStore(sessionURL: sessionURL).load())
         let pending = try pendingDecisions(sessionURL: sessionURL)

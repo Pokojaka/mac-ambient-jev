@@ -121,7 +121,7 @@ func thermalPauseIsSavedAsPausedRecoveredAndCompletedOnRerun() async throws {
     let pausedPrefixSource = try #require(pausedRows.first?.source)
 
     let candidate = try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).inspect(sessionID: sessionID).recovery
-    #expect(candidate?.action == .finalize)
+    #expect(candidate?.action == .process)
     guard let candidate,
           case .importedOriginal = try SessionLayout(sessionURL: sessionURL).audioSource(for: candidate.manifest) else {
         Issue.record("a paused import resumes from its original")
@@ -163,7 +163,7 @@ func thermalPauseIsSavedAsPausedRecoveredAndCompletedOnRerun() async throws {
     #expect(rows.map(\.clauseState) == [.boundaryPending, .boundaryPending])
     #expect(completed.pendingDecisions.boundarySegments == sources)
     #expect(completed.pendingDecisions.clauses.isEmpty)
-    // Local finalization completes without decision runs; its boundary-pending text remains retryable.
+    // Local processing completes without decision runs; its boundary-pending text remains retryable.
     let pending = try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot)
         .inspect(sessionID: sessionID).recovery
     #expect(pending?.action == .retryContentPriority(boundarySegments: sources, clauses: []))

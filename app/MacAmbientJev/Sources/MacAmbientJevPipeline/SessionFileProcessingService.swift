@@ -225,8 +225,8 @@ public struct SessionFileProcessingService: Sendable {
 
         do {
             await callbacks.onStatus(.message("処理を開始します: \(request.audioURL.path)"))
-            let result = try await finalizeAndExport(
-                sessionID: retained.finalize.sessionID,
+            let result = try await processAndExport(
+                sessionID: retained.processing.sessionID,
                 isResume: false,
                 pacingMode: request.pacingMode,
                 outputURL: request.outputURL,
@@ -294,13 +294,13 @@ public struct SessionFileProcessingService: Sendable {
 
         let currentInspection = try scanner.inspect(sessionID: request.sessionID, includeFailed: true)
         switch SessionRecoveryPlan(currentInspection.recovery?.action) {
-        case .finalize:
+        case .process:
             guard let resources else {
                 throw SessionFileProcessingError.processingFailed(
-                    "finalization for session \(sessionURL.path) requires processing resources, but the initial recovery inspection did not"
+                    "processing for session \(sessionURL.path) requires processing resources, but the initial recovery inspection did not"
                 )
             }
-            return try await finalizeAndExport(
+            return try await processAndExport(
                 sessionID: request.sessionID,
                 isResume: true,
                 pacingMode: request.pacingMode,
@@ -348,7 +348,7 @@ public struct SessionFileProcessingService: Sendable {
         }
     }
 
-    private func finalizeAndExport(
+    private func processAndExport(
         sessionID: UUID,
         isResume: Bool,
         pacingMode: ASRPacingMode,
@@ -394,7 +394,7 @@ public struct SessionFileProcessingService: Sendable {
             let state = await collector.snapshot().state
             guard state == .complete else {
                 throw SessionFileProcessingError.processingFailed(
-                    "finalizing \(context) returned completed without a complete transcript update (state: \(describe(state)))"
+                    "processing \(context) returned completed without a complete transcript update (state: \(describe(state)))"
                 )
             }
             try exportTranscript(

@@ -22,7 +22,7 @@ public enum MacModelState: Equatable, Sendable {
     case failed(String)
 }
 
-/// What the Settings screen and the live and finalization gates read about both model directories.
+/// What the Settings screen and the live and processing gates read about both model directories.
 public struct ModelPreparationStatus: Equatable, Sendable {
     public enum Phase: Equatable, Sendable {
         case idle

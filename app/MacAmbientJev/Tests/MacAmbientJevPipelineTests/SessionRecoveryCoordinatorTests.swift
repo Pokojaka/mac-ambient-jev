@@ -106,12 +106,12 @@ private final class RecoveryCoordinatorEffects: SessionProcessingEffects, Sessio
 }
 
 private actor RecoveryTestExecutor: SessionProcessingExecuting {
-    private let finalizationIDs: Set<UUID>
+    private let processingIDs: Set<UUID>
     private let retryIDs: Set<UUID>
     private var recordedCalls: [String] = []
 
-    init(finalizationIDs: Set<UUID>, retryIDs: Set<UUID>) {
-        self.finalizationIDs = finalizationIDs
+    init(processingIDs: Set<UUID>, retryIDs: Set<UUID>) {
+        self.processingIDs = processingIDs
         self.retryIDs = retryIDs
     }
 
@@ -120,15 +120,15 @@ private actor RecoveryTestExecutor: SessionProcessingExecuting {
         pacingMode: ASRPacingMode,
         shouldPause: @escaping NativeSessionProcessor.PauseCheck,
         onPhase: @escaping NativeSessionProcessor.PhaseHandler,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         onStatus: @escaping NativeSessionProcessor.StatusHandler,
         onUpdate: @escaping NativeSessionProcessor.UpdateHandler,
         onGenerationOpened: @escaping NativeSessionProcessor.GenerationOpenedHandler
     ) async -> SessionProcessingResult {
-        guard finalizationIDs.contains(sessionID) else {
-            preconditionFailure("unexpected finalization for \(sessionID)")
+        guard processingIDs.contains(sessionID) else {
+            preconditionFailure("unexpected processing for \(sessionID)")
         }
-        recordedCalls.append("finalize:\(sessionID.uuidString)")
+        recordedCalls.append("process:\(sessionID.uuidString)")
         return .completed(metrics: nil, noSpeech: false, replacementGeneration: .notOpened)
     }
 
@@ -229,7 +229,7 @@ private func expectRetry(
 @Test
 func recoveryMaintainsAndFiltersBeforeEnqueuingRecoveries() async throws {
     let recordingID = UUID()
-    let finalizeID = UUID()
+    let processID = UUID()
     let decisionID = UUID()
     let maintenanceFailureID = UUID()
     let maintenanceInterruptedID = UUID()
@@ -249,12 +249,12 @@ func recoveryMaintainsAndFiltersBeforeEnqueuingRecoveries() async throws {
     )]
     let clauses = [try ClauseReference(boundaryRunID: "boundary", clauseID: "clause_0001")]
     let candidates = [
-        recoveryCandidate(finalizeID, action: .finalize),
-        recoveryCandidate(recordingID, action: .finalize),
+        recoveryCandidate(processID, action: .process),
+        recoveryCandidate(recordingID, action: .process),
         recoveryCandidate(decisionID, action: .recoverDecisionRun(boundarySegments: segments, clauses: clauses)),
-        recoveryCandidate(maintenanceFailureID, action: .finalize),
-        recoveryCandidate(maintenanceInterruptedID, action: .finalize),
-        recoveryCandidate(alreadyPendingID, action: .finalize),
+        recoveryCandidate(maintenanceFailureID, action: .process),
+        recoveryCandidate(maintenanceInterruptedID, action: .process),
+        recoveryCandidate(alreadyPendingID, action: .process),
         recoveryCandidate(publishedRetryID, action: .retryContentPriority(boundarySegments: segments, clauses: clauses))
     ]
     let scanFailure = SessionRecoveryFailure(
@@ -266,7 +266,7 @@ func recoveryMaintainsAndFiltersBeforeEnqueuingRecoveries() async throws {
         maintenanceInterruptedID: .interruptedByShutdown("maintenance interrupted")
     ]
     let executor = RecoveryTestExecutor(
-        finalizationIDs: [finalizeID],
+        processingIDs: [processID],
         retryIDs: [alreadyPendingID, decisionID]
     )
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
@@ -309,7 +309,7 @@ func recoveryMaintainsAndFiltersBeforeEnqueuingRecoveries() async throws {
             hasRecoveries: true
         )
     ])
-    #expect(effects.processingQueue.pending.map(\.sessionID) == [alreadyPendingID, finalizeID, decisionID])
+    #expect(effects.processingQueue.pending.map(\.sessionID) == [alreadyPendingID, processID, decisionID])
     #expect(!effects.processingQueue.pending.map(\.sessionID).contains(maintenanceFailureID))
     #expect(!effects.processingQueue.pending.map(\.sessionID).contains(maintenanceInterruptedID))
     #expect(!effects.processingQueue.isMaintainingStorage)
@@ -319,7 +319,7 @@ func recoveryMaintainsAndFiltersBeforeEnqueuingRecoveries() async throws {
 
     #expect(await executor.calls() == [
         "retry:\(alreadyPendingID.uuidString)",
-        "finalize:\(finalizeID.uuidString)",
+        "process:\(processID.uuidString)",
         "retry:\(decisionID.uuidString)"
     ])
     #expect(effects.processingQueue.pending.isEmpty)
@@ -337,7 +337,7 @@ func launchExportsOnlySessionsWhoseStorageMaintenanceCompleted(pausesProcessing:
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
     let coordinator = makeRecoveryCoordinator(
-        effects: effects, executor: RecoveryTestExecutor(finalizationIDs: [], retryIDs: [])
+        effects: effects, executor: RecoveryTestExecutor(processingIDs: [], retryIDs: [])
     )
     func candidate(_ id: UUID, _ maintenance: SessionStorageMaintenance) -> SessionMaintenanceCandidate {
         SessionMaintenanceCandidate(
@@ -373,7 +373,7 @@ func failedRecoveryScanClearsMaintenanceAndDrainsPendingWork() async throws {
         recordingSessionID: nil,
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
-    let executor = RecoveryTestExecutor(finalizationIDs: [], retryIDs: [pendingID])
+    let executor = RecoveryTestExecutor(processingIDs: [], retryIDs: [pendingID])
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
     coordinator.enqueue(.retryContentPriority(sessionID: pendingID, boundarySegments: [], clauses: []))
 
@@ -403,7 +403,7 @@ func emptyRecoveryHasNoMaintenanceStatusOrDrain() async {
         recordingSessionID: nil,
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
-    let executor = RecoveryTestExecutor(finalizationIDs: [], retryIDs: [])
+    let executor = RecoveryTestExecutor(processingIDs: [], retryIDs: [])
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
 
     await coordinator.recoverPendingSessions(
@@ -428,7 +428,7 @@ func recoveryRejectsAChangedGenerationPlanBeforeEnqueue() async {
         recordingSessionID: nil,
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
-    let executor = RecoveryTestExecutor(finalizationIDs: [sessionID], retryIDs: [])
+    let executor = RecoveryTestExecutor(processingIDs: [sessionID], retryIDs: [])
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
     var scans = 0
 
@@ -438,7 +438,7 @@ func recoveryRejectsAChangedGenerationPlanBeforeEnqueue() async {
             scans += 1
             return SessionRecoveryScan(
                 candidates: [recoveryCandidate(
-                    sessionID, generationID: scans == 1 ? scannedGeneration : currentGeneration, action: .finalize
+                    sessionID, generationID: scans == 1 ? scannedGeneration : currentGeneration, action: .process
                 )],
                 maintenance: [], failures: []
             )
@@ -468,7 +468,7 @@ func recoveryUsesRecordingAndPendingValuesUpdatedDuringMaintenance() async {
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
     let executor = RecoveryTestExecutor(
-        finalizationIDs: [oldRecordingID, normalID],
+        processingIDs: [oldRecordingID, normalID],
         retryIDs: [duplicateID]
     )
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
@@ -478,10 +478,10 @@ func recoveryUsesRecordingAndPendingValuesUpdatedDuringMaintenance() async {
         scan: {
             SessionRecoveryScan(
                 candidates: [
-                    recoveryCandidate(oldRecordingID, action: .finalize),
-                    recoveryCandidate(updatedRecordingID, action: .finalize),
-                    recoveryCandidate(duplicateID, action: .finalize),
-                    recoveryCandidate(normalID, action: .finalize)
+                    recoveryCandidate(oldRecordingID, action: .process),
+                    recoveryCandidate(updatedRecordingID, action: .process),
+                    recoveryCandidate(duplicateID, action: .process),
+                    recoveryCandidate(normalID, action: .process)
                 ],
                 maintenance: [maintenanceCandidate(UUID())],
                 failures: []
@@ -509,8 +509,8 @@ func recoveryUsesRecordingAndPendingValuesUpdatedDuringMaintenance() async {
 
     #expect(await executor.calls() == [
         "retry:\(duplicateID.uuidString)",
-        "finalize:\(oldRecordingID.uuidString)",
-        "finalize:\(normalID.uuidString)"
+        "process:\(oldRecordingID.uuidString)",
+        "process:\(normalID.uuidString)"
     ])
 }
 
@@ -519,7 +519,7 @@ func recoveryUsesRecordingAndPendingValuesUpdatedDuringMaintenance() async {
 func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async throws {
     let recoveryID = UUID()
     let publishedID = UUID()
-    let finalizeID = UUID()
+    let processID = UUID()
     let recoverySegments = [try SegmentTextReference(
         segmentationRunID: "seg", segmentID: "s01", asrRunID: "asr", asrEventSeq: 7
     )]
@@ -533,7 +533,7 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
     let publishedClauses = [try ClauseReference(boundaryRunID: "boundary", clauseID: "clause_0002")]
     let repeatedClauses = [try ClauseReference(boundaryRunID: "boundary", clauseID: "clause_0003")]
     let candidates = [
-        recoveryCandidate(finalizeID, action: .finalize),
+        recoveryCandidate(processID, action: .process),
         recoveryCandidate(recoveryID, action: .recoverDecisionRun(
             boundarySegments: recoverySegments, clauses: recoveryClauses
         )),
@@ -549,9 +549,9 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
         recordingSessionID: recoveryID,
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
-    let executor = RecoveryTestExecutor(finalizationIDs: [], retryIDs: [])
+    let executor = RecoveryTestExecutor(processingIDs: [], retryIDs: [])
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
-    coordinator.enqueue(.finalize(sessionID: recoveryID, metadataPolicy: .reject))
+    coordinator.enqueue(.process(sessionID: recoveryID, metadataPolicy: .reject))
 
     await coordinator.retryDeferredDecisions(
         effects: effects,
@@ -576,11 +576,11 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
     )
     #expect(sharedRecoveryRequests.count == 2)
     if sharedRecoveryRequests.count == 2, effects.processingQueue.pending.count == 4 {
-        if case .finalize(_, let sessionID, let metadataPolicy) = sharedRecoveryRequests[0] {
-            #expect(sessionID == finalizeID)
+        if case .process(_, let sessionID, let metadataPolicy) = sharedRecoveryRequests[0] {
+            #expect(sessionID == processID)
             #expect(metadataPolicy == .reject)
         } else {
-            #expect(Bool(false), "The first recovery request finalizes the candidate")
+            #expect(Bool(false), "The first recovery request processes the candidate")
         }
         expectRetry(
             sharedRecoveryRequests[1],
@@ -601,7 +601,7 @@ func manualRetryReportsEmptyAndThrowingScansExactly() async {
         recordingSessionID: nil,
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
-    let executor = RecoveryTestExecutor(finalizationIDs: [], retryIDs: [])
+    let executor = RecoveryTestExecutor(processingIDs: [], retryIDs: [])
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
 
     await coordinator.retryDeferredDecisions(

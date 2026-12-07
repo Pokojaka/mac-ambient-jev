@@ -103,8 +103,8 @@ func coolingDrainsLiveBacklogWithLatestCheckpointAndStopReleasesState() async th
 }
 
 @MainActor
-@Test("Cooling resumes thermally held finalization", .timeLimit(.minutes(10)))
-func coolingResumesThermallyHeldFinalization() async throws {
+@Test("Cooling resumes thermally held processing", .timeLimit(.minutes(10)))
+func coolingResumesThermallyHeldProcessing() async throws {
     let (root, paths) = temporaryRecordingPaths()
     defer { try? FileManager.default.removeItem(at: root) }
     let (defaults, suiteName) = try temporaryDefaults()

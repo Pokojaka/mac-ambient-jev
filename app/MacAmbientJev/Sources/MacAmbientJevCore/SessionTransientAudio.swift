@@ -1,6 +1,6 @@
 import Foundation
 
-/// Audio files that exist only while one finalization or compaction runs. The finalization
+/// Audio files that exist only while one session processing or compaction runs. The processing
 /// that creates them removes them on every outcome; launch maintenance removes what a killed
 /// process left. Recording PCM is never transient: it stays authoritative until the FLAC
 /// state is persisted.
