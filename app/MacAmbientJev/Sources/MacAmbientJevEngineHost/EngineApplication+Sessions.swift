@@ -49,7 +49,7 @@ extension EngineApplicationCore {
         if processingQueue.currentSessionID == id { return .processing }
         if processingQueue.sessionIDs.contains(id) { return .queued }
         switch session.processingStatus {
-        case .complete, .classificationPending: return .finalized
+        case .complete, .classificationPending: return .complete
         case .running: return .processing
         case .notProcessed: return .queued
         case .paused, .failed, .corrupted: return .failed
@@ -210,7 +210,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 status: status,
                 error: exportError,
                 displayName: Self.sessionDisplayName(session.createdAt, timeZone: timeZone),
-                statusText: needsFLAC && session.hasActiveTranscript && status == .finalized
+                statusText: needsFLAC && session.hasActiveTranscript && status == .complete
                     ? "\(statusText)。\(SessionExportError.recordingNotCompacted.localizedDescription)"
                     : statusText,
                 folderPath: session.sessionURL.path,
@@ -375,26 +375,26 @@ extension EngineApplicationCore: EngineSessionHandling {
         if recording.sessionID == sessionID {
             throw EngineFailures.commandError(
                 .busy, "このセッションは録音中のため再処理できません",
-                stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+                stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
-        try requireAcceptingProcessing(stage: .finalization)
+        try requireAcceptingProcessing(stage: .processing)
         guard recording.phase == .idle else {
             throw EngineFailures.commandError(
                 .busy, "録音中または録音・読み込み処理中は再処理できません",
-                stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+                stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
         if processingQueue.containsProcessing(sessionID) {
             throw EngineFailures.commandError(
                 .busy, "このセッションは処理待ち・保留中または実行中のため再処理できません",
-                stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+                stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
         if liveCoordinator.hasWork(sessionID: sessionID) {
             throw EngineFailures.commandError(
                 .busy, "このセッションのライブ文字起こし処理中は再処理できません",
-                stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+                stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
     }
@@ -426,20 +426,20 @@ extension EngineApplicationCore: EngineSessionHandling {
     }
 
     func reprocess(_ payload: EngineSessionPayload, context: EngineRequestContext) async throws -> EngineSessionPayload {
-        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .finalization)
+        let sessionID = try EngineFailures.sessionID(payload.sessionID, stage: .processing)
         try requireReprocessAdmissible(sessionID: sessionID)
-        _ = try requireSettings(stage: .finalization)
+        _ = try requireSettings(stage: .processing)
         let session = try await readableSession(sessionID)
         try requireReprocessAdmissible(sessionID: sessionID)
-        _ = try requireSettings(stage: .finalization)
+        _ = try requireSettings(stage: .processing)
         guard session.audioSource != nil else {
             throw EngineFailures.commandError(
-                .filesystem, "保存済み音声がないため再処理できません", stage: .finalization, sessionID: sessionID,
+                .filesystem, "保存済み音声がないため再処理できません", stage: .processing, sessionID: sessionID,
                 recoveryAction: .inspectSession
             )
         }
         if let error = modelPreparationError(sessionID: sessionID) { throw error }
-        _ = try requireConfiguredInference(stage: .finalization)
+        _ = try requireConfiguredInference(stage: .processing)
 
         let requestID: UUID
         do {
@@ -447,14 +447,14 @@ extension EngineApplicationCore: EngineSessionHandling {
         } catch let error as SessionProcessingAdmissionError {
             guard case .busy(let message) = error else { throw error }
             throw EngineFailures.commandError(
-                .busy, message, stage: .finalization, sessionID: sessionID, recoveryAction: .retry
+                .busy, message, stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
         completions.register(requestID: requestID, terminalReplyClaim: context.claimTerminalReply)
         stateDidChange()
         return try await awaitCompletion(
-            requestID: requestID, sessionID: sessionID, kind: .finalization,
-            payload: payload, stage: .finalization
+            requestID: requestID, sessionID: sessionID, kind: .processing,
+            payload: payload, stage: .processing
         )
     }
 
@@ -533,7 +533,7 @@ extension EngineApplicationCore: EngineSessionHandling {
         case let .failed(message):
             throw EngineFailures.commandError(
                 .processingFailure, message, stage: stage, sessionID: sessionID,
-                recoveryAction: kind == .finalization ? .reprocess : .retryDecisions
+                recoveryAction: kind == .processing ? .reprocess : .retryDecisions
             )
         case .commandFailure(let error):
             throw error

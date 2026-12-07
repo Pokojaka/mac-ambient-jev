@@ -14,7 +14,7 @@ public sealed class EngineHarnessTests
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(30), Publication = TimeSpan.FromSeconds(180);
     private const string Transcript = "エンジンの受け入れテストです。";
     [Fact]
-    public async Task RecordingFinalizesPagesAndExportsIdenticalBundles()
+    public async Task RecordingCompletesPagesAndExportsIdenticalBundles()
     {
         var token = TestContext.Current.CancellationToken; var harness = HarnessPath();
         await using var test = TestWorkspace.Create();
@@ -27,7 +27,7 @@ public sealed class EngineHarnessTests
         var stop = Assert.IsType<EngineResult.RecordingStop>(await SendAsync(client,
             new EngineCommand.RecordingStop(new EngineSessionPayload(session)), token));
         Assert.Equal(session, stop.Result.SessionID);
-        await WaitFinalizedAsync(client, session, token); await AssertTranscriptAsync(client, session, token);
+        await WaitCompleteAsync(client, session, token); await AssertTranscriptAsync(client, session, token);
         var first = await ExportAsync(test, client, session, token); var second = await ExportAsync(test, client, session, token);
         Assert.Equal(first.DestinationPath, second.DestinationPath);
         foreach (var name in first.Names) Assert.Equal(first.Files[name], second.Files[name]);
@@ -97,7 +97,7 @@ public sealed class EngineHarnessTests
         var settings = Assert.IsType<EngineResult.SettingsGet>(await SendAsync(client, new EngineCommand.SettingsGet(new EngineEmptyPayload()), token));
         Assert.Equal(ExpectedSettings(), settings.Result.Settings);
         await WaitRecoveryAsync(client, token);
-        await WaitFinalizedAsync(client, session, token);
+        await WaitCompleteAsync(client, session, token);
         var catalog = await CatalogAsync(client, token);
         Assert.Equal(session, Assert.Single(catalog).SessionID);
         await AssertTranscriptAsync(client, session, token); await ShutdownAsync(child, client, token);
@@ -111,16 +111,16 @@ public sealed class EngineHarnessTests
         Assert.NotEqual(EnginePreparationPhase.Failed, state.Presentation.PreparationPhase);
         return state.Recovery == EngineRecoveryStatus.Completed && state.Queue.Length == 0;
     }, token);
-    private static Task WaitFinalizedAsync(EngineProcessClient client, string session, CancellationToken token) => PollUntilAsync(async cancellationToken =>
+    private static Task WaitCompleteAsync(EngineProcessClient client, string session, CancellationToken token) => PollUntilAsync(async cancellationToken =>
     {
         var catalog = await CatalogAsync(client, cancellationToken);
         Assert.True(catalog.Length <= 1, "The scenario catalog contains more than one session.");
         var match = catalog.SingleOrDefault();
         if (match is not null) Assert.Equal(session, match.SessionID);
         var state = await StateAsync(client, cancellationToken);
-        if (state.Recovery == EngineRecoveryStatus.Failed) Assert.Fail("Engine recovery failed while waiting for finalization.");
-        if (match?.Status == EngineSessionStatus.Failed) Assert.Fail($"Session finalization failed: {match.Error}");
-        return match?.Status == EngineSessionStatus.Finalized && state.Queue.Length == 0;
+        if (state.Recovery == EngineRecoveryStatus.Failed) Assert.Fail("Engine recovery failed while waiting for processing.");
+        if (match?.Status == EngineSessionStatus.Failed) Assert.Fail($"Session processing failed: {match.Error}");
+        return match?.Status == EngineSessionStatus.Complete && state.Queue.Length == 0;
     }, token);
     private static async Task PollUntilAsync(Func<CancellationToken, Task<bool>> condition, CancellationToken token)
     {

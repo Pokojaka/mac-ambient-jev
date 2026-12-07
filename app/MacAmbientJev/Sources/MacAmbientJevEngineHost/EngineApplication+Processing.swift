@@ -12,7 +12,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
             return text
         case let .activity(activity):
             switch activity {
-            case .finalizationPausedForHeat, .liveTranscriptionThermalSuspended:
+            case .processingPausedForHeat, .liveTranscriptionThermalSuspended:
                 preconditionFailure("Windows engine cannot present a thermal processor status")
             case .idle, .checkingMicrophone, .startingRecording, .importingAudio, .convertingTimeline,
                  .detectingSpeech, .preparingASR, .loadingASR, .asrBacklogged,
@@ -29,7 +29,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
         isShuttingDown || setupStatus != .ready
     }
 
-    /// Finalizing work waits in the queue's model hold until the models are prepared and no recording is active.
+    /// Processing work waits in the queue's model hold until the models are prepared and no recording is active.
     var modelsReady: Bool { modelsPrepared && recording.phase == .idle }
 
     func awaitIdleRelease() async {
@@ -57,7 +57,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
                 self.reportProgress(sessionID: sessionID, stage: .asr, completedUnits: segments.count)
                 if case let .partialFailure(message) = state {
                     self.report(EngineFailures.failure(
-                        code: .processingFailure, message: message, stage: .finalization, sessionID: sessionID,
+                        code: .processingFailure, message: message, stage: .processing, sessionID: sessionID,
                         severity: .warning, recoveryAction: .reprocess
                     ))
                 }
@@ -120,7 +120,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
             if item.holdReason == .paused {
                 completions.finish(requestID: item.requestID, with: .paused)
             }
-            if item.sessionID == watchedSessionID { watchedSessionIsFinal = false }
+            if item.sessionID == watchedSessionID { watchedSessionIsComplete = false }
         case let .heldForModels(item):
             presentation.processingState = .idle
             presentation.processingStatusText = ModelPreparationStatus.waitingForModelsText
@@ -128,10 +128,10 @@ extension EngineApplicationCore: SessionProcessingEffects {
                let error = modelPreparationError(sessionID: item.sessionID) {
                 completions.finish(requestID: item.requestID, with: error)
             }
-            if item.sessionID == watchedSessionID { watchedSessionIsFinal = false }
+            if item.sessionID == watchedSessionID { watchedSessionIsComplete = false }
         case let .began(item):
             presentation.processingState = .running
-            if item.kind != .decisionRetry, item.sessionID == watchedSessionID { watchedSessionIsFinal = false }
+            if item.kind != .decisionRetry, item.sessionID == watchedSessionID { watchedSessionIsComplete = false }
         case let .liveFailed(message):
             let notice = "ライブ文字起こしは停止しました: \(message)"
             addLiveFailureNotice(notice)
@@ -173,7 +173,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
                     guard let self else { return }
                     await self.transcriptDidPublish(sessionID: sessionID)
                 }
-                if sessionID == watchedSessionID { watchedSessionIsFinal = true }
+                if sessionID == watchedSessionID { watchedSessionIsComplete = true }
             }
         case .failed?:
             guard let result else {
@@ -188,7 +188,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
             }
             report(EngineFailures.failure(
                 code: .processingFailure, message: message,
-                stage: item.kind == .decisionRetry ? .decisions : .finalization, sessionID: sessionID,
+                stage: item.kind == .decisionRetry ? .decisions : .processing, sessionID: sessionID,
                 severity: .error, recoveryAction: item.kind == .decisionRetry ? .retryDecisions : .reprocess
             ))
         case .paused?, nil:
@@ -206,7 +206,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
         case UserFacingStatus.detectingSpeech.text: stage = .vad
         case UserFacingStatus.preparingASR.text, UserFacingStatus.loadingASR.text: stage = .loadingModels
         case UserFacingStatus.classifyingContent.text, UserFacingStatus.decisionDeferred.text: stage = .decisions
-        default: stage = .finalization
+        default: stage = .processing
         }
         reportProgress(sessionID: sessionID, stage: stage, completedUnits: 0)
     }

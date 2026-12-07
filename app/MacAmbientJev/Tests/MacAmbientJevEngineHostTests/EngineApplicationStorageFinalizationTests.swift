@@ -54,7 +54,7 @@ import MacAmbientJevTestSupport
         }
         let summary = try #require(page.sessions.first { $0.folderID == sessionURL.lastPathComponent })
         let expected = "録音の FLAC 化が終わっていないため書き出せません"
-        #expect(summary.status == .finalized)
+        #expect(summary.status == .complete)
         #expect(summary.statusText.contains(expected))
         #expect(!summary.canExport)
 

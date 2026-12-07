@@ -63,7 +63,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let capture = try #require(harness.capture.session)
         try await capture.appendSpeech(seconds: 2)
         try await harness.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        let finalized = try await harness.waitForSession(status: .finalized)
+        let finalized = try await harness.waitForSession(status: .complete)
         #expect(finalized.sessionID == started.sessionID)
         await harness.app.core.processingCoordinator.waitUntilIdle()
         let sessionID = try #require(UUID(uuidString: started.sessionID))
@@ -244,7 +244,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(listed.canReprocess)
         #expect(!listed.canRetryDecisions)
         #expect(listed.canExport)
-        #expect(listed.status == .finalized)
+        #expect(listed.status == .complete)
         #expect(listed.metadata == .readable(
             createdAt: manifest.createdAt.timeIntervalSince1970,
             source: .microphone,
@@ -397,7 +397,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(listed.error?.severity == .error)
         #expect(listed.error?.recoveryAction == .retry)
         #expect(listed.exportPath == nil)
-        #expect(listed.status == .finalized)
+        #expect(listed.status == .complete)
         #expect(listed.statusText == "文字起こしあり・判定を再試行")
         #expect(listed.metadata == .readable(
             createdAt: try SessionLayout(sessionURL: recorded.folder).loadManifest().createdAt.timeIntervalSince1970,

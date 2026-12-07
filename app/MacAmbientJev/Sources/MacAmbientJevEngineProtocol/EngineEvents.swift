@@ -47,9 +47,9 @@ public enum EngineResult: Codable, Equatable, Sendable {
     case diagnosticsGet(EngineDiagnosticsResult)
     case devicesList(EngineDevicesResult)
     case recordingStart(EngineSessionPayload)
-    /// Completion means capture stopped durably and finalization was queued, not that the transcript is final.
+    /// Completion means capture stopped durably and processing was queued, not that the transcript is complete.
     case recordingStop(EngineSessionPayload)
-    /// Completion means the retained import was queued for finalization, not that the transcript is final.
+    /// Completion means the retained import was queued for processing, not that the transcript is complete.
     case sessionImport(EngineSessionPayload)
     case sessionInspect(EngineSessionSummary)
     /// Completion is terminal: the requested reprocessing work has finished.

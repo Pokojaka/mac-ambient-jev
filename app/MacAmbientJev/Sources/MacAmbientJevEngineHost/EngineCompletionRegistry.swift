@@ -6,7 +6,7 @@ import MacAmbientJevPipeline
 @MainActor
 final class EngineCompletionRegistry {
     enum Kind: Equatable {
-        case finalization
+        case processing
         case decisionRetry
     }
 

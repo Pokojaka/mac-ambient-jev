@@ -68,7 +68,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
             reportReprocessingError("起動時の保存データの整理中は再処理できません")
             return
         }
-        if queuedFinalizationSessionIDs.contains(sessionID) {
+        if queuedProcessingSessionIDs.contains(sessionID) {
             let message = queueSnapshot.containsProcessing(sessionID)
                 ? "このセッションは処理待ち・保留中または実行中のため再処理できません"
                 : "このセッションのライブ文字起こし処理中は再処理できません"
@@ -156,7 +156,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     }
 
     /// Releases ASR sessions once the app is idle. Model loads, live recognition,
-    /// and finalization wait for a release in progress; the engines load their models again when next used.
+    /// and processing wait for a release in progress; the engines load their models again when next used.
     func releaseIdleResourcesIfIdle() {
         guard isIdleForRelease, idleReleaseTask == nil else { return }
         idleReleaseTask = Task { [weak self] in
@@ -282,9 +282,9 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         case .held(let item):
             clearProcessingSession(item.sessionID)
             processingState = .backlogged
-            processingStatusText = UserFacingStatus.finalizationPausedForHeat.text
+            processingStatusText = UserFacingStatus.processingPausedForHeat.text
             if displayedSessionID == item.sessionID {
-                transcriptViewModel.setStatus(UserFacingStatus.finalizationPausedForHeat.text)
+                transcriptViewModel.setStatus(UserFacingStatus.processingPausedForHeat.text)
             }
         case .heldForModels(let item):
             clearProcessingSession(item.sessionID)
@@ -299,7 +299,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
                 "ライブ文字起こしは停止しました: \(failure)"
         case .finished(let item, let result):
             if let result {
-                reportFailedFinalization(result)
+                reportFailedProcessing(result)
             }
             clearProcessingSession(item.sessionID)
         case .next:
@@ -317,7 +317,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     }
 
     /// A completed run that compaction or cleanup then failed is a failure the user must see.
-    private func reportFailedFinalization(_ result: SessionProcessingResult) {
+    private func reportFailedProcessing(_ result: SessionProcessingResult) {
         guard result.disposition == .failed, let message = result.message else { return }
         processingState = .partialFailure(message)
     }

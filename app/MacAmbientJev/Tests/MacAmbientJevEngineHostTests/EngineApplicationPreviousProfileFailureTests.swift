@@ -25,7 +25,7 @@ import MacAmbientJevEngineProtocol
         }
         try await #require(h.capture.session).appendSpeech(seconds: 2)
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         await h.app.core.processingCoordinator.waitUntilIdle()
 
         let failure = EngineAdapterError(

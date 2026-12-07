@@ -28,10 +28,10 @@ MAX_RECORD_BYTES = 1_048_576
 MAX_STDERR_BYTES = 65_536
 STDIO_TIMEOUT_SECONDS = 30.0
 SCENARIO_TIMEOUT_SECONDS = 240.0
-FINALIZATION_TIMEOUT_SECONDS = 180.0
+PROCESSING_TIMEOUT_SECONDS = 180.0
 FULL_MODEL_SCENARIO_TIMEOUT_SECONDS = 1_200.0
 FULL_MODEL_STDIO_TIMEOUT_SECONDS = 300.0
-FULL_MODEL_FINALIZATION_TIMEOUT_SECONDS = 600.0
+FULL_MODEL_PROCESSING_TIMEOUT_SECONDS = 600.0
 TRANSCRIPT_TEXT = "エンジンの受け入れテストです。"
 TRANSCRIPT_FILE = "[00:00] エンジンの受け入れテストです。\n"
 EXPECTED_SETTINGS: dict[str, Any] = {
@@ -836,7 +836,7 @@ def _wait_recording_state(child: EngineChild, session_id: str) -> dict[str, Any]
     return state
 
 
-def _wait_finalized(child: EngineChild, session_id: str, timeout: float) -> dict[str, Any]:
+def _wait_complete(child: EngineChild, session_id: str, timeout: float) -> dict[str, Any]:
     deadline = min(child.deadline, time.monotonic() + timeout)
     while True:
         rows = _list_sessions(child)
@@ -847,11 +847,11 @@ def _wait_finalized(child: EngineChild, session_id: str, timeout: float) -> dict
             row = matches[0]
             status = row.get("status")
             if status == "failed":
-                raise AcceptanceError(f"session finalization failed: {row!r}")
-            if status == "finalized":
+                raise AcceptanceError(f"session processing failed: {row!r}")
+            if status == "complete":
                 return row
         if time.monotonic() >= deadline:
-            raise AcceptanceError(f"session {session_id} did not finalize within {timeout:g}s; last catalog={rows!r}")
+            raise AcceptanceError(f"session {session_id} did not complete within {timeout:g}s; last catalog={rows!r}")
         time.sleep(min(0.25, deadline - time.monotonic()))
 
 
@@ -1283,11 +1283,11 @@ def run_audio_scenario(
         stop = child.call("recording.stop", {"session_id": session_id})
         if not isinstance(stop, dict) or stop.get("session_id") != session_id:
             raise AcceptanceError(f"recording.stop returned the wrong session: {stop!r}")
-        finalized = _wait_finalized(child, session_id, FINALIZATION_TIMEOUT_SECONDS)
-        session_dir = _paths_for_session(root, _required_folder_id(finalized, "finalized catalog row"))
+        complete_row = _wait_complete(child, session_id, PROCESSING_TIMEOUT_SECONDS)
+        session_dir = _paths_for_session(root, _required_folder_id(complete_row, "completed catalog row"))
         state = child.call_empty("state.get")
         if not isinstance(state, dict) or state.get("queue") != []:
-            raise AcceptanceError(f"processing queue was not empty after finalization: {state!r}")
+            raise AcceptanceError(f"processing queue was not empty after processing: {state!r}")
         retained = _validate_export_and_audio(
             child,
             session_dir,
@@ -1346,13 +1346,13 @@ def run_forced_kill_recovery(
             raise AcceptanceError(f"recovery hello returned an invalid state: {hello!r}")
         _read_settings(child)
         _wait_for_recovery(child)
-        finalized = _wait_finalized(child, session_id, FINALIZATION_TIMEOUT_SECONDS)
+        complete_row = _wait_complete(child, session_id, PROCESSING_TIMEOUT_SECONDS)
         catalog = _list_sessions(child)
         if len(catalog) != 1 or catalog[0].get("session_id") != session_id:
             raise AcceptanceError(f"recovery must preserve exactly the original session, got {catalog!r}")
-        if finalized.get("session_id") != session_id:
-            raise AcceptanceError(f"recovery finalized a different session: {finalized!r}")
-        session_dir = _paths_for_session(root, _required_folder_id(finalized, "finalized catalog row"))
+        if complete_row.get("session_id") != session_id:
+            raise AcceptanceError(f"recovery completed a different session: {complete_row!r}")
+        session_dir = _paths_for_session(root, _required_folder_id(complete_row, "completed catalog row"))
         if session_dir.name != folder_id:
             raise AcceptanceError(f"recovery changed session folder_id from {folder_id!r} to {session_dir.name!r}")
         retained = _validate_export_and_audio(
@@ -1972,11 +1972,11 @@ def run_full_model_scenario(
         stop = child.call("recording.stop", {"session_id": session_id})
         if not isinstance(stop, dict) or stop.get("session_id") != session_id:
             raise AcceptanceError(f"{label}: recording.stop returned the wrong session: {stop!r}")
-        finalized = _wait_finalized(child, session_id, FULL_MODEL_FINALIZATION_TIMEOUT_SECONDS)
-        engine_session_dir = _paths_for_session(root, _required_folder_id(finalized, f"{label} finalized catalog row"))
+        complete_row = _wait_complete(child, session_id, FULL_MODEL_PROCESSING_TIMEOUT_SECONDS)
+        engine_session_dir = _paths_for_session(root, _required_folder_id(complete_row, f"{label} completed catalog row"))
         state = child.call_empty("state.get")
         if not isinstance(state, dict) or state.get("queue") != []:
-            raise AcceptanceError(f"{label}: processing queue was not empty after finalization: {state!r}")
+            raise AcceptanceError(f"{label}: processing queue was not empty after processing: {state!r}")
         transcript_rows = _read_transcript_rows(child, session_id)
         retained = _validate_speech_flac_file(
             engine_session_dir / "audio" / "recording.flac", source_frames, rate,

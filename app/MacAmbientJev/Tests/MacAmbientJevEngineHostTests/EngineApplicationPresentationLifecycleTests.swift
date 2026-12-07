@@ -413,7 +413,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
         try await first.livePollingSleep.waitUntilEntered()
         try await first.shutdown()
         let stopped = try await first.currentState()
-        #expect(stopped.presentation.processingStatusText != UserFacingStatus.finalizationPausedForHeat.text)
+        #expect(stopped.presentation.processingStatusText != UserFacingStatus.processingPausedForHeat.text)
 
         let modelGate = LifecycleContinuationGate()
         let second = try EngineApplicationPresentationLifecycleFixture(
@@ -708,7 +708,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
 
         try await fixture.shutdown()
         let shutdownState = try await fixture.currentState()
-        #expect(shutdownState.presentation.processingStatusText != UserFacingStatus.finalizationPausedForHeat.text)
+        #expect(shutdownState.presentation.processingStatusText != UserFacingStatus.processingPausedForHeat.text)
         #expect(shutdownState.presentation.processingStatusText?.contains("発熱") == false)
     }
 }

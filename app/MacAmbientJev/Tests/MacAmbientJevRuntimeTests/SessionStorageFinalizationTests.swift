@@ -411,7 +411,7 @@ func aCleanupFailureDuringAPauseStaysPausedAndReportsTheCleanupError() async thr
 
     #expect(result.disposition == .paused)
     let message = try #require(result.message)
-    #expect(message.contains(UserFacingStatus.finalizationPausedForHeat.text))
+    #expect(message.contains(UserFacingStatus.processingPausedForHeat.text))
     #expect(message.contains("音声の一時ファイルを削除できませんでした: "))
     #expect(await recorder.statuses.last == message)
     let metadata = try #require(try ProcessingMetadataStore(sessionURL: fixture.layout.sessionURL).load())

@@ -375,7 +375,7 @@ private final class DecisionRetryFailureApplicationHarness {
                 if case let .sessionImport(imported) = importResult { return imported }
                 return nil
             }())
-            let finalized = try await harness.waitForSession(status: .finalized)
+            let finalized = try await harness.waitForSession(status: .complete)
             #expect(finalized.sessionID == imported.sessionID)
 
             let sessionURL = harness.paths.sessionsRoot.appending(path: finalized.folderID, directoryHint: .isDirectory)
@@ -537,7 +537,7 @@ private final class DecisionRetryFailureApplicationHarness {
                 if case let .sessionImport(imported) = importResult { return imported }
                 return nil
             }())
-            let finalized = try await harness.waitForSession(status: .finalized)
+            let finalized = try await harness.waitForSession(status: .complete)
             #expect(finalized.sessionID == imported.sessionID)
 
             let sessionURL = harness.paths.sessionsRoot.appending(path: finalized.folderID, directoryHint: .isDirectory)
@@ -877,7 +877,7 @@ private final class DecisionRetryFailureApplicationHarness {
             if case let .sessionImport(imported) = importResult { return imported }
             return nil
         }())
-        let finalized = try await harness.waitForSession(status: .finalized)
+        let finalized = try await harness.waitForSession(status: .complete)
         #expect(finalized.sessionID == imported.sessionID)
 
         let sessionURL = harness.paths.sessionsRoot.appending(

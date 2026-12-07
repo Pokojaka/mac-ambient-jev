@@ -258,7 +258,7 @@ enum EngineTranscriptProjection {
         guard bytes <= EngineCodec.maxRowBytes else {
             let message = "文字起こし行「\(row.rowID)」が大きすぎます（\(bytes) バイト、上限 \(EngineCodec.maxRowBytes) バイト）"
             throw EngineFailures.commandError(
-                .rowTooLarge, message, stage: .finalization, recoveryAction: .inspectSession,
+                .rowTooLarge, message, stage: .processing, recoveryAction: .inspectSession,
                 details: [EngineFailures.detail(domain: "transcript", code: "row_too_large", message: message)]
             )
         }

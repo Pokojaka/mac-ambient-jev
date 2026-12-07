@@ -37,7 +37,7 @@ public enum EngineStage: String, Codable, CaseIterable, Equatable, Sendable {
     case vad
     case asr
     case decisions
-    case finalization
+    case processing
     case exporting = "export"
     case shutdown
     case protocolValidation = "protocol"
@@ -95,8 +95,8 @@ public enum EngineRecoveryAction: String, Codable, CaseIterable, Equatable, Send
 public enum EngineScreen: String, Codable, CaseIterable, Equatable, Sendable {
     case idle
     case live
-    case finalizing
-    case finalized
+    case processing
+    case complete
 }
 
 public enum EngineSetupStatus: String, Codable, CaseIterable, Equatable, Sendable {
@@ -128,7 +128,7 @@ public enum EngineSessionStatus: String, Codable, CaseIterable, Equatable, Senda
     case recording
     case queued
     case processing
-    case finalized
+    case complete
     case failed
 }
 

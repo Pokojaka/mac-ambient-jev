@@ -175,7 +175,7 @@ private func makeSummaries(count: Int, repeatedTextCount: Int) throws -> [Engine
         return try EngineSessionSummary(
             folderID: "folder-\(index)",
             sessionID: "session-\(index)",
-            status: .finalized,
+            status: .complete,
             error: nil,
             displayName: "\(variant)-\(repeatedText)-\(variant)",
             statusText: "完了 \(variant)",

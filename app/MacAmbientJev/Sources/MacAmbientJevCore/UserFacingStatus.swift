@@ -13,7 +13,7 @@ public enum UserFacingStatus: Sendable, Equatable {
     case liveTranscriptionThermalSuspended
     case classifyingContent
     case decisionDeferred
-    case finalizationPausedForHeat
+    case processingPausedForHeat
 
     public var text: String {
         switch self {
@@ -41,7 +41,7 @@ public enum UserFacingStatus: Sendable, Equatable {
             return "発話文の境界と優先度を判定しています"
         case .decisionDeferred:
             return "発話文の判定を保留しました"
-        case .finalizationPausedForHeat:
+        case .processingPausedForHeat:
             return "発熱のため残りの処理を一時停止中"
         }
     }

@@ -351,7 +351,7 @@ struct EngineApplicationDiagnosticsTests {
             ) else {
                 throw DiagnosticsTestError.unexpectedResult
             }
-            let finalized = try await harness.waitForSession(status: .finalized)
+            let finalized = try await harness.waitForSession(status: .complete)
             #expect(finalized.sessionID == imported.sessionID)
 
             let sessionURL = harness.paths.sessionsRoot.appending(
@@ -400,7 +400,7 @@ struct EngineApplicationDiagnosticsTests {
             ) else {
                 throw DiagnosticsTestError.unexpectedResult
             }
-            let finalized = try await harness.waitForSession(status: .finalized)
+            let finalized = try await harness.waitForSession(status: .complete)
             #expect(finalized.sessionID == imported.sessionID)
 
             let sessionURL = harness.paths.sessionsRoot.appending(

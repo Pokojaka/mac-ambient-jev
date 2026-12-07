@@ -276,14 +276,14 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             try await gate.waitUntilEntered()
             // The failed live VAD flush retires the worker, so finalization can finish while ASR is still blocked.
             try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-            let finalized = try await h.waitForSession(status: .finalized)
+            let finalized = try await h.waitForSession(status: .complete)
             #expect(finalized.sessionID == started.sessionID)
             await h.app.core.processingCoordinator.waitUntilIdle()
             await h.transport.drain()
             let busy = try #require(h.outputs.compactMap { output -> EngineState? in
                 if case let .state(state) = output.event { state } else { nil }
             }.last)
-            #expect(busy.presentation.recordingStartDisabledReason == "文字起こしの確定処理中は録音を開始できません" && busy.queue.isEmpty && busy.recording == nil)
+            #expect(busy.presentation.recordingStartDisabledReason == "残りを処理している間は録音を開始できません" && busy.queue.isEmpty && busy.recording == nil)
         } catch {
             await gate.release()
             _ = try? await h.shutdown()
@@ -322,7 +322,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             Issue.record("session.import did not return a session")
             return
         }
-        _ = try await h.waitForSession(status: .finalized)
+        _ = try await h.waitForSession(status: .complete)
         await h.app.core.processingCoordinator.waitUntilIdle()
 
         let probe = RPCCompletionProbe()
