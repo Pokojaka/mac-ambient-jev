@@ -101,7 +101,9 @@ final class RecordingFinishEffectsFake: RecordingFinishEffects, LiveTranscriptio
         onRecordingDidFinish?()
         switch outcome {
         case .saved: orderLog.append("finish.saved")
-        case .failed: orderLog.append("finish.failed")
+        case .failed:
+            let vadWasReset = state.vadFailureText == nil && state.vadSegmentCount == 0
+            orderLog.append("finish.failed.\(vadWasReset ? "vad-reset" : "vad-retained")")
         }
     }
     func refreshSavedSessions() {
@@ -201,14 +203,10 @@ actor FinishTestExecutor: LiveTranscriptionExecuting, SessionProcessingExecuting
         cancelCount += 1
         let state = self.state
         let id = self.sessionID
-        let (queueWasClean, vadWasReset) = await MainActor.run {
-            (
-                state.pendingSegmentCount(sessionID: id) == 0 && state.failure(sessionID: id) == nil,
-                state.vadFailureText == nil && state.vadSegmentCount == 0
-            )
+        let queueWasClean = await MainActor.run {
+            state.pendingSegmentCount(sessionID: id) == 0 && state.failure(sessionID: id) == nil
         }
-        let vadStatus = vadWasReset ? "vad-reset" : "vad-retained"
-        orderLog.append("live.cancel.\(queueWasClean ? "queue-clean" : "queue-dirty").\(vadStatus)")
+        orderLog.append("live.cancel.\(queueWasClean ? "queue-clean" : "queue-dirty")")
     }
     func processSession(
         sessionID: UUID, pacingMode: ASRPacingMode,
@@ -444,7 +442,7 @@ func writerFailureKeepsDurablePrefixAndOrdersCleanupBeforeRejectProcessing() asy
         #expect(await fixture.executor.counts().cancellations == 1)
         #expect(fixture.orderLog.events == [
             "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
-            "capture.stopped:7", "live.cancel.queue-clean.vad-reset", "finish.failed",
+            "capture.stopped:7", "live.cancel.queue-clean", "finish.failed.vad-reset",
             "enqueue.process.reject", "refresh"
         ])
         try expectQueuedProcess(fixture.effects, sessionID: sessionID)
@@ -485,7 +483,7 @@ func cancelledVADFinishDiscardsLiveQueueBeforeFullProcessing() async throws {
     #expect(fixture.orderLog.events == [
         "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
         "capture.stopped:2", "live.seal", "vad.finish:64000", "finish.saved",
-        "live.cancel.queue-clean.vad-reset", "enqueue.process.reject"
+        "live.cancel.queue-clean", "enqueue.process.reject"
     ])
     #expect(fixture.state.pendingSegmentCount(sessionID: sessionID) == 0)
     #expect(fixture.state.vadFailureText == nil)
@@ -554,7 +552,7 @@ func captureStopFailureCleansUpAndReleasesIdleResourcesWithConditionalRefresh() 
         #expect(await fixture.executor.counts().cancellations == 1)
         var expectedEvents = [
             "live.started", "live.start", "poll.entered", "poll.cancelled", "capture.stop",
-            "live.cancel.queue-clean.vad-reset", "finish.failed"
+            "live.cancel.queue-clean", "finish.failed.vad-reset"
         ]
         if incoming != nil { expectedEvents.append("refresh") }
         expectedEvents.append("releaseIdle")
