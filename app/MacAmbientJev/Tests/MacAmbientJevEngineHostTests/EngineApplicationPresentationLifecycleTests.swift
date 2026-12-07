@@ -653,7 +653,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
         #expect(next.presentation.processingStatusText == "次の文字起こし処理を開始します")
 
         let heldItem = ProcessingQueueItemSummary(
-            requestID: UUID(), sessionID: sessionID, kind: .finalization, holdReason: .paused
+            requestID: UUID(), sessionID: sessionID, kind: .processing, holdReason: .paused
         )
         let beforeHeld = try await fixture.currentState()
         fixture.app.core.processingDidChange(.held(heldItem))
@@ -690,7 +690,7 @@ private struct LifecycleScanFailure: Error, LocalizedError {
             state.presentation.processingIndicator == .complete
         }
         let cleanupFailure = "文字起こしは完了しましたが、後処理に失敗しました"
-        let item = ProcessingQueueItemSummary(requestID: UUID(), sessionID: sessionID, kind: .finalization, holdReason: nil)
+        let item = ProcessingQueueItemSummary(requestID: UUID(), sessionID: sessionID, kind: .processing, holdReason: nil)
         let beforeFinished = try await fixture.currentState()
         fixture.app.core.processingDidChange(.finished(
             item,

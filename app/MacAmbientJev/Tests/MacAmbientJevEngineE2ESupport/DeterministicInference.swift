@@ -100,7 +100,7 @@ private struct DeterministicSessionVAD: SessionVADSegmenter {
 }
 
 /// The one segment both VADs report for a recording: all of its audio is speech. A live VAD that
-/// reported none would make a stop that keeps the live worker finalize an empty transcript.
+/// reported none would make a stop that keeps the live worker end with an empty transcript.
 private func deterministicSegments(runID: String, frameCount: Int64) -> [SegmentReference] {
     guard frameCount > 0 else { return [] }
     return [SegmentReference(

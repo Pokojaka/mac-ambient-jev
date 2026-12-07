@@ -646,7 +646,7 @@ func liveASRKeepsWaitingForCoolingAfterStop() async throws {
 
     await coordinator.enqueue(sessionID: sessionID, segments: batch, checkpoint: checkpoint)
     await secondRecheck.waitUntilEntered()
-    // After stop the worker still waits for heat with no inference, and a finalization is told so
+    // After stop the worker still waits for heat with no inference, and processing is told so
     // instead of waiting behind it.
     #expect(await processor.processingRecords().isEmpty)
     #expect(await coordinator.waitForDrain(sessionID: sessionID) == .suspendedForCooling)

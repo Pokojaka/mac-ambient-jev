@@ -54,7 +54,7 @@ private final class ReplacementGenerationBinding: @unchecked Sendable {
     }
 }
 
-public struct SessionFinalizationPolicy: Sendable, Equatable {
+public struct SessionProcessingPolicy: Sendable, Equatable {
     private enum State: Sendable {
         case reject
         case replacement(ReplacementGenerationBinding)
@@ -66,13 +66,13 @@ public struct SessionFinalizationPolicy: Sendable, Equatable {
         self.state = state
     }
 
-    public static let reject = SessionFinalizationPolicy(state: .reject)
+    public static let reject = SessionProcessingPolicy(state: .reject)
 
-    fileprivate static func admittedReplacement() -> SessionFinalizationPolicy {
-        SessionFinalizationPolicy(state: .replacement(ReplacementGenerationBinding()))
+    fileprivate static func admittedReplacement() -> SessionProcessingPolicy {
+        SessionProcessingPolicy(state: .replacement(ReplacementGenerationBinding()))
     }
 
-    public static func == (lhs: SessionFinalizationPolicy, rhs: SessionFinalizationPolicy) -> Bool {
+    public static func == (lhs: SessionProcessingPolicy, rhs: SessionProcessingPolicy) -> Bool {
         switch (lhs.state, rhs.state) {
         case (.reject, .reject): true
         case (.replacement(let left), .replacement(let right)):
@@ -131,8 +131,8 @@ public enum SessionProcessingQueueError: Error, LocalizedError, Equatable {
 }
 
 public enum PendingProcessing: Sendable {
-    case finalize(
-        requestID: UUID = UUID(), sessionID: UUID, metadataPolicy: SessionFinalizationPolicy
+    case process(
+        requestID: UUID = UUID(), sessionID: UUID, metadataPolicy: SessionProcessingPolicy
     )
     case retryContentPriority(
         requestID: UUID = UUID(),
@@ -143,7 +143,7 @@ public enum PendingProcessing: Sendable {
 
     public var requestID: UUID {
         switch self {
-        case .finalize(let requestID, _, _),
+        case .process(let requestID, _, _),
              .retryContentPriority(let requestID, _, _, _):
             requestID
         }
@@ -151,15 +151,15 @@ public enum PendingProcessing: Sendable {
 
     public var sessionID: UUID {
         switch self {
-        case .finalize(_, let sessionID, _),
+        case .process(_, let sessionID, _),
              .retryContentPriority(_, let sessionID, _, _):
             sessionID
         }
     }
 
-    public var finalizesTranscript: Bool {
+    public var processesSession: Bool {
         switch self {
-        case .finalize:
+        case .process:
             true
         case .retryContentPriority:
             false
@@ -167,7 +167,7 @@ public enum PendingProcessing: Sendable {
     }
 
     var isReplacement: Bool {
-        guard case .finalize(_, _, let policy) = self else { return false }
+        guard case .process(_, _, let policy) = self else { return false }
         return policy.isReplacement
     }
 
@@ -194,7 +194,7 @@ public enum ProcessingRequestHold: Sendable, Equatable {
 }
 
 public enum ProcessingRequestKind: Sendable, Equatable {
-    case finalization
+    case processing
     case replacement
     case decisionRetry
 }
@@ -244,22 +244,22 @@ public struct ProcessingQueueSnapshot: Sendable, Equatable {
 struct SessionProcessingQueue: Sendable {
     private(set) var pending: [PendingProcessing] = []
     private(set) var held: [(request: PendingProcessing, reason: ProcessingHoldReason)] = []
-    /// Finalizing work that waits for the models to be fetched, verified and loaded.
+    /// Processing work that waits for the models to be fetched, verified and loaded.
     private(set) var modelHeld: [PendingProcessing] = []
     private(set) var currentSessionID: UUID?
     private(set) var isMaintainingStorage = false
     private(set) var recoveryClaimedSessionIDs: Set<UUID> = []
     private var currentRequest: PendingProcessing?
     private var terminalRequestIDs: Set<UUID> = []
-    private var finalizationGate = SavedSessionReprocessGate()
+    private var processingGate = SavedSessionReprocessGate()
 
     init() {}
 
     func summary(for request: PendingProcessing, holdReason: ProcessingRequestHold?) -> ProcessingQueueItemSummary {
         let kind: ProcessingRequestKind = if request.isReplacement {
             .replacement
-        } else if request.finalizesTranscript {
-            .finalization
+        } else if request.processesSession {
+            .processing
         } else {
             .decisionRetry
         }
@@ -299,10 +299,10 @@ struct SessionProcessingQueue: Sendable {
         modelHeld.map { summary(for: $0, holdReason: .models) }
     }
 
-    var claimedSessionIDs: Set<UUID> { finalizationGate.sessionIDs }
+    var claimedSessionIDs: Set<UUID> { processingGate.sessionIDs }
 
     var sessionIDs: Set<UUID> {
-        finalizationGate.sessionIDs
+        processingGate.sessionIDs
             .union(recoveryClaimedSessionIDs)
             .union(liveProjectionSessionIDs)
     }
@@ -334,7 +334,7 @@ struct SessionProcessingQueue: Sendable {
     }
 
     func containsQueuedWork(_ id: UUID) -> Bool {
-        finalizationGate.sessionIDs.contains(id)
+        processingGate.sessionIDs.contains(id)
             || currentSessionID == id
             || pending.contains { $0.sessionID == id }
             || held.contains { $0.request.sessionID == id }
@@ -352,22 +352,22 @@ struct SessionProcessingQueue: Sendable {
 
     @discardableResult
     mutating func claimReprocessing(_ id: UUID) -> Bool {
-        finalizationGate.claim(id)
+        processingGate.claim(id)
     }
 
     /// The only constructor for replacement work; admission and insertion share this queue mutation.
     @discardableResult
     mutating func enqueueAdmittedReplacement(sessionID: UUID) -> UUID? {
-        guard !containsProcessing(sessionID), finalizationGate.claim(sessionID) else { return nil }
+        guard !containsProcessing(sessionID), processingGate.claim(sessionID) else { return nil }
         let requestID = UUID()
-        pending.append(.finalize(
+        pending.append(.process(
             requestID: requestID, sessionID: sessionID, metadataPolicy: .admittedReplacement()
         ))
         return requestID
     }
 
     mutating func releaseReprocessing(_ id: UUID) {
-        finalizationGate.release(id)
+        processingGate.release(id)
     }
 
     mutating func claimRecovery(_ ids: Set<UUID>) {
@@ -465,11 +465,11 @@ struct SessionProcessingQueue: Sendable {
         return true
     }
 
-    /// Moves a thermally held finalization back to the front of `pending`, so it is decided again now.
+    /// Moves a thermally held processing back to the front of `pending`, so it is decided again now.
     @discardableResult
-    mutating func wakeHeldFinalization(sessionID: UUID) -> Bool {
+    mutating func wakeHeldProcessing(sessionID: UUID) -> Bool {
         guard let index = held.firstIndex(where: {
-            $0.reason == .inference(.thermal) && $0.request.finalizesTranscript && $0.request.sessionID == sessionID
+            $0.reason == .inference(.thermal) && $0.request.processesSession && $0.request.sessionID == sessionID
         }) else { return false }
         pending.insert(held.remove(at: index).request, at: 0)
         return true

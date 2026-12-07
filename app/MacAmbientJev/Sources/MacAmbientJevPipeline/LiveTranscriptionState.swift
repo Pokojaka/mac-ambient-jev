@@ -41,7 +41,7 @@ public final class LiveTranscriptionState {
     }
 
     /// Drops the queued batches without recording a failure. Their segments stay registered, so
-    /// finalization recognizes them.
+    /// processing recognizes them.
     public func discardQueued(sessionID: UUID) {
         queues[sessionID] = []
     }

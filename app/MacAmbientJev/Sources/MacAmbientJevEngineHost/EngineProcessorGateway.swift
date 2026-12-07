@@ -66,7 +66,7 @@ final class EngineProcessorGateway: SessionProcessingExecuting, LiveTranscriptio
         pacingMode: ASRPacingMode,
         shouldPause: @escaping NativeSessionProcessor.PauseCheck,
         onPhase: @escaping NativeSessionProcessor.PhaseHandler,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         onStatus: @escaping NativeSessionProcessor.StatusHandler,
         onUpdate: @escaping NativeSessionProcessor.UpdateHandler,
         onGenerationOpened: @escaping NativeSessionProcessor.GenerationOpenedHandler

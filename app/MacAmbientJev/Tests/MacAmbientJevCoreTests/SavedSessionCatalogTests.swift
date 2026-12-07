@@ -212,7 +212,7 @@ func corruptProcessingMetadataIsReportedButIntactAudioStaysReprocessable() throw
 }
 
 @Test
-func catalogSummaryShowsFinalizationStateAndActiveTranscript() async throws {
+func catalogSummaryShowsProcessingStateAndActiveTranscript() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -231,7 +231,7 @@ func catalogSummaryShowsFinalizationStateAndActiveTranscript() async throws {
 }
 
 @Test
-func catalogReportsHeatPausedFinalizationAsPaused() async throws {
+func catalogReportsHeatPausedProcessingAsPaused() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -305,7 +305,7 @@ private func writeCatalogSession(
 }
 
 @Test
-func catalogReportsPendingClassificationAfterLocalFinalization() async throws {
+func catalogReportsPendingClassificationAfterLocalProcessing() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -351,11 +351,11 @@ struct EngineApplicationDiagnosticsTests {
             ) else {
                 throw DiagnosticsTestError.unexpectedResult
             }
-            let finalized = try await harness.waitForSession(status: .complete)
-            #expect(finalized.sessionID == imported.sessionID)
+            let processed = try await harness.waitForSession(status: .complete)
+            #expect(processed.sessionID == imported.sessionID)
 
             let sessionURL = harness.paths.sessionsRoot.appending(
-                path: finalized.folderID, directoryHint: .isDirectory
+                path: processed.folderID, directoryHint: .isDirectory
             )
             let pending = try pendingDecisions(sessionURL: sessionURL)
             #expect(pending.boundarySegments.isEmpty)
@@ -400,11 +400,11 @@ struct EngineApplicationDiagnosticsTests {
             ) else {
                 throw DiagnosticsTestError.unexpectedResult
             }
-            let finalized = try await harness.waitForSession(status: .complete)
-            #expect(finalized.sessionID == imported.sessionID)
+            let processed = try await harness.waitForSession(status: .complete)
+            #expect(processed.sessionID == imported.sessionID)
 
             let sessionURL = harness.paths.sessionsRoot.appending(
-                path: finalized.folderID, directoryHint: .isDirectory
+                path: processed.folderID, directoryHint: .isDirectory
             )
             let pending = try pendingDecisions(sessionURL: sessionURL)
             #expect(pending.boundarySegments.count == 1)

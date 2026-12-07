@@ -125,7 +125,7 @@ import MacAmbientJevEngineProtocol
         #expect(error.sessionID == EngineFailures.wireID(sessionID))
     }
     @Test(.timeLimit(.minutes(10)))
-    func failedRecordingStartResumesUnclaimedModelHeldFinalization() async throws {
+    func failedRecordingStartResumesUnclaimedModelHeldProcessing() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let prepareGate = EngineApplicationTestGate()
@@ -155,7 +155,7 @@ import MacAmbientJevEngineProtocol
         )
         await prepareGate.waitUntilSuspended()
 
-        let input = root.appending(path: "model-held-finalization.wav")
+        let input = root.appending(path: "model-held-processing.wav")
         try Data("fake wav".utf8).write(to: input)
         let imported = try await app.core.importSession(
             try EngineImportPayload(inputPath: input.path), context: importContext

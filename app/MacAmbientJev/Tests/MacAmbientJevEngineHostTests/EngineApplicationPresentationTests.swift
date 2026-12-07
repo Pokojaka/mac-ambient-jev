@@ -74,7 +74,7 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         })
     }
 
-    private func waitForFinalizedRecording(
+    private func waitForProcessedRecording(
         in h: ApplicationHarness,
         after revision: UInt64
     ) async throws -> EngineState {
@@ -190,17 +190,17 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         #expect(repeatedPollState.presentation.audioGapText == "音声の欠落: 2 回")
 
         try await appendSpeech(in: h, seconds: 2)
-        let beforeFinalization = try await h.state()
+        let beforeProcessing = try await h.state()
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.id)\"}")
         let stoppedState = try await h.state()
         #expect(stoppedState.recording == nil)
         #expect(!stoppedState.presentation.silenceWarningActive)
         #expect(stoppedState.presentation.silenceWarningText == nil)
         #expect(stoppedState.presentation.audioGapText == nil)
-        let finalized = try await waitForFinalizedRecording(in: h, after: beforeFinalization.revision.value)
-        #expect(finalized.presentation.silenceWarningText == nil)
-        #expect(finalized.presentation.audioGapText == nil)
-        #expect(finalized.failures.isEmpty)
+        let processed = try await waitForProcessedRecording(in: h, after: beforeProcessing.revision.value)
+        #expect(processed.presentation.silenceWarningText == nil)
+        #expect(processed.presentation.audioGapText == nil)
+        #expect(processed.failures.isEmpty)
         #expect(try h.outputs.allSatisfy { output in
             if case .error = output.event { return false }
             return true
@@ -224,14 +224,14 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         #expect(afterOldCallbacks.presentation.silenceWarningText == nil)
 
         try await appendSpeech(in: h, seconds: 2)
-        let beforeSecondFinalization = try await h.state()
+        let beforeSecondProcessing = try await h.state()
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(next.id)\"}")
-        _ = try await waitForFinalizedRecording(in: h, after: beforeSecondFinalization.revision.value)
+        _ = try await waitForProcessedRecording(in: h, after: beforeSecondProcessing.revision.value)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
     @Test("recording presentation uses native save and completion statuses")
-    func recordingAndFinalizationPresentation() async throws {
+    func recordingAndProcessingPresentation() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { removeTestRoot(root) }
         let h = try await preparedHarness(root: root)
@@ -240,16 +240,16 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         #expect(recordingState.presentation.recordingStatusText == "マイクを録音中")
 
         try await appendSpeech(in: h, seconds: 2)
-        let beforeFinalization = try await h.state()
+        let beforeProcessing = try await h.state()
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.id)\"}")
         let savedState = try await h.state()
         #expect(savedState.recording == nil)
         #expect(savedState.presentation.recordingStatusText == "録音を保存しました（00:02・発話 1区間）")
 
-        let finalized = try await waitForFinalizedRecording(in: h, after: beforeFinalization.revision.value)
-        #expect(finalized.presentation.processingIndicator == .complete)
-        #expect(finalized.presentation.processingStatusText == "文字起こしが完了しました（1区間）")
-        #expect(finalized.failures.isEmpty)
+        let processed = try await waitForProcessedRecording(in: h, after: beforeProcessing.revision.value)
+        #expect(processed.presentation.processingIndicator == .complete)
+        #expect(processed.presentation.processingStatusText == "文字起こしが完了しました（1区間）")
+        #expect(processed.failures.isEmpty)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
@@ -278,7 +278,7 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         try await appendSpeech(in: h, seconds: 2)
         let beforeStop = try await h.state()
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.id)\"}")
-        _ = try await waitForFinalizedRecording(in: h, after: beforeStop.revision.value)
+        _ = try await waitForProcessedRecording(in: h, after: beforeStop.revision.value)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
@@ -376,7 +376,7 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         let stoppedState = try await h.state()
         #expect(stoppedState.recording == nil)
         #expect(stoppedState.presentation.liveFailureNotices == cappedNotices)
-        _ = try await waitForFinalizedRecording(in: h, after: beforeStop.revision.value)
+        _ = try await waitForProcessedRecording(in: h, after: beforeStop.revision.value)
 
         let next = try await startRecording(in: h, source: .microphone)
         let nextState = try await h.state()
@@ -388,7 +388,7 @@ private struct AmplePresentationCaptureDiskSpace: CaptureDiskSpaceProviding {
         try await appendSpeech(in: h, seconds: 2)
         let beforeSecondStop = try await h.state()
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(next.id)\"}")
-        _ = try await waitForFinalizedRecording(in: h, after: beforeSecondStop.revision.value)
+        _ = try await waitForProcessedRecording(in: h, after: beforeSecondStop.revision.value)
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 }

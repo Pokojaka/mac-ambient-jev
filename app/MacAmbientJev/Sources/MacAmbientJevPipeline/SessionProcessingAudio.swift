@@ -28,7 +28,7 @@ public struct SessionProcessingAudio: SessionProcessingAudioHandling {
         self.compactionOperation = compactionOperation
     }
 
-    /// An import is read only through the timeline built for this run, which finalization removes.
+    /// An import is read only through the timeline built for this run, which processing removes.
     public func open(
         _ source: SessionAudioSource,
         layout: SessionLayout,

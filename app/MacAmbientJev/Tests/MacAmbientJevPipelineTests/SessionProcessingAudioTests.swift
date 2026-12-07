@@ -480,7 +480,7 @@ struct SessionProcessingAudioTests {
             try await eventWriter.append(EventDraft(
                 eventType: "segment.created",
                 sessionID: UUID(),
-                segmentationRunID: "seg_finalized",
+                segmentationRunID: "seg_processed",
                 segmentID: "segment_000001",
                 sourceStartFrame: 0,
                 sourceEndFrame: Int64(samples.count),

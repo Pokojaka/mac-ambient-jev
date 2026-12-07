@@ -38,7 +38,7 @@ public final class ModelPreparer {
 
     public var isRunning: Bool { runTask != nil }
 
-    /// The automatic trigger: recording start and queued finalization. It starts a run only when
+    /// The automatic trigger: recording start and queued processing. It starts a run only when
     /// none is running, the models are not ready, and no run has failed since the last `retry`.
     public func ensurePrepared(after earlierRelease: Task<Void, Never>?) {
         guard !failedSinceRetry else { return }

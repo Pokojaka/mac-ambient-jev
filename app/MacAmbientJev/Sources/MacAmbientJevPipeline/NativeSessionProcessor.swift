@@ -121,7 +121,7 @@ public actor NativeSessionProcessor {
     private var liveContentPrioritySessions: [UUID: LiveContentPrioritySession] = [:]
     private var startingLiveSessions: Set<UUID> = []
     private var liveStartupWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    private var activeFinalizations: Set<UUID> = []
+    private var activeProcessingRuns: Set<UUID> = []
     private var activeDecisionRetries: Set<UUID> = []
 
     public init(
@@ -158,7 +158,7 @@ public actor NativeSessionProcessor {
         sampleRate: Double,
         onGenerationOpened: @escaping GenerationOpenedHandler
     ) async throws -> String {
-        guard !activeFinalizations.contains(sessionID), !activeDecisionRetries.contains(sessionID),
+        guard !activeProcessingRuns.contains(sessionID), !activeDecisionRetries.contains(sessionID),
               !liveASRSessions.keys.contains(sessionID), !liveContentPrioritySessions.keys.contains(sessionID),
               startingLiveSessions.insert(sessionID).inserted else {
             throw NativeSessionProcessorError.sessionProcessingInProgress
@@ -193,21 +193,21 @@ public actor NativeSessionProcessor {
 
     @discardableResult
     public func registerLiveSegments(sessionID: UUID, segments: [SegmentReference]) async throws -> LiveASRProgress {
-        guard !activeFinalizations.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
+        guard !activeProcessingRuns.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
             throw NativeSessionProcessorError.liveASRSessionNotStarted
         }
         return try await liveSession.register(segments: segments)
     }
 
     public func sealLiveSegmentation(sessionID: UUID, frameCount: Int64) async throws {
-        guard !activeFinalizations.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
+        guard !activeProcessingRuns.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
             throw NativeSessionProcessorError.liveASRSessionNotStarted
         }
         try await liveSession.sealSegmentationInput(frameCount: frameCount)
     }
 
     public func completeLiveSegmentation(sessionID: UUID, frameCount: Int64, segmentCount: Int) async throws {
-        guard !activeFinalizations.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
+        guard !activeProcessingRuns.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
             throw NativeSessionProcessorError.liveASRSessionNotStarted
         }
         try await liveSession.completeSegmentation(frameCount: frameCount, segmentCount: segmentCount)
@@ -229,7 +229,7 @@ public actor NativeSessionProcessor {
         onStatus: StatusHandler?,
         onUpdate: UpdateHandler?
     ) async throws -> LiveASRProgress {
-        guard !activeFinalizations.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
+        guard !activeProcessingRuns.contains(sessionID), let liveSession = liveASRSessions[sessionID] else {
             throw NativeSessionProcessorError.liveASRSessionNotStarted
         }
         if let onStatus, !segments.isEmpty {
@@ -313,12 +313,12 @@ public actor NativeSessionProcessor {
         pacingMode: ASRPacingMode,
         shouldPause: @escaping PauseCheck,
         onPhase: @escaping PhaseHandler,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         onStatus: @escaping StatusHandler,
         onUpdate: @escaping UpdateHandler,
         onGenerationOpened: @escaping GenerationOpenedHandler
     ) async -> SessionProcessingResult {
-        await finalize(
+        await process(
             sessionID: sessionID, metadataPolicy: metadataPolicy, allowFailed: false,
             pacingMode: pacingMode, shouldPause: shouldPause, onPhase: onPhase,
             onStatus: onStatus, onUpdate: onUpdate, onGenerationOpened: onGenerationOpened
@@ -336,7 +336,7 @@ public actor NativeSessionProcessor {
         onUpdate: @escaping UpdateHandler,
         onGenerationOpened: @escaping GenerationOpenedHandler
     ) async -> SessionProcessingResult {
-        await finalize(
+        await process(
             sessionID: sessionID, metadataPolicy: .reject, allowFailed: true,
             pacingMode: pacingMode, shouldPause: shouldPause, onPhase: onPhase,
             onStatus: onStatus, onUpdate: onUpdate, onGenerationOpened: onGenerationOpened
@@ -353,7 +353,7 @@ public actor NativeSessionProcessor {
         var retainedRows: [MaterializedTranscriptSegment] = []
         do {
             try Task.checkCancellation()
-            guard !startingLiveSessions.contains(sessionID), !activeFinalizations.contains(sessionID),
+            guard !startingLiveSessions.contains(sessionID), !activeProcessingRuns.contains(sessionID),
                   !activeDecisionRetries.contains(sessionID), activeDecisionRetries.insert(sessionID).inserted else {
                 throw NativeSessionProcessorError.sessionProcessingInProgress
             }
@@ -504,9 +504,9 @@ public actor NativeSessionProcessor {
         }
     }
 
-    private func finalize(
+    private func process(
         sessionID: UUID,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         allowFailed: Bool,
         pacingMode: ASRPacingMode,
         shouldPause: @escaping PauseCheck,
@@ -515,7 +515,7 @@ public actor NativeSessionProcessor {
         onUpdate: @escaping UpdateHandler,
         onGenerationOpened: @escaping GenerationOpenedHandler
     ) async -> SessionProcessingResult {
-        guard !activeDecisionRetries.contains(sessionID), activeFinalizations.insert(sessionID).inserted else {
+        guard !activeDecisionRetries.contains(sessionID), activeProcessingRuns.insert(sessionID).inserted else {
             let (rows, message) = rowsForFailure(
                 layout: nil, sessionID: sessionID,
                 message: NativeSessionProcessorError.sessionProcessingInProgress.localizedDescription
@@ -527,7 +527,7 @@ public actor NativeSessionProcessor {
                 message: message, metrics: nil, replacementGeneration: metadataPolicy.replacementGeneration
             )
         }
-        defer { activeFinalizations.remove(sessionID) }
+        defer { activeProcessingRuns.remove(sessionID) }
         if startingLiveSessions.contains(sessionID) {
             await withCheckedContinuation { continuation in
                 liveStartupWaiters[sessionID] = continuation
@@ -541,7 +541,7 @@ public actor NativeSessionProcessor {
             let manifest = try sessionLayout.loadManifest()
             loadedManifest = manifest
             let source = try sessionLayout.processingSource(for: manifest)
-            let drained = await runFinalization(
+            let drained = await runProcessing(
                 sessionID: sessionID, layout: sessionLayout, source: source,
                 metadataPolicy: metadataPolicy, allowFailed: allowFailed, pacingMode: pacingMode,
                 shouldPause: shouldPause, onPhase: onPhase, onStatus: onStatus, onUpdate: onUpdate,
@@ -570,11 +570,11 @@ public actor NativeSessionProcessor {
     }
 
     /// Drains the session: the live worker when the recording kept one, otherwise sessions reopened from the log.
-    private func runFinalization(
+    private func runProcessing(
         sessionID: UUID,
         layout: SessionLayout,
         source: SessionAudioSource,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         allowFailed: Bool,
         pacingMode: ASRPacingMode,
         shouldPause: @escaping PauseCheck,
@@ -599,7 +599,7 @@ public actor NativeSessionProcessor {
         layout: SessionLayout,
         source: SessionAudioSource,
         live: LiveWorker?,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         allowFailed: Bool,
         pacingMode: ASRPacingMode,
         shouldPause: @escaping PauseCheck,
@@ -845,7 +845,7 @@ public actor NativeSessionProcessor {
         layout: SessionLayout,
         writer: SessionWriter,
         sampleRate: Double,
-        metadataPolicy: SessionFinalizationPolicy,
+        metadataPolicy: SessionProcessingPolicy,
         allowFailed: Bool,
         onGenerationOpened: @escaping GenerationOpenedHandler
     ) async throws -> OpenedGeneration {

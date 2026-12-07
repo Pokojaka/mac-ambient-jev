@@ -203,7 +203,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
                 "「\(sourceURL.lastPathComponent)」を読み込みました",
                 tone: .neutral
             )
-            processingCoordinator.enqueue(retained.finalize)
+            processingCoordinator.enqueue(retained.processing)
         } catch {
             var message = "音声ファイルを読み込めませんでした: \(error.localizedDescription)"
             if let sessionURL = (error as? RetainedImportError)?.createdSession?.sessionURL {

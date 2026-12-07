@@ -33,7 +33,7 @@ public enum SavedSessionDisplayText {
 public enum SavedSessionProcessingStatus: Sendable, Equatable {
     case notProcessed
     case running
-    /// Finalization stopped for heat and resumes from the oldest unfinished segment.
+    /// Processing stopped for heat and resumes from the oldest unfinished segment.
     case paused
     case complete
     case classificationPending

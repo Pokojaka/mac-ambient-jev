@@ -28,31 +28,31 @@ public struct ValidatedSessionPaths: Sendable {
     }
 }
 
-/// The single request that finalizes a session. Whoever owns processing admission hands it to
-/// `SessionProcessingCoordinator`, or the CLI awaits it directly. Nothing else finalizes the session.
-public struct SessionFinalizeRequest: Sendable, Equatable {
+/// The single request that processes a session. Whoever owns processing admission hands it to
+/// `SessionProcessingCoordinator`, or the CLI awaits it directly. Nothing else processes the session.
+public struct SessionProcessingRequest: Sendable, Equatable {
     public let sessionID: UUID
-    public let metadataPolicy: SessionFinalizationPolicy
+    public let metadataPolicy: SessionProcessingPolicy
 
-    public init(sessionID: UUID, metadataPolicy: SessionFinalizationPolicy) {
+    public init(sessionID: UUID, metadataPolicy: SessionProcessingPolicy) {
         self.sessionID = sessionID
         self.metadataPolicy = metadataPolicy
     }
 
     public var pending: PendingProcessing {
-        .finalize(sessionID: sessionID, metadataPolicy: metadataPolicy)
+        .process(sessionID: sessionID, metadataPolicy: metadataPolicy)
     }
 }
 
 public struct RetainedSession: Sendable, Equatable {
     public let sessionID: UUID
     public let sessionURL: URL
-    public let finalize: SessionFinalizeRequest
+    public let processing: SessionProcessingRequest
 
-    public init(sessionID: UUID, sessionURL: URL, finalize: SessionFinalizeRequest) {
+    public init(sessionID: UUID, sessionURL: URL, processing: SessionProcessingRequest) {
         self.sessionID = sessionID
         self.sessionURL = sessionURL
-        self.finalize = finalize
+        self.processing = processing
     }
 }
 
@@ -78,7 +78,7 @@ public enum RetainedImportError: LocalizedError {
 }
 
 /// Creates a session for an audio file and copies the original into it once. It neither processes the session nor
-/// renders output; the caller finalizes the returned request.
+/// renders output; the caller processes the returned request.
 public struct RetainedSessionImporter: Sendable {
     private let validated: ValidatedSessionPaths
     private let timeZone: TimeZone
@@ -110,7 +110,7 @@ public struct RetainedSessionImporter: Sendable {
         return RetainedSession(
             sessionID: sessionID,
             sessionURL: sessionURL,
-            finalize: SessionFinalizeRequest(sessionID: sessionID, metadataPolicy: .reject)
+            processing: SessionProcessingRequest(sessionID: sessionID, metadataPolicy: .reject)
         )
     }
 }

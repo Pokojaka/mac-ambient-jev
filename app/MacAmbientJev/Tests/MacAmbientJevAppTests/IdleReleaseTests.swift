@@ -66,10 +66,10 @@ func releasesWhenQueueDrains() async throws {
     let asr = CountingASR()
     let state = makeState(asr: asr, defaults: defaults, root: root)
 
-    // The session does not exist, so the finalization fails; the queue still drains.
+    // The session does not exist, so processing fails; the queue still drains.
     let maintenance = try #require(state.startupMaintenanceTask, "Startup maintenance task was not started")
     await maintenance.value
-    state.enqueueProcessing(.finalize(
+    state.enqueueProcessing(.process(
         sessionID: UUID(),
         metadataPolicy: .reject
     ))
@@ -102,7 +102,7 @@ func noReleaseWhileBusy() async throws {
     #expect(state.idleReleaseTask == nil)
 
     state.recording.finish()
-    state.enqueueProcessing(.finalize(sessionID: UUID(), metadataPolicy: .reject))
+    state.enqueueProcessing(.process(sessionID: UUID(), metadataPolicy: .reject))
     await state.processingCoordinator.waitUntilIdle()
     #expect(state.processingQueue.held.first?.holdReason == .inference(.thermal))
     state.releaseIdleResourcesIfIdle()
@@ -217,8 +217,8 @@ private actor ModelFetchGate {
 }
 
 @MainActor
-@Test("finalization queued without models waits, then runs by itself once the models arrive", .timeLimit(.minutes(10)))
-func finalizationWaitsForModelsAndStartsOnReady() async throws {
+@Test("processing queued without models waits, then runs by itself once the models arrive", .timeLimit(.minutes(10)))
+func processingWaitsForModelsAndStartsOnReady() async throws {
     let root = FileManager.default.temporaryDirectory
         .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: root) }
@@ -228,7 +228,7 @@ func finalizationWaitsForModelsAndStartsOnReady() async throws {
     let asr = CountingASR()
     let state = makeState(asr: asr, defaults: defaults, root: root, provisioning: provisioning)
     await state.startupMaintenanceTask?.value
-    // The session exists: a finalization of an unreadable session is reported as failed, not held.
+    // The session exists: processing of an unreadable session is reported as failed, not held.
     let sessionID = UUID()
     _ = try SessionBootstrapper(fileManager: .default).createSession(
         paths: AppPaths(
@@ -239,7 +239,7 @@ func finalizationWaitsForModelsAndStartsOnReady() async throws {
         createdAt: Date(timeIntervalSince1970: 1_700_000_000), timeZone: TimeZone(secondsFromGMT: 0)!
     )
 
-    state.enqueueProcessing(.finalize(sessionID: sessionID, metadataPolicy: .reject))
+    state.enqueueProcessing(.process(sessionID: sessionID, metadataPolicy: .reject))
     await state.processingCoordinator.waitUntilIdle()
 
     #expect(state.modelPreparation.phase == .downloading)

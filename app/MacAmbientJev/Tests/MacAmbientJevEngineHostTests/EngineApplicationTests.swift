@@ -11,7 +11,7 @@ import MacAmbientJevTestSupport
 @Suite(.timeLimit(.minutes(10))) struct EngineApplicationTests {
     /// The deterministic provider the Windows engine acceptance tests use: its live VAD and its stored
     /// VAD must agree, or a stop that keeps the live worker loses the recording's only segment.
-    @Test func aDeterministicRecordingFinalizesWithItsTranscript() async throws {
+    @Test func aDeterministicRecordingProcessesWithItsTranscript() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = ApplicationHarness(root: root, provider: DeterministicInferenceProvider())
@@ -49,7 +49,7 @@ import MacAmbientJevTestSupport
         return harness
     }
 
-    @Test func recordStopFinalizeAndExportThroughTheComposedController() async throws {
+    @Test func recordStopProcessAndExportThroughTheComposedController() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = ApplicationHarness(root: root)
@@ -97,8 +97,8 @@ import MacAmbientJevTestSupport
         try await h.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
         #expect(h.capture.session?.isStopped == true)
 
-        let finalized = try await h.waitForSession(status: .complete)
-        #expect(finalized.sessionID == started.sessionID)
+        let processed = try await h.waitForSession(status: .complete)
+        #expect(processed.sessionID == started.sessionID)
         let finalState = try await h.state()
         #expect(finalState.recording == nil)
         #expect(finalState.queue.isEmpty)
@@ -119,7 +119,7 @@ import MacAmbientJevTestSupport
             payload: "{\"session_id\":\"\(started.sessionID)\",\"revision\":\"999999\",\"cursor\":null,\"limit\":50}"
         ) == .staleRevision)
 
-        // Rows streamed while the watched session finalized.
+        // Rows streamed while the watched session processed.
         let rowEvents = try h.outputs.compactMap { output -> EngineRowsPayload? in
             if case let .rows(payload) = output.event { payload } else { nil }
         }
@@ -140,7 +140,7 @@ import MacAmbientJevTestSupport
         #expect(try FileManager.default.contentsOfDirectory(atPath: bundle.path).sorted() == ["audio.flac", "transcript.txt"])
 
         let sourceLayout = SessionLayout(
-            sessionURL: h.paths.sessionsRoot.appending(path: finalized.folderID, directoryHint: .isDirectory)
+            sessionURL: h.paths.sessionsRoot.appending(path: processed.folderID, directoryHint: .isDirectory)
         )
         #expect(try sourceLayout.loadManifest().source == .recording(.microphone))
         guard case let .recordingFLAC(sourceInfo) = try SessionAudioStorageStore(layout: sourceLayout).load() else {
@@ -289,7 +289,7 @@ import MacAmbientJevTestSupport
         second.start()
         try await second.hello()
         await second.app.waitForStartupRecovery()
-        // Saved settings start the preparation by themselves, and the interrupted session finalizes after it.
+        // Saved settings start the preparation by themselves, and the interrupted session processes after it.
         #expect(try await second.state().setup == .ready)
         _ = try await second.waitForSession(status: .complete)
         let state = try await second.state()
@@ -298,11 +298,11 @@ import MacAmbientJevTestSupport
         #expect(try await second.shutdown() == .shutdownRequested)
     }
 
-    @Test func shutdownDuringOfflineFinalizationPausesForRecovery() async throws {
+    @Test func shutdownDuringOfflineProcessingPausesForRecovery() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let gate = OfflineFinalizationGate()
-        let first = FinalizationShutdownHarness(root: root, gate: gate)
+        let gate = OfflineProcessingGate()
+        let first = ProcessingShutdownHarness(root: root, gate: gate)
         first.start()
         try await first.hello()
         try await first.replaceSettings(engineTestSettings(), expectedRevision: nil)
@@ -316,8 +316,8 @@ import MacAmbientJevTestSupport
         }
         try await first.capture.session?.appendSpeech(seconds: 2)
         try await first.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
-        // This VAD is only used by NativeSessionProcessor's offline finalization pass. Live ASR
-        // uses the ordinary fake engine, so reaching the gate proves the queued finalization began.
+        // This VAD is only used by NativeSessionProcessor's offline processing pass. Live ASR
+        // uses the ordinary fake engine, so reaching the gate proves the queued processing began.
         try await gate.waitUntilEntered()
 
         #expect(try await first.shutdown() == .shutdownRequested)
@@ -325,7 +325,7 @@ import MacAmbientJevTestSupport
         let paths = engineTestPaths(root: root)
         let recovery = try #require(try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot)
             .inspect(sessionID: sessionID).recovery)
-        #expect(recovery.action == .finalize)
+        #expect(recovery.action == .process)
         let pausedMetadata = try #require(try ProcessingMetadataStore(sessionURL: recovery.sessionURL).load())
         let interruptedState = try #require(pausedMetadata.state)
         #expect(interruptedState == .paused || interruptedState == .running)
@@ -445,7 +445,7 @@ import MacAmbientJevTestSupport
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
-    @Test func importQueuesAFinalizationAndReprocessWaitsForIt() async throws {
+    @Test func importQueuesAProcessingAndReprocessWaitsForIt() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root)
@@ -458,10 +458,10 @@ import MacAmbientJevTestSupport
             Issue.record("session.import did not return a session")
             return
         }
-        let finalized = try await h.waitForSession(status: .complete)
-        #expect(finalized.sessionID == imported.sessionID)
+        let processed = try await h.waitForSession(status: .complete)
+        #expect(processed.sessionID == imported.sessionID)
 
-        // Reprocess completes only after its finalization ran.
+        // Reprocess completes only after its processing ran.
         let before = h.inference.calls.count("asr")
         try await h.call("session.reprocess", payload: "{\"session_id\":\"\(imported.sessionID)\"}")
         #expect(h.inference.calls.count("asr") > before)
@@ -479,7 +479,7 @@ private func EngineFailures_wireID(_ id: UUID) -> String {
     id.uuidString.lowercased()
 }
 
-private actor OfflineFinalizationGate {
+private actor OfflineProcessingGate {
     private var entered = false
     private let enteredChanges = ChangeSignal()
     private var released = false
@@ -504,7 +504,7 @@ private actor OfflineFinalizationGate {
     }
 
     func waitUntilEntered() async throws {
-        try await enteredChanges.wait("offline finalization entry") { entered }
+        try await enteredChanges.wait("offline processing entry") { entered }
     }
 
     private func cancel() {
@@ -516,7 +516,7 @@ private actor OfflineFinalizationGate {
 }
 
 private struct GatedOfflineSessionVAD: SessionVADSegmenter {
-    let gate: OfflineFinalizationGate
+    let gate: OfflineProcessingGate
     let provenance = RunProvenance(engine: "host-test-vad", model: nil, version: "test", configuration: [:])
 
     func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
@@ -544,12 +544,12 @@ private struct GatedFailingLiveVAD: LiveVADProcessing {
     }
 }
 
-private final class GatedFinalizationInferenceProvider: EngineInferenceProviding, @unchecked Sendable {
-    private let gate: OfflineFinalizationGate
+private final class GatedProcessingInferenceProvider: EngineInferenceProviding, @unchecked Sendable {
+    private let gate: OfflineProcessingGate
     private let calls = CallCounter()
     private let inspectionProvider = FakeInferenceProvider()
 
-    init(gate: OfflineFinalizationGate) {
+    init(gate: OfflineProcessingGate) {
         self.gate = gate
     }
 
@@ -583,7 +583,7 @@ private final class GatedFinalizationInferenceProvider: EngineInferenceProviding
 /// A local copy of the transport harness with only inference injection changed.
 /// It still dispatches commands through EngineController and EngineApplication handlers.
 @MainActor
-private final class FinalizationShutdownHarness {
+private final class ProcessingShutdownHarness {
     let root: URL
     let paths: AppPaths
     let source = ScriptedSource()
@@ -595,7 +595,7 @@ private final class FinalizationShutdownHarness {
     private var runTask: Task<EngineExit, Never>?
     private var nextRequestID: UInt64 = 1
 
-    init(root: URL, gate: OfflineFinalizationGate) {
+    init(root: URL, gate: OfflineProcessingGate) {
         self.root = root
         paths = engineTestPaths(root: root)
         let transport = EngineTransport(source: source, sink: sink, limits: testLimits())
@@ -605,7 +605,7 @@ private final class FinalizationShutdownHarness {
                 paths: paths, logicalCPUCount: 4, sleep: { try await Task.sleep(for: $0) },
                 shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: capture,
-            inference: GatedFinalizationInferenceProvider(gate: gate),
+            inference: GatedProcessingInferenceProvider(gate: gate),
             events: EngineEventEmitter(transport: transport)
         )
         self.app = app

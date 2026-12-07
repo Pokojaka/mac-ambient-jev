@@ -16,7 +16,7 @@ public enum SessionAudioReaders {
     /// Opens a validated reader for a stored recording. `.recordedFLAC` decodes the whole file
     /// (`FLACTimelineReader.validateAudio()`) before returning. `.importedOriginal` throws
     /// `SessionAudioReadersError.importNeedsTimelineBuild`: imports are read only through
-    /// the timeline that NativeSessionProcessor builds for one finalization.
+    /// the timeline that NativeSessionProcessor builds for one processing.
     public static func open(_ source: SessionAudioSource, layout: SessionLayout) throws -> any TimelineAudioReading {
         switch source {
         case .recordedPCM(let checkpoint):

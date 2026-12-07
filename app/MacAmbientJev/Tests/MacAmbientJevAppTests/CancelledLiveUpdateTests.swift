@@ -117,7 +117,7 @@ func aStaleLiveUpdateCannotReplaceFinalRowsWhileTheSameSessionIsBeingProcessed()
     await state.processingUpdateHandler(sessionID: sessionID)([], .complete)
     #expect(!state.transcriptViewModel.isProcessingRemaining)
     let item = ProcessingQueueItemSummary(
-        requestID: UUID(), sessionID: sessionID, kind: .finalization, holdReason: nil
+        requestID: UUID(), sessionID: sessionID, kind: .processing, holdReason: nil
     )
     state.processingDidChange(.began(item))
     #expect(state.transcriptViewModel.isProcessingRemaining)
@@ -128,8 +128,8 @@ func aStaleLiveUpdateCannotReplaceFinalRowsWhileTheSameSessionIsBeingProcessed()
         text: "確定本文", fillerRanges: []
     )
     try state.transcriptViewModel.update(segments: [final])
-    let finalizedRows = state.transcriptViewModel.rows
+    let processedRows = state.transcriptViewModel.rows
     await liveHandler([live], .running)
-    #expect(state.transcriptViewModel.rows == finalizedRows)
+    #expect(state.transcriptViewModel.rows == processedRows)
     #expect(!state.transcriptViewModel.isProcessingRemaining)
 }

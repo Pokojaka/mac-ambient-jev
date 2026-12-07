@@ -1,9 +1,9 @@
 import Foundation
 
-/// What recovery does with a session. Finalization always reruns every stage
+/// What recovery does with a session. Processing always reruns every stage
 /// from the session's source audio.
 public enum RecoverableProcessingAction: Sendable, Equatable {
-    case finalize
+    case process
     /// A final or retry decision run was saved without publishing its snapshot. Launch recovery
     /// requests the published pending results again and publishes a new snapshot.
     case recoverDecisionRun(boundarySegments: [SegmentTextReference], clauses: [ClauseReference])
@@ -151,7 +151,7 @@ public struct SessionRecoveryScanner: Sendable {
         )
     }
 
-    /// The rule finalization uses: a missing checkpoint is missing audio, a zero-frame one an empty recording.
+    /// The rule processing uses: a missing checkpoint is missing audio, a zero-frame one an empty recording.
     private func requireProcessingSource(layout: SessionLayout, manifest: SessionManifest) throws {
         do {
             _ = try layout.processingSource(for: manifest)
@@ -175,11 +175,11 @@ public struct SessionRecoveryScanner: Sendable {
         let action: RecoverableProcessingAction
         if state?.hasUnresolvedASRFailure == true || currentMetadata?.state == .failed {
             guard includeFailed else { return nil }
-            action = .finalize
+            action = .process
         } else {
             switch currentMetadata?.state {
             case .running, .paused:
-                action = .finalize
+                action = .process
             case .complete:
                 guard !recovered.droppedIncompleteTail else {
                     throw EventLogTranscriptReaderError.unreadableLine(index: recovered.lines.count)
@@ -209,17 +209,17 @@ public struct SessionRecoveryScanner: Sendable {
                 return nil
             case nil:
                 if state != nil {
-                    // A reset or status write interrupted the current generation's finalization.
-                    action = .finalize
+                    // A reset or status write interrupted the current generation's processing.
+                    action = .process
                 } else {
                     // A recording may have stopped before its first pipeline generation. Its empty recording
-                    // (a valid zero-frame checkpoint) is finalized like any other; no checkpoint is an error.
+                    // (a valid zero-frame checkpoint) is processed like any other; no checkpoint is an error.
                     try requireProcessingSource(layout: layout, manifest: manifest)
                     return RecoverableSession(
                         manifest: manifest,
                         sessionURL: layout.sessionURL,
                         generationID: state?.generation.id,
-                        action: .finalize
+                        action: .process
                     )
                 }
             }

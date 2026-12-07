@@ -7,7 +7,7 @@ import MacAmbientJevEngineProtocol
 import MacAmbientJevTestSupport
 
 @MainActor
-@Suite(.timeLimit(.minutes(10))) struct EngineApplicationStorageFinalizationTests {
+@Suite(.timeLimit(.minutes(10))) struct EngineApplicationStorageProcessingTests {
 #if os(macOS)
     @Test func failedPCMCompactionDoesNotOfferAnExportThatMustFail() async throws {
         let root = try ApplicationHarness.makeRoot()

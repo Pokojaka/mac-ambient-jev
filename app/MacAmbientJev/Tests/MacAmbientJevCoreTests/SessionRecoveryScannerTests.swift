@@ -93,7 +93,7 @@ private func saveStatus(
 }
 
 @Test
-func recordingThatCrashedBeforeStopIsFinalizedFromItsTimeline() async throws {
+func recordingThatCrashedBeforeStopIsProcessedFromItsTimeline() async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
@@ -105,7 +105,7 @@ func recordingThatCrashedBeforeStopIsFinalizedFromItsTimeline() async throws {
 
     #expect(scan.failures.isEmpty)
     #expect(scan.candidates.count == 1)
-    #expect(scan.candidates.first?.action == .finalize)
+    #expect(scan.candidates.first?.action == .process)
     let first = try #require(scan.candidates.first)
     let metadataGenerationID = try ProcessingMetadataStore(sessionURL: url).load()?.generationID
     #expect(first.generationID == metadataGenerationID)
@@ -114,7 +114,7 @@ func recordingThatCrashedBeforeStopIsFinalizedFromItsTimeline() async throws {
 }
 
 @Test
-func unprocessedImportIsFinalizedFromItsOriginal() throws {
+func unprocessedImportIsProcessedFromItsOriginal() throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
@@ -123,7 +123,7 @@ func unprocessedImportIsFinalizedFromItsOriginal() throws {
 
     let candidate = try #require(try SessionRecoveryScanner(sessionsRoot: root).inspect(sessionID: id).recovery)
 
-    #expect(candidate.action == .finalize)
+    #expect(candidate.action == .process)
     #expect(candidate.generationID == nil)
     guard case .importedOriginal(let original, _) = try SessionLayout(sessionURL: url)
         .audioSource(for: candidate.manifest) else {
@@ -135,7 +135,7 @@ func unprocessedImportIsFinalizedFromItsOriginal() throws {
 }
 
 @Test
-func aRecordingWithoutItsCheckpointIsMissingAudioAndAnEmptyOneIsFinalized() async throws {
+func aRecordingWithoutItsCheckpointIsMissingAudioAndAnEmptyOneIsProcessed() async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
@@ -152,11 +152,11 @@ func aRecordingWithoutItsCheckpointIsMissingAudioAndAnEmptyOneIsFinalized() asyn
         directory: layout.processingDirectory, chunkDurationSeconds: 1, sessionURL: url
     ).finish()
     let candidate = try #require(try SessionRecoveryScanner(sessionsRoot: root).inspect(sessionID: id).recovery)
-    #expect(candidate.action == .finalize)
+    #expect(candidate.action == .process)
 }
 
 @Test(arguments: [ProcessingMetadata.State.running, .paused])
-func interruptedOrPausedFinalizationIsFinalizedAgain(state: ProcessingMetadata.State) async throws {
+func interruptedOrPausedProcessingIsProcessedAgain(state: ProcessingMetadata.State) async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
@@ -165,11 +165,11 @@ func interruptedOrPausedFinalizationIsFinalizedAgain(state: ProcessingMetadata.S
 
     let candidate = try SessionRecoveryScanner(sessionsRoot: root).inspect(sessionID: id).recovery
 
-    #expect(candidate?.action == .finalize)
+    #expect(candidate?.action == .process)
 }
 
 @Test
-func interruptedFinalizationWithoutAudioIsReportedAsMissingAudio() async throws {
+func interruptedProcessingWithoutAudioIsReportedAsMissingAudio() async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
@@ -183,7 +183,7 @@ func interruptedFinalizationWithoutAudioIsReportedAsMissingAudio() async throws 
 }
 
 @Test
-func failedAndCompletedFinalizationsWaitForTheUser() async throws {
+func failedAndCompletedProcessingsWaitForTheUser() async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let failedID = UUID()
@@ -209,7 +209,7 @@ func failedAndCompletedFinalizationsWaitForTheUser() async throws {
 }
 
 @Test
-func completedFinalizationRetriesOnlyItsPublishedPendingDecisionResults() async throws {
+func completedProcessingRetriesOnlyItsPublishedPendingDecisionResults() async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
