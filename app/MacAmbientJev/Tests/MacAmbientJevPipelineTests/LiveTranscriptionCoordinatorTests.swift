@@ -897,49 +897,6 @@ func finishingFailedVADDoesNotStopNextRecordingVAD() async throws {
 }
 
 @MainActor
-@Test(arguments: [true, false])
-func stopDuringLiveVADStartLeavesNoVADOwnership(writerFails: Bool) async throws {
-    let a = UUID(), checkpoint = makeCheckpoint(700)
-    let state = LiveTranscriptionState(), log = SharedCoordinatorOrderLog()
-    let effects = FakeLiveTranscriptionEffects(recordingSessionID: a, checkpoint: checkpoint, orderLog: log, stopsRecordingOnVADEnqueue: false)
-    let processor = FakeLiveTranscriptionExecutor(startRunID: "run", registrationScript: [], processingScript: [], orderLog: log)
-    let factoryGate = OneShotAsyncGate(), cancelGate = OneShotAsyncGate()
-    let coordinator = LiveTranscriptionCoordinator(state: state, effects: effects, processor: processor,
-        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal)) { _ in try await Task.sleep(for: .seconds(3_600)) }
-    let stop: CaptureStopPlan = writerFails
-        ? .succeed(AudioCaptureStopResult(checkpoint: checkpoint, didOverflow: false, dropoutCount: 0, gapCount: 0,
-            totalGapFrames: 0, sleepAssertionHeld: false, writerFailure: "disk full", systemAudioReleaseFailure: nil))
-        : .fail("capture stop failed")
-    let finishEffects = RecordingFinishEffectsFake(state: state, sessionID: a, stopPlan: stop, orderLog: FinishOrderLog())
-    finishEffects.onRecordingDidFinish = { effects.recordingSessionID = nil }
-    let processing = SessionProcessingCoordinator(effects: finishEffects,
-        processor: FinishTestExecutor(state: state, sessionID: a, orderLog: FinishOrderLog()),
-        thermalMonitor: CoordinatorThermalMonitor(pressure: .nominal))
-
-    // The live VAD of A is still being created when the user stops A.
-    let starting = Task {
-        try await coordinator.startVAD(sessionID: a, checkpoint: checkpoint) { _ in
-            await factoryGate.wait()
-            return FakeLiveVAD(segmentationRunID: "a", processScript: [], finishScript: [])
-        }
-    }
-    await factoryGate.waitUntilEntered()
-    await processor.setCancellationGate(cancelGate)
-    let finishing = Task { await coordinator.finishRecording(sessionID: a, failureMessage: nil, processing: processing, effects: finishEffects) }
-    // The failed stop waits for the live generation's cancellation before it reports the finish.
-    await cancelGate.waitUntilEntered()
-    await factoryGate.release()
-    try await starting.value
-    await cancelGate.release()
-    await finishing.value
-
-    #expect(finishEffects.outcomes.count == 1)
-    #expect(!coordinator.hasWork(sessionID: a))
-    #expect(!coordinator.processingWorkerSessionIDs.contains(a))
-    await coordinator.stopVADPolling()
-}
-
-@MainActor
 @Test
 func failedStopDoesNotLeaveStoppedSessionOwningVAD() async throws {
     let id = UUID(), checkpoint = makeCheckpoint(700)

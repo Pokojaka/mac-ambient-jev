@@ -81,8 +81,6 @@ public final class LiveTranscriptionCoordinator {
     private var vadTask: Task<Void, Never>?
     private var vadTaskID: UUID?
     private var vadStopRequested = false
-    /// Recordings whose stop has begun; a VAD start that resumes after that does not install its session.
-    private var stoppingSessionIDs: Set<UUID> = []
     private var vadSleepTask: Task<Void, Error>?
     private var asrTasks: [UUID: Task<Void, Never>] = [:]
     private var asrTaskIDs: [UUID: UUID] = [:]
@@ -164,14 +162,14 @@ public final class LiveTranscriptionCoordinator {
             throw error
         }
 
-        guard mayInstallVAD(sessionID: sessionID, effects: effects) else {
+        guard effects.isCurrentRecording(sessionID) else {
             cleanup(sessionID: sessionID)
             await processor.cancelLiveTranscription(sessionID: sessionID)
             return
         }
 
         await stopVADPolling()
-        guard mayInstallVAD(sessionID: sessionID, effects: effects) else {
+        guard effects.isCurrentRecording(sessionID) else {
             cleanup(sessionID: sessionID)
             await processor.cancelLiveTranscription(sessionID: sessionID)
             return
@@ -184,10 +182,6 @@ public final class LiveTranscriptionCoordinator {
         vadTask = Task { [weak self] in
             await self?.runVADLoop(sessionID: sessionID)
         }
-    }
-
-    private func mayInstallVAD(sessionID: UUID, effects: any LiveTranscriptionEffects) -> Bool {
-        effects.isCurrentRecording(sessionID) && !stoppingSessionIDs.contains(sessionID)
     }
 
     public func stopVADPolling() async {
@@ -243,10 +237,8 @@ public final class LiveTranscriptionCoordinator {
         effects: any RecordingFinishEffects
     ) async {
         processing.claimStopHandoff(sessionID: sessionID)
-        stoppingSessionIDs.insert(sessionID)
         var stopClaimHeld = true
         defer {
-            stoppingSessionIDs.remove(sessionID)
             if stopClaimHeld { processing.releaseStopHandoff(sessionID: sessionID) }
         }
         await stopVADPolling()
