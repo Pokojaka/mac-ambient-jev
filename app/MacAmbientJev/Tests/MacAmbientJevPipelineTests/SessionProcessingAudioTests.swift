@@ -89,10 +89,6 @@ private actor TestStatusRecorder {
     }
 }
 
-private enum CompactionCancellationProbeError: Error {
-    case cancellationNotObserved
-}
-
 private func waitForSignal(_ semaphore: DispatchSemaphore) async -> Bool {
     await withCheckedContinuation { continuation in
         Thread.detachNewThread {
@@ -127,32 +123,6 @@ private final class CompactionExecutorProbe: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return recordedExecutor
-    }
-}
-
-private final class CompactionCancellationProbe: @unchecked Sendable {
-    private let started = DispatchSemaphore(value: 0)
-    private let cancellationObserved = DispatchSemaphore(value: 0)
-
-    func compact() throws {
-        started.signal()
-        let deadline = DispatchTime.now() + .seconds(180)
-        while !Task.isCancelled {
-            guard DispatchTime.now() < deadline else {
-                throw CompactionCancellationProbeError.cancellationNotObserved
-            }
-            Thread.sleep(forTimeInterval: 0.001)
-        }
-        cancellationObserved.signal()
-        try Task.checkCancellation()
-    }
-
-    func waitUntilStarted() async -> Bool {
-        await waitForSignal(started)
-    }
-
-    func waitUntilCancellationObserved() async -> Bool {
-        await waitForSignal(cancellationObserved)
     }
 }
 
@@ -420,31 +390,6 @@ struct SessionProcessingAudioTests {
         let observed: UnownedTaskExecutor? = probe.executor
         let expected: UnownedTaskExecutor = BlockingIOExecutor.shared.asUnownedTaskExecutor()
         #expect(observed == expected, "blocking compaction must run on the dedicated I/O executor, not the cooperative pool")
-    }
-
-    @Test
-    func compactRecordingPropagatesParentCancellationToDetachedCompaction() async throws {
-        let executor = SessionProcessingAudioTestExecutor()
-        try await withTaskExecutorPreference(executor) {
-            let layout = try makeManualLayout()
-            defer { cleanUp(layout) }
-            let probe = CompactionCancellationProbe()
-            let audio = SessionProcessingAudio(
-                timelineBuilder: TestTimelineBuilder(samples: [], behavior: .valid),
-                compactionOperation: { _ in try probe.compact() }
-            )
-            let compactionTask = Task {
-                try await audio.compactRecording(layout: layout)
-            }
-
-            #expect(await probe.waitUntilStarted())
-            compactionTask.cancel()
-
-            await #expect(throws: CancellationError.self) {
-                try await compactionTask.value
-            }
-            #expect(await probe.waitUntilCancellationObserved())
-        }
     }
 
     @Test

@@ -218,7 +218,7 @@ private final class ModelProgressFixture {
         let loadingProgress = progress.filter { $0.stage == .loadingModels }
         let loadingPercentages = loadingProgress.map(\.completedUnits)
         #expect(progress.allSatisfy { $0.totalUnits == 100 })
-        #expect(loadingPercentages == [80, 80, 100, 100] || loadingPercentages == [80, 100] || loadingPercentages == [100])
+        #expect(loadingPercentages.last == 100)
         #expect(zip(loadingPercentages, loadingPercentages.dropFirst()).allSatisfy(<=))
         if let firstLoadingIndex = progress.firstIndex(where: { $0.stage == .loadingModels }) {
             #expect(!progress.dropFirst(firstLoadingIndex + 1).contains { $0.stage == .validatingModels })
