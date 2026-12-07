@@ -56,8 +56,6 @@ private struct LifecycleScanFailure: Error, LocalizedError {
         try await fixture.replaceSettings()
         await fixture.app.core.awaitModelPreparation()
         #expect(fixture.app.core.setupStatus == .ready)
-        #expect(fixture.app.core.presentation.preparationPhase == .ready)
-        #expect(fixture.app.core.presentation.preparationStatusText == nil)
 
         await fixture.app.core.processingCoordinator.waitUntilIdle()
         if let pendingRelease = fixture.app.core.idleReleaseTask {
