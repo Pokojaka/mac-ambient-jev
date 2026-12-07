@@ -303,6 +303,15 @@ public actor LiveASRSession {
         }
     }
 
+    /// Throws when a segment ends beyond the checkpoint's committed frames.
+    public static func requireWithinCheckpoint(_ segments: [SegmentReference], _ checkpoint: AudioCheckpoint) throws {
+        if let outside = segments.first(where: { $0.endFrame > checkpoint.committedFrames }) {
+            throw LiveASRSessionError.segmentBeyondCheckpoint(
+                segmentID: outside.segmentID, endFrame: outside.endFrame, committedFrames: checkpoint.committedFrames
+            )
+        }
+    }
+
     /// Recognizes the unfinished segments that the batch's checkpoint covers, read through that checkpoint.
     /// Every supplied segment must lie within the checkpoint; one beyond it is an error, before registration.
     /// Segments registered separately, beyond this batch's audio, wait for their own batches.
@@ -313,11 +322,7 @@ public actor LiveASRSession {
         onSegmentFinished: (@Sendable (LiveASRSegmentStatus, LiveASRSnapshot) async -> Void)? = nil,
         shouldPause: @escaping NativeSessionProcessor.PauseCheck
     ) async throws -> LiveASRProgress {
-        if let outside = segments.first(where: { $0.endFrame > checkpoint.committedFrames }) {
-            throw LiveASRSessionError.segmentBeyondCheckpoint(
-                segmentID: outside.segmentID, endFrame: outside.endFrame, committedFrames: checkpoint.committedFrames
-            )
-        }
+        try Self.requireWithinCheckpoint(segments, checkpoint)
         try Task.checkCancellation()
         guard !finished else { return currentProgress() }
         let reader = try ProcessingTimelineReader(
