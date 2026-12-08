@@ -126,8 +126,9 @@ try {
         throw "dotnet --version returned $($sdkVersionResult.Lines.Count) lines; expected exactly one."
     }
     $sdkVersion = ([string]$sdkVersionResult.Lines[0]).Trim()
-    if ($sdkVersion -cne '10.0.402') {
-        throw "The .NET SDK version must be exactly 10.0.402; found '$sdkVersion'."
+    $pinnedSdkVersion = (Get-Content -LiteralPath (Join-Path -Path $repositoryRoot -ChildPath 'global.json') -Raw | ConvertFrom-Json).sdk.version
+    if ($sdkVersion -cne $pinnedSdkVersion) {
+        throw "The .NET SDK version must be exactly $pinnedSdkVersion (global.json); found '$sdkVersion'."
     }
     Write-Host "Verified .NET SDK version: $sdkVersion"
 
