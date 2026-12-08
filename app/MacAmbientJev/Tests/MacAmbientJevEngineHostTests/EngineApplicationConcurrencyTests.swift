@@ -247,7 +247,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             capture: FakeCapture(), inference: GatedInferenceProvider(gate: gate),
             events: EngineEventEmitter(transport: transport)
         )
-        let context = EngineRequestContext(requestID: try EngineID(1), events: EngineEventEmitter(transport: transport), terminalReplyClaim: {})
+        let context = EngineRequestContext(requestID: try EngineID(1), events: EngineEventEmitter(transport: transport))
         return Fixture(root: root, app: app, gate: gate, context: context)
     }
 
@@ -268,7 +268,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             inference: GatedASRInferenceProvider(gate: gate, calls: calls),
             events: events
         )
-        let context = EngineRequestContext(requestID: try EngineID(1), events: events, terminalReplyClaim: {})
+        let context = EngineRequestContext(requestID: try EngineID(1), events: events)
         return ASRShutdownFixture(root: root, app: app, capture: capture, gate: gate, calls: calls, context: context)
     }
 

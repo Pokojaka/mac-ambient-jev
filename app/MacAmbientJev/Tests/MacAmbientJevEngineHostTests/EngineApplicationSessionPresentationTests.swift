@@ -50,7 +50,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
     }
 
     private func requestContext(for harness: ApplicationHarness) throws -> EngineRequestContext {
-        EngineRequestContext(requestID: try EngineID(1), events: EngineEventEmitter(transport: harness.transport), terminalReplyClaim: {})
+        EngineRequestContext(requestID: try EngineID(1), events: EngineEventEmitter(transport: harness.transport))
     }
 
     private func recordAndProcess(in harness: ApplicationHarness) async throws -> (id: String, folder: URL) {

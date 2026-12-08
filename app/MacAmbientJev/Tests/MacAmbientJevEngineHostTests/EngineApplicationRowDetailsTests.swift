@@ -492,7 +492,7 @@ private func recordAndProcess(in h: ApplicationHarness) async throws -> String {
 
 @MainActor
 private func requestContext(for h: ApplicationHarness) throws -> EngineRequestContext {
-    EngineRequestContext(requestID: try EngineID(10_000), events: EngineEventEmitter(transport: h.transport), terminalReplyClaim: {})
+    EngineRequestContext(requestID: try EngineID(10_000), events: EngineEventEmitter(transport: h.transport))
 }
 
 private func json<T: Encodable>(_ value: T) throws -> String {

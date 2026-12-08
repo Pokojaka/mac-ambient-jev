@@ -178,7 +178,6 @@ final class EngineApplicationCore {
     var savedSessionsVersion: UInt64 = 0
     var sessionListSnapshot: EngineSessionListSnapshot?
     var finalPublishedSessionIDs: Set<UUID> = []
-    var processingCompletionEpoch: UInt64 = 0
     var idleReleaseTask: Task<Void, Never>?
     var startupTask: Task<Void, Never>?
     var recoveryStatus: EngineRecoveryStatus = .pending

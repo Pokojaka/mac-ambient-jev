@@ -55,7 +55,7 @@ import MacAmbientJevEngineProtocol
                 sleep: { try await Task.sleep(for: $0) }, shutdownPauseTimeout: .seconds(20), timeZone: TimeZone(identifier: "Asia/Tokyo")!),
             capture: FakeCapture(), inference: inference, events: events
         )
-        let context = EngineRequestContext(requestID: try EngineID(1), events: events, terminalReplyClaim: {})
+        let context = EngineRequestContext(requestID: try EngineID(1), events: events)
         return Fixture(root: root, app: app, inference: inference, context: context)
     }
 
@@ -119,7 +119,7 @@ import MacAmbientJevEngineProtocol
         h.app.core.savedSessionsAreStale = true
         await gate.arm()
         let context = EngineRequestContext(
-            requestID: try EngineID(900), events: EngineEventEmitter(transport: h.transport), terminalReplyClaim: {}
+            requestID: try EngineID(900), events: EngineEventEmitter(transport: h.transport)
         )
         let reprocess = Task { @MainActor in
             try await h.app.core.reprocess(EngineSessionPayload(sessionID: imported.sessionID), context: context)
