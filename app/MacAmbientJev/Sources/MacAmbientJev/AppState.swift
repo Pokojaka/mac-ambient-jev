@@ -232,7 +232,7 @@ final class AppState: ObservableObject {
                 await self.processingCoordinator.recoverPendingSessions(
                     effects: self,
                     scan: {
-                        try SessionRecoveryScanner(sessionsRoot: self.paths.sessionsRoot).pendingSessions()
+                        try SessionRecoveryScanner(sessionsRoot: self.paths.sessionsRoot).pendingSessionsRepairingTornTails()
                     },
                     maintain: { items, willMaintain in
                         await SessionStorageMaintainer.maintain(items, willMaintain: willMaintain)

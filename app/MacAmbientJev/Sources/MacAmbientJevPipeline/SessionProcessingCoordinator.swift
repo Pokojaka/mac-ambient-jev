@@ -438,8 +438,8 @@ public final class SessionProcessingCoordinator {
         do {
             return try await processor.hasUnresolvedASRFailure(sessionID: sessionID)
         } catch {
-            // Unknown is not a failure: the holds decide, and processing re-reads the log
-            // and repairs a torn tail or reports the read error.
+            // Unknown is not a failure: the holds decide. Processing opens a SessionWriter, which
+            // truncates a torn tail before it reads the log, or reports the read error.
             return false
         }
     }

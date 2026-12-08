@@ -325,7 +325,7 @@ extension EngineApplicationCore {
         let sessionsRoot = paths.sessionsRoot
         await processingCoordinator.recoverPendingSessions(
             effects: self,
-            scan: { try SessionRecoveryScanner(sessionsRoot: sessionsRoot).pendingSessions() },
+            scan: { try SessionRecoveryScanner(sessionsRoot: sessionsRoot).pendingSessionsRepairingTornTails() },
             maintain: { items, willMaintain in
                 await SessionStorageMaintainer.maintain(items, willMaintain: willMaintain)
             }

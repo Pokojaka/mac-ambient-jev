@@ -103,12 +103,23 @@ public struct SessionRecoveryScanner: Sendable {
             .resolve(sessionsRoot: sessionsRoot, sessionID: sessionID))
         let manifest = try layout.loadManifest()
         return SessionInspection(
-            recovery: try candidate(layout: layout, manifest: manifest, includeFailed: includeFailed),
+            recovery: try candidate(layout: layout, manifest: manifest, includeFailed: includeFailed, repairsTornTail: false),
             maintenance: try SessionStorageMaintenance.required(layout: layout, manifest: manifest)
         )
     }
 
+    /// Read-only: a completed session with a torn last line is reported as a failure.
     public func pendingSessions() throws -> SessionRecoveryScan {
+        try scan(repairsTornTails: false)
+    }
+
+    /// The launch scan. A completed session whose last event line was torn by a crash is repaired through
+    /// `SessionWriter`, the one place that truncates a log, and then validated like any other completed session.
+    public func pendingSessionsRepairingTornTails() throws -> SessionRecoveryScan {
+        try scan(repairsTornTails: true)
+    }
+
+    private func scan(repairsTornTails: Bool) throws -> SessionRecoveryScan {
         guard try SessionFileAccess.isDirectoryIfPresent(sessionsRoot, relativeTo: sessionsRoot) == true else {
             return SessionRecoveryScan(candidates: [], maintenance: [], failures: [])
         }
@@ -127,7 +138,7 @@ public struct SessionRecoveryScanner: Sendable {
                 if let folders = duplicates[manifest.sessionID] {
                     throw SessionDirectoryLookupError.multipleMatches(sessionID: manifest.sessionID, folders: folders)
                 }
-                let recovery = try candidate(layout: layout, manifest: manifest, includeFailed: false)
+                let recovery = try candidate(layout: layout, manifest: manifest, includeFailed: false, repairsTornTail: repairsTornTails)
                 let required = try SessionStorageMaintenance.required(layout: layout, manifest: manifest)
                 if let recovery {
                     candidates.append(recovery)
@@ -161,13 +172,19 @@ public struct SessionRecoveryScanner: Sendable {
     }
 
     private func candidate(
-        layout: SessionLayout, manifest: SessionManifest, includeFailed: Bool
+        layout: SessionLayout, manifest: SessionManifest, includeFailed: Bool, repairsTornTail: Bool
     ) throws -> RecoverableSession? {
         try SessionFolderName.validate(layout.sessionURL.lastPathComponent, manifest: manifest)
         let metadata = try ProcessingMetadataStore(sessionURL: layout.sessionURL).load()
-        let recovered = try SessionRecovery.recoverJSONL(
+        var recovered = try SessionRecovery.recoverJSONL(
             SessionFileAccess.read(layout.eventsURL, relativeTo: layout.sessionURL)
         )
+        if repairsTornTail, recovered.droppedIncompleteTail, metadata?.state == .complete {
+            _ = try SessionWriter(sessionURL: layout.sessionURL)
+            recovered = try SessionRecovery.recoverJSONL(
+                SessionFileAccess.read(layout.eventsURL, relativeTo: layout.sessionURL)
+            )
+        }
         let state = try ProcessingLogState(lines: recovered.lines, sessionID: manifest.sessionID)
         guard state != nil || metadata == nil else { throw ProcessingLogStateError.missingGeneration }
         let currentMetadata = state.flatMap { metadata?.generationID == $0.generation.id ? metadata : nil }
