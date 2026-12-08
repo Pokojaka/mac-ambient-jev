@@ -256,6 +256,55 @@ private func decodedNativeFrameExtent(
     return (sampleRate, frameCount, signalOnset)
 }
 
+/// ALAC is lossless and has no priming, so every decoded frame is kept and equals the FLAC decode of the same signal.
+@Test
+func alacM4aDecodesToTheSameFramesAsFlac() async throws {
+    let directories = try ImportTestDirectories()
+    defer { directories.cleanUp() }
+
+    let alacURL = try #require(Bundle.module.url(
+        forResource: "windows_audio_fixture_alac",
+        withExtension: "m4a",
+        subdirectory: "Resources"
+    ))
+    let flacURL = try #require(Bundle.module.url(
+        forResource: "windows_audio_fixture",
+        withExtension: "flac",
+        subdirectory: "Resources"
+    ))
+    let alac = try importFile(alacURL, into: directories)
+    let flac = try importFile(flacURL, into: directories)
+
+    let alacSamples = try decodedNativeMonoSamples(from: alac.originalURL, sessionURL: directories.sessionURL)
+    let flacSamples = try decodedNativeMonoSamples(from: flac.originalURL, sessionURL: directories.sessionURL)
+    #expect(flacSamples.sampleRate == 48_000)
+    #expect(flacSamples.samples.count == 12_288)
+    #expect(alacSamples.sampleRate == flacSamples.sampleRate)
+    #expect(alacSamples.samples == flacSamples.samples)
+
+    let processing = processingDirectory(for: directories)
+    let checkpoint = try await AudioFileTimelineBuilder(readFrameCount: 97).build(
+        from: alac.originalURL,
+        into: processing,
+        sessionURL: directories.sessionURL
+    )
+    #expect(checkpoint.committedFrames == 4_096)
+}
+
+private func decodedNativeMonoSamples(
+    from url: URL,
+    sessionURL: URL
+) throws -> (sampleRate: Double, samples: [Float]) {
+    let decoder = try AudioImportDecoder(url: url, sessionURL: sessionURL)
+    var samples: [Float] = []
+    while true {
+        let chunk = try decoder.readMono(frameCount: 97)
+        if chunk.isEmpty { break }
+        samples.append(contentsOf: chunk)
+    }
+    return (decoder.sampleRate, samples)
+}
+
 @Test(arguments: [
     (8_000, 1),
     (16_000, 1),

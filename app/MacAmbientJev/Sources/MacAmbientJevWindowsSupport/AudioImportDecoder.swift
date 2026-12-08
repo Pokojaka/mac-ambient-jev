@@ -66,20 +66,6 @@ final class AudioImportDecoder {
         default: throw AudioImportError.unsupportedExtension(fileExtension)
         }
 
-        let priming: MP4Priming
-        if case .mediaFoundation(isADTS: 0) = format {
-            // A separate handle: the decoder's stream and this parser must not share a file position.
-            let primingHandle = try SessionFileAccess.openHandle(url, relativeTo: sessionURL)
-            defer { try? primingHandle.close() }
-            do {
-                priming = try MP4PrimingParser.parse(MP4FileHandleSource(handle: primingHandle))
-            } catch let error as MP4PrimingError {
-                throw AudioImportError.decoderFailed(error.localizedDescription)
-            }
-        } else {
-            priming = .none
-        }
-
         let openedHandle = try SessionFileAccess.openHandle(url, relativeTo: sessionURL)
         var keepHandle = false
         var ownedDescriptor: Int32? = nil
@@ -156,16 +142,18 @@ final class AudioImportDecoder {
             var createdDecoder: OpaquePointer?
             var rate: UInt32 = 0
             var channels: UInt32 = 0
+            var codec = MJA_MF_CODEC_AAC
             let result = mja_mf_decoder_create(
                 decoderDescriptor,
                 isADTS,
                 &createdDecoder,
                 &rate,
-                &channels
+                &channels,
+                &codec
             )
             guard result == 0, let createdDecoder else {
                 if let createdDecoder { mja_mf_decoder_destroy(createdDecoder) }
-                throw AudioImportError.decoderFailed("Media Foundation の AAC デコーダー作成に失敗しました（HRESULT: \(result)）。")
+                throw AudioImportError.decoderFailed("Media Foundation のデコーダー作成に失敗しました（HRESULT: \(result)）。")
             }
             guard rate > 0, channels > 0, channels <= 254 else {
                 mja_mf_decoder_destroy(createdDecoder)
@@ -173,10 +161,21 @@ final class AudioImportDecoder {
             }
 
             do {
-                self.trimCursor = AACTrimCursor(window: try priming.window(sampleRate: rate))
+                self.trimCursor = AACTrimCursor(
+                    window: try Self.aacTrimWindow(
+                        codec: codec,
+                        isADTS: isADTS,
+                        url: url,
+                        sessionURL: sessionURL,
+                        sampleRate: rate
+                    )
+                )
             } catch let error as MP4PrimingError {
                 mja_mf_decoder_destroy(createdDecoder)
                 throw AudioImportError.decoderFailed(error.localizedDescription)
+            } catch {
+                mja_mf_decoder_destroy(createdDecoder)
+                throw error
             }
             self.sampleRate = Double(rate)
             self.channelCount = Int(channels)
@@ -186,6 +185,21 @@ final class AudioImportDecoder {
         self.handle = openedHandle
         self.descriptor = decoderDescriptor
         keepHandle = true
+    }
+
+    /// Only AAC in an MP4 has encoder priming; ALAC and ADTS keep every decoded frame.
+    private static func aacTrimWindow(
+        codec: mja_mf_codec,
+        isADTS: Int32,
+        url: URL,
+        sessionURL: URL,
+        sampleRate: UInt32
+    ) throws -> AACTrimWindow? {
+        guard isADTS == 0, codec == MJA_MF_CODEC_AAC else { return nil }
+        // A separate handle: the decoder's stream and this parser must not share a file position.
+        let primingHandle = try SessionFileAccess.openHandle(url, relativeTo: sessionURL)
+        defer { try? primingHandle.close() }
+        return try MP4PrimingParser.parse(MP4FileHandleSource(handle: primingHandle)).window(sampleRate: sampleRate)
     }
 
     deinit {

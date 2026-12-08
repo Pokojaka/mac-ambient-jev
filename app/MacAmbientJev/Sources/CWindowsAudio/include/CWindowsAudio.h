@@ -13,9 +13,16 @@ extern "C" {
 
 typedef struct mja_mf_decoder mja_mf_decoder;
 
+/* The codec of the file's native audio stream, as reported by Media Foundation. */
+typedef enum mja_mf_codec {
+    MJA_MF_CODEC_AAC = 0,
+    MJA_MF_CODEC_ALAC = 1
+} mja_mf_codec;
+
 /*
- * Create an AAC decoder from a borrowed, pinned CRT file descriptor.
- * isADTS must be 0 for an MP4 container or 1 for an ADTS AAC file.
+ * Create an AAC or ALAC decoder from a borrowed, pinned CRT file descriptor.
+ * isADTS must be 0 for an MP4 container (AAC or ALAC) or 1 for an ADTS AAC file.
+ * *codec receives the native codec the Source Reader opened.
  *
  * The decoder duplicates the descriptor's OS handle and reads from that handle.
  * The Source Reader operates on the pinned handle byte stream and never opens
@@ -25,7 +32,8 @@ typedef struct mja_mf_decoder mja_mf_decoder;
  * *rate and *channels are zero. The caller keeps fd alive until this returns.
  */
 int32_t mja_mf_decoder_create(int fd, int isADTS, mja_mf_decoder **out,
-                              uint32_t *rate, uint32_t *channels);
+                              uint32_t *rate, uint32_t *channels,
+                              mja_mf_codec *codec);
 
 /*
  * Read up to capacityFrames interleaved float frames. framesRead is zero at

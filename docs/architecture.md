@@ -35,7 +35,7 @@ Windows の OS file adapter は [CWindowsSession.c](../app/MacAmbientJev/Sources
 | ターゲット | 種類 | 責務・直接依存 |
 | --- | --- | --- |
 | `CWindowsSession` | C target | 固定した Windows handle を基点にした session file access と storage API。Windows の Core が利用 |
-| `CWindowsAudio` | C++ target | read-only IStream byte stream 上で Media Foundation AAC Source Reader を動かす。`CWindowsAudio` から元 URL を再オープンしない |
+| `CWindowsAudio` | C++ target | read-only IStream byte stream 上で Media Foundation Source Reader（AAC / ALAC）を動かす。`CWindowsAudio` から元 URL を再オープンしない |
 | `CMiniaudio` | C target | 同梱 miniaudio 0.11.23 と狭い C wrapper。WindowsSupport が WAV / FLAC / MP3 decode と linear LPF8 SRC に利用。Linux にも同 target を定義し、macOS では定義しない |
 | `MacAmbientJevWindowsSupport` | library | Core の `ImportedAudioTimelineBuilding` に準拠する [`AudioFileTimelineBuilder`](../app/MacAmbientJev/Sources/MacAmbientJevWindowsSupport/AudioFileTimelineBuilder.swift) による bounded streaming import / canonical timeline builder と miniaudio resampler、および `WindowsCaptureIngress` / `WindowsCaptureSource` / `WindowsWASAPICaptureFactory` による WASAPI capture adapter。依存は Core、Pipeline、`CMiniaudio`、`CWindowsAudio`、`CWindowsHTTP` |
 | `MacAmbientJevWindowsSupportTests` | test | decoder / timeline writer / canonical resampler と capture ingress / source / safety の tests。Core、WindowsSupport、`CMiniaudio` に依存 |
@@ -170,7 +170,7 @@ parser は box の size と offset をすべて親の範囲内か検査し、64-
 - `elst` がある場合は `elst` だけを使い、`iTunSMPB`（`udta` ごと）は読みません。両者が食い違ってもエラーではありません。エントリは 1 つだけ、再生速度は 1.0 で、先頭の空 edit（`media_time` が -1）を含む複数エントリはエラーです。`media_time`（メディア timescale）が開始 frame、segment duration（ムービー timescale）が長さです。`mdhd` の timescale は decoder のサンプルレートと一致する必要があります。長さは `floor(duration × サンプルレート ÷ ムービー timescale)` を整数演算（overflow はエラー）で求めます。ムービー timescale が粗いと duration は最大 1 tick（`ceil(サンプルレート ÷ ムービー timescale)` frame）丸められるため、decode 結果がその分だけ短いことは許し、それ以上足りなければエラーです。長さが 0 のエラーは `moov` に `mvex` がない場合だけで、fragmented MP4（`mvex` あり）の segment duration 0 は「`media_time` から decode の末尾まで」を表します。
 - `elst` がなく `iTunSMPB` がある場合は、`ftyp` の brand に関わらず priming フィールドを開始 frame、valid frames フィールドを長さにします。valid frames が 0、形式が不正、または priming と valid frames の合計が decode 長を超える場合はエラーです。
 - どちらもない場合は何も除かず、decode した全 frame を取り込みます。AVAudioFile のように既定の 2,112 frame を暗黙に除くことはありません。
-- この規則は M4A 内の AAC（AAC-LC、HE-AAC、HE-AAC v2）にだけ適用します。ALAC など他の codec の `.m4a` は encoder priming がなく、`.m4a` でも priming の規則を通さずに全 frame を取り込みます。 Windows の Media Foundation は ALAC を復号できないため、Windows では取り込みエラーになります。
+- この規則は M4A 内の AAC（AAC-LC、HE-AAC、HE-AAC v2）にだけ適用します。ALAC など他の codec の `.m4a` は encoder priming がなく、`.m4a` でも priming の規則を通さずに全 frame を取り込みます。 Windows は Media Foundation の native subtype が ALAC のとき priming を解釈せず、Mac と同じく全 frame を取り込みます。
 - ADTS の `.aac` にはこのメタデータがないため常に全 frame を取り込みます。WAV / FLAC / MP3 はこの規則の対象外です。
 - HE-AAC は core のサンプルレート（`mdhd` と `iTunSMPB` の単位と同じ）で decode するため、取り込み後のサンプルレートは出力レートの半分です。priming 除去後の信号位置は decoder の遅延が Apple と Media Foundation で異なります（48 kHz の HE-AAC fixture で、Apple の AudioConverter は 24 kHz で 3,649 frame、Media Foundation は 4,130 frame に信号が立ち上がります）。この差は補正しません。
 
