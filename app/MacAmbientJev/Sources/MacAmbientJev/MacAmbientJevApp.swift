@@ -55,7 +55,7 @@ struct MacAmbientJevApp: App {
 
         Settings {
             TabView {
-                SettingsView()
+                SettingsView(userDefaults: appState.userDefaults)
                     .environmentObject(appState)
                     .tabItem {
                         Label("一般", systemImage: "gearshape")
