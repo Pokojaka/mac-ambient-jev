@@ -147,9 +147,9 @@ import MacAmbientJevEngineProtocol
         )
         app.start()
         await app.waitForStartupRecovery()
-        let settingsContext = EngineRequestContext(requestID: try EngineID(1), events: events, terminalReplyClaim: {})
-        let importContext = EngineRequestContext(requestID: try EngineID(2), events: events, terminalReplyClaim: {})
-        let startContext = EngineRequestContext(requestID: try EngineID(3), events: events, terminalReplyClaim: {})
+        let settingsContext = EngineRequestContext(requestID: try EngineID(1), events: events)
+        let importContext = EngineRequestContext(requestID: try EngineID(2), events: events)
+        let startContext = EngineRequestContext(requestID: try EngineID(3), events: events)
         _ = try await app.core.replace(
             .init(expectedRevision: nil, settings: engineTestSettings()), context: settingsContext
         )
@@ -179,7 +179,6 @@ import MacAmbientJevEngineProtocol
         #expect(app.core.recording.phase == .starting)
         #expect(app.core.processingQueue.modelHeld.contains { $0.sessionID == sessionID })
 
-        let completionEpoch = app.core.processingCompletionEpoch
         await startGate.release()
         do {
             _ = try await recordingStart.value
@@ -189,7 +188,6 @@ import MacAmbientJevEngineProtocol
         }
         #expect(app.core.recording.phase == .idle)
         await app.core.processingCoordinator.waitUntilIdle()
-        #expect(app.core.processingCompletionEpoch == completionEpoch + 1)
         #expect(!app.core.processingQueue.containsProcessing(sessionID))
         try await app.core.shutdown(reason: .requested)
     }

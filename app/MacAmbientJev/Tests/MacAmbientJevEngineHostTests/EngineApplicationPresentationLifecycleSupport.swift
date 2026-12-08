@@ -280,7 +280,7 @@ final class EngineApplicationPresentationLifecycleFixture {
             inference: inference,
             events: events
         )
-        context = EngineRequestContext(requestID: try EngineID(1), events: events, terminalReplyClaim: {})
+        context = EngineRequestContext(requestID: try EngineID(1), events: events)
     }
 
     func start() async throws {

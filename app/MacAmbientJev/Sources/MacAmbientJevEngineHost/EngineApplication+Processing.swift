@@ -157,7 +157,6 @@ extension EngineApplicationCore: SessionProcessingEffects {
     }
 
     private func finished(_ item: ProcessingQueueItemSummary, result: SessionProcessingResult?) {
-        processingCompletionEpoch += 1
         let sessionID = item.sessionID
         recoveryOutstanding.remove(sessionID)
         updateRecoveryStatus()

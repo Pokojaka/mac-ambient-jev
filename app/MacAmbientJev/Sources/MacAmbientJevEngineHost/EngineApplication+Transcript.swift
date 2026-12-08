@@ -563,87 +563,74 @@ extension EngineApplicationCore: EngineTranscriptHandling {
             )
         }
 
-        while true {
-            let (latestCache, session) = try await transcriptCache(for: sessionID)
-            let freshReadState: (epoch: UInt64, isLiveOrPending: Bool)?
-            if payload.revision == nil {
-                freshReadState = (transcriptEpoch, isLiveOrPending(sessionID))
-            } else {
-                freshReadState = nil
-            }
+        let (latestCache, session) = try await transcriptCache(for: sessionID)
             let cache: EngineTranscriptCache
-            let navigation: EnginePageNavigation
-            let isContinuation = payload.cursor != nil
-            if let revision = payload.revision {
-                if let snapshot = transcriptReadSnapshot,
-                   snapshot.sessionID == sessionID,
-                   snapshot.revision == revision.value {
-                    cache = snapshot
-                    if isContinuation {
-                        guard let retainedNavigation = transcriptReadNavigation else {
-                            preconditionFailure("a retained transcript snapshot has navigation")
-                        }
-                        navigation = retainedNavigation
-                    } else {
-                        navigation = EnginePageNavigation(limit: payload.limit)
+        let navigation: EnginePageNavigation
+        let isContinuation = payload.cursor != nil
+        if let revision = payload.revision {
+            if let snapshot = transcriptReadSnapshot,
+               snapshot.sessionID == sessionID,
+               snapshot.revision == revision.value {
+                cache = snapshot
+                if isContinuation {
+                    guard let retainedNavigation = transcriptReadNavigation else {
+                        preconditionFailure("a retained transcript snapshot has navigation")
                     }
-                } else if latestCache.revision == revision.value {
-                    guard !isContinuation else {
-                        throw EngineFailures.commandError(
-                            .invalidCursor, "cursor に対応する文字起こし snapshot がありません",
-                            stage: .processing, sessionID: sessionID
-                        )
-                    }
-                    cache = latestCache
-                    navigation = EnginePageNavigation(limit: payload.limit)
+                    navigation = retainedNavigation
                 } else {
+                    navigation = EnginePageNavigation(limit: payload.limit)
+                }
+            } else if latestCache.revision == revision.value {
+                guard !isContinuation else {
                     throw EngineFailures.commandError(
-                        .staleRevision, "文字起こしの revision が古くなっています。最初から読み直してください",
-                        stage: .processing, sessionID: sessionID, recoveryAction: .retry
+                        .invalidCursor, "cursor に対応する文字起こし snapshot がありません",
+                        stage: .processing, sessionID: sessionID
                     )
                 }
-            } else {
                 cache = latestCache
                 navigation = EnginePageNavigation(limit: payload.limit)
-            }
-
-            let selectedRevision = cache.revision
-            let durableGenerationID = try await durableGenerationID(for: session)
-            if let freshReadState {
-                guard transcriptEpoch == freshReadState.epoch,
-                      isLiveOrPending(sessionID) == freshReadState.isLiveOrPending else {
-                    continue
-                }
             } else {
-                guard retainsTranscriptRevision(selectedRevision, sessionID: sessionID) else {
-                    throw staleRevision(sessionID: sessionID)
-                }
-            }
-            try validateGeneration(cache.generationID, against: durableGenerationID, sessionID: sessionID)
-            if isContinuation, transcriptReadNavigation?.id != navigation.id {
                 throw EngineFailures.commandError(
-                    .invalidCursor, "cursor に対応する文字起こし snapshot がありません",
-                    stage: .processing, sessionID: sessionID
+                    .staleRevision, "文字起こしの revision が古くなっています。最初から読み直してください",
+                    stage: .processing, sessionID: sessionID, recoveryAction: .retry
                 )
             }
-
-            let location = try navigation.location(cursor: payload.cursor, limit: payload.limit)
-            let page = try EngineTranscriptProjection.page(
-                of: cache.rows, from: location.start, limit: payload.limit
-            )
-            let cursors = navigation.cursors(
-                for: location, end: location.start + page.count, total: cache.rows.count
-            )
-            let response = try EngineTranscriptPage(
-                sessionID: payload.sessionID, revision: wireRevision(cache.revision), rows: Array(page),
-                nextCursor: cursors.next, previousCursor: cursors.previous
-            )
-
-            // Commit the selected snapshot and navigation only after the page is valid.
-            transcriptReadSnapshot = cache
-            transcriptReadNavigation = navigation
-            return response
+        } else {
+            cache = latestCache
+            navigation = EnginePageNavigation(limit: payload.limit)
         }
+
+        let selectedRevision = cache.revision
+        let durableGenerationID = try await durableGenerationID(for: session)
+        if payload.revision != nil {
+            guard retainsTranscriptRevision(selectedRevision, sessionID: sessionID) else {
+                throw staleRevision(sessionID: sessionID)
+            }
+        }
+        try validateGeneration(cache.generationID, against: durableGenerationID, sessionID: sessionID)
+        if isContinuation, transcriptReadNavigation?.id != navigation.id {
+            throw EngineFailures.commandError(
+                .invalidCursor, "cursor に対応する文字起こし snapshot がありません",
+                stage: .processing, sessionID: sessionID
+            )
+        }
+
+        let location = try navigation.location(cursor: payload.cursor, limit: payload.limit)
+        let page = try EngineTranscriptProjection.page(
+            of: cache.rows, from: location.start, limit: payload.limit
+        )
+        let cursors = navigation.cursors(
+            for: location, end: location.start + page.count, total: cache.rows.count
+        )
+        let response = try EngineTranscriptPage(
+            sessionID: payload.sessionID, revision: wireRevision(cache.revision), rows: Array(page),
+            nextCursor: cursors.next, previousCursor: cursors.previous
+        )
+
+        // Commit the selected snapshot and navigation only after the page is valid.
+        transcriptReadSnapshot = cache
+        transcriptReadNavigation = navigation
+        return response
     }
 
     func rowDetails(

@@ -450,7 +450,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 .busy, message, stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
-        completions.register(requestID: requestID, terminalReplyClaim: context.claimTerminalReply)
+        completions.register(requestID: requestID)
         stateDidChange()
         return try await awaitCompletion(
             requestID: requestID, sessionID: sessionID, kind: .processing,
@@ -463,47 +463,36 @@ extension EngineApplicationCore: EngineSessionHandling {
         try requireDecisionRetryAdmissible(sessionID: sessionID)
         _ = try await readableSession(sessionID)
         let sessionsRoot = paths.sessionsRoot
-        while true {
-            let inspectedCompletionEpoch = processingCompletionEpoch
-            let inspection: SessionInspection
-            do {
-                inspection = try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
-                    try SessionRecoveryScanner(sessionsRoot: sessionsRoot)
-                        .inspect(sessionID: sessionID, includeFailed: false)
-                }.value
-            } catch {
-                if processingCompletionEpoch != inspectedCompletionEpoch {
-                    try requireDecisionRetryAdmissible(sessionID: sessionID)
-                    continue
-                }
-                throw EngineFailures.commandError(
-                    from: error, fallback: .filesystem, stage: .decisions, sessionID: sessionID,
-                    recoveryAction: .retry
-                )
-            }
-            if processingCompletionEpoch != inspectedCompletionEpoch {
-                try requireDecisionRetryAdmissible(sessionID: sessionID)
-                continue
-            }
-
-            let requests = inspection.recovery
-                .flatMap { SessionRecoveryPlan($0.action).decisionRetryRequest(sessionID: sessionID) }
-                .map { [$0] } ?? []
-            try requireDecisionRetryAdmissible(sessionID: sessionID)
-            guard !requests.isEmpty else { return payload }
-            for request in requests {
-                completions.register(requestID: request.requestID, terminalReplyClaim: context.claimTerminalReply)
-            }
-            for request in requests { processingCoordinator.enqueue(request) }
-            stateDidChange()
-            for request in requests {
-                _ = try await awaitCompletion(
-                    requestID: request.requestID, sessionID: sessionID, kind: .decisionRetry,
-                    payload: payload, stage: .decisions
-                )
-            }
-            return payload
+        let inspection: SessionInspection
+        do {
+            inspection = try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
+                try SessionRecoveryScanner(sessionsRoot: sessionsRoot)
+                    .inspect(sessionID: sessionID, includeFailed: false)
+            }.value
+        } catch {
+            throw EngineFailures.commandError(
+                from: error, fallback: .filesystem, stage: .decisions, sessionID: sessionID,
+                recoveryAction: .retry
+            )
         }
+
+        let requests = inspection.recovery
+            .flatMap { SessionRecoveryPlan($0.action).decisionRetryRequest(sessionID: sessionID) }
+            .map { [$0] } ?? []
+        try requireDecisionRetryAdmissible(sessionID: sessionID)
+        guard !requests.isEmpty else { return payload }
+        for request in requests {
+            completions.register(requestID: request.requestID)
+        }
+        for request in requests { processingCoordinator.enqueue(request) }
+        stateDidChange()
+        for request in requests {
+            _ = try await awaitCompletion(
+                requestID: request.requestID, sessionID: sessionID, kind: .decisionRetry,
+                payload: payload, stage: .decisions
+            )
+        }
+        return payload
     }
 
     private func requireAcceptingProcessing(stage: EngineStage) throws {

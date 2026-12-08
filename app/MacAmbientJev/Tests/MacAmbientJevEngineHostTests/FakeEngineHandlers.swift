@@ -116,7 +116,6 @@ final class FakeEngineHandlers:
 
     func reprocess(_ payload: EngineSessionPayload, context: EngineRequestContext) async throws -> EngineSessionPayload {
         try await enter("session.reprocess")
-        context.claimTerminalReply()
         return payload
     }
 

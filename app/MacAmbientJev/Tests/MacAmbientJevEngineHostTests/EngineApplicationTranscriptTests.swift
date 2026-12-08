@@ -517,42 +517,6 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
-    @Test func freshReadRestartsWhenPublicationReplacesItsRevisionDuringDurableLookup() async throws {
-        let root = try ApplicationHarness.makeRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let h = try await prepared(root)
-        let sessionID = try await recordAndProcess(in: h)
-        let context = try requestContext(for: h)
-        let core = h.app.core
-        let sessionUUID = try #require(UUID(uuidString: sessionID))
-        let previousPage = try await core.read(
-            EngineTranscriptReadPayload(sessionID: sessionID, revision: nil, cursor: nil, limit: 200),
-            context: context
-        )
-
-        let lookupGate = h.transcriptGenerationLookupGate
-        await lookupGate.arm(skippingCalls: 1)
-        defer { Task { await lookupGate.release() } }
-        let freshRead = Task { @MainActor in
-            try await core.read(
-                EngineTranscriptReadPayload(sessionID: sessionID, revision: nil, cursor: nil, limit: 200),
-                context: context
-            )
-        }
-        await lookupGate.waitUntilSuspended()
-
-        await core.transcriptDidPublish(sessionID: sessionUUID)
-        let publishedCache = try #require(core.readTranscript)
-        #expect(publishedCache.revision > previousPage.revision.value)
-        await lookupGate.release()
-
-        let restartedPage = try await freshRead.value
-        #expect(restartedPage.revision.value == publishedCache.revision)
-        #expect(restartedPage.revision != previousPage.revision)
-        #expect(restartedPage.rows == publishedCache.rows)
-        #expect(try await h.shutdown() == .shutdownRequested)
-    }
-
     @Test func freshReadKeepsItsOwnCacheWhenAnotherSessionReadsDuringDurableLookup() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2236,7 +2200,7 @@ private final class SilentTranscriptProvider: EngineInferenceProviding, @uncheck
 
     private func requestContext(for h: ApplicationHarness) throws -> EngineRequestContext {
         EngineRequestContext(
-            requestID: try EngineID(10_000), events: EngineEventEmitter(transport: h.transport), terminalReplyClaim: {}
+            requestID: try EngineID(10_000), events: EngineEventEmitter(transport: h.transport)
         )
     }
 }

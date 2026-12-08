@@ -24,20 +24,16 @@ final class EngineCompletionRegistry {
     }
 
     private struct Request {
-        let terminalReplyClaim: @MainActor @Sendable () -> Void
         var state: State
     }
 
     private var requests: [UUID: Request] = [:]
 
-    func register(
-        requestID: UUID,
-        terminalReplyClaim: @escaping @MainActor @Sendable () -> Void
-    ) {
+    func register(requestID: UUID) {
         if requests[requestID] != nil {
             preconditionFailure("processing request identity must be unique")
         }
-        requests[requestID] = Request(terminalReplyClaim: terminalReplyClaim, state: .registered)
+        requests[requestID] = Request(state: .registered)
     }
 
     func wait(requestID: UUID) async throws -> Outcome {
@@ -118,12 +114,10 @@ final class EngineCompletionRegistry {
     private func complete(requestID: UUID, request: Request, with outcome: Outcome) {
         switch request.state {
         case .registered:
-            request.terminalReplyClaim()
             var updated = request
             updated.state = .completed(outcome)
             requests[requestID] = updated
         case .waiting(let continuation):
-            request.terminalReplyClaim()
             requests.removeValue(forKey: requestID)
             continuation.resume(returning: outcome)
         case .completed:

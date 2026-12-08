@@ -132,9 +132,9 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             requestID: UUID(), sessionID: UUID(), metadataPolicy: .reject
         )
         let pausedRequest = PendingProcessing.process(sessionID: UUID(), metadataPolicy: .reject)
-        registry.register(requestID: firstRequest.requestID, terminalReplyClaim: {})
-        registry.register(requestID: secondRequest.requestID, terminalReplyClaim: {})
-        registry.register(requestID: pausedRequest.requestID, terminalReplyClaim: {})
+        registry.register(requestID: firstRequest.requestID)
+        registry.register(requestID: secondRequest.requestID)
+        registry.register(requestID: pausedRequest.requestID)
         let heldItem = ProcessingQueueItemSummary(
             requestID: firstRequest.requestID, sessionID: sessionID, kind: .replacement,
             holdReason: .inference(.thermal)
@@ -212,7 +212,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         queue.holdForModels(modelHeld)
         queue.begin(active)
         for request in [pending, held, modelHeld, active, reported] {
-            registry.register(requestID: request.requestID, terminalReplyClaim: {})
+            registry.register(requestID: request.requestID)
         }
         let activeProbe = RPCCompletionProbe()
         let pendingWaiter = Task { try await registry.wait(requestID: pending.requestID) }

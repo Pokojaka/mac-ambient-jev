@@ -144,7 +144,7 @@ private final class PausedSessionProcessingHarness {
             inference: PausedSessionInferenceProvider(gate: gate),
             events: events
         )
-        context = EngineRequestContext(requestID: try EngineID(1), events: events, terminalReplyClaim: {})
+        context = EngineRequestContext(requestID: try EngineID(1), events: events)
     }
 }
 
