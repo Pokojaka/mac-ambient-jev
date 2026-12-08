@@ -151,7 +151,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         _prepare.IsEnabled = !_prepareRunning && !_commitRunning && !_reloadRunning && _settings.PrepareModels.CanExecute(null); _refresh.IsEnabled = _diagnostics.Refresh.CanExecute(null); _inspect.IsEnabled = _diagnostics.InspectModels.CanExecute(null);
         var errors = new List<string>(); if (_localError is not null) errors.Add(_localError); if (state.SettingsConflict) errors.Add("設定が変更されています。再読み込みしてください。");
         if (state.LastError is not null) errors.Add(state.LastError.Code + ": " + state.LastError.Message); if (state.CommandError is not null) errors.Add(state.CommandError); if (state.StoreFailure is not null) errors.Add(state.StoreFailure);
-        Show(_generalError, string.Join(Environment.NewLine, errors)); _preparation.Text = "状態: " + (state.Engine?.Presentation.PreparationStatusText ?? "未取得");
+        Show(_generalError, string.Join(Environment.NewLine, errors)); _preparation.Text = _settings.PreparationStatus;
         _usageProgress.IsActive = _diagnostics.IsLoading; _usageProgress.Visibility = _diagnostics.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         _modelsProgress.IsActive = _diagnostics.IsInspectingModels; _modelsProgress.Visibility = _diagnostics.IsInspectingModels ? Visibility.Visible : Visibility.Collapsed;
         _usage.Text = _diagnostics.IsLoading ? "" : FormatUsage(); _models.Text = _diagnostics.IsInspectingModels ? "" : FormatModels(); _transport.Text = FormatTransport();

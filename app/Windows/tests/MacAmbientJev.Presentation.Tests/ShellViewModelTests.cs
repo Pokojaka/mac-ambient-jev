@@ -26,6 +26,31 @@ public sealed partial class ShellStoreTests
         Assert.True(live.StartRecording.CanExecute(null)); Assert.False(settings.PrepareModels.CanExecute(null));
     }
     [Fact]
+    public async Task SettingsPreparationStatusIsWaitingWhileModelsAreNotLoaded()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var settings = new SettingsViewModel(context);
+        Assert.Equal(EnginePreparationPhase.Idle, store.State.Engine!.Presentation.PreparationPhase);
+        Assert.Equal("状態: 待機中", settings.PreparationStatus);
+    }
+    [Theory]
+    [InlineData(EnginePreparationPhase.Ready, null, "状態: 準備済み")]
+    [InlineData(EnginePreparationPhase.Preparing, "モデルを準備しています", "状態: モデルを準備しています")]
+    [InlineData(EnginePreparationPhase.Failed, "モデルを準備できませんでした", "状態: モデルを準備できませんでした")]
+    public async Task SettingsPreparationStatusFollowsPreparationPhase(EnginePreparationPhase phase, string? statusText, string expected)
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var settings = new SettingsViewModel(context);
+        var state = State(EngineSetupStatus.Ready, 2);
+        state = state with { Presentation = state.Presentation with { PreparationPhase = phase, PreparationStatusText = statusText } };
+        engine.EmitBatch(new EngineOutput(1, new EngineID(2), null, new EngineEvent.State(state)));
+        await ChangedTo(store, s => s.Engine?.Presentation.PreparationPhase == phase);
+        dispatcher.Run();
+        Assert.Equal(expected, settings.PreparationStatus);
+    }
+    [Fact]
     public async Task StartRecordingIsDisabledWhileAudioImportIsPending()
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
