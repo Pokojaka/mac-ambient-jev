@@ -9,6 +9,8 @@ struct EnginePresentation {
     var preparationPhase: EnginePreparationPhase = .idle
     var preparationStatusText: String? = nil
     var recoveryStatusText: String? = nil
+    /// The recovery text last shown while recovering, so completion clears only that text.
+    var recoveringStatusText: String? = nil
     var processingStatusText: String? = nil
     var liveFailureNotices: [String] = []
     var isSilent = false

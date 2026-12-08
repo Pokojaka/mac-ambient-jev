@@ -23,6 +23,7 @@ public actor HaasASREngine: ASREngine {
     public nonisolated var provenance: RunProvenance { provenanceValue }
 
     public init(
+        modelCommit: String,
         intraOpThreads: Int,
         locateModel: @escaping @Sendable () async throws -> HaasASRModelFiles
     ) {
@@ -31,7 +32,7 @@ public actor HaasASREngine: ASREngine {
         self.provenanceValue = RunProvenance(
             engine: "onnxruntime-haas-tdt",
             model: "Sanami/haas-ja-onnx/int8dyn",
-            version: "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0",
+            version: "haas-ja-v1.0@\(modelCommit)+onnxruntime@\(ONNXEnvironment.runtimeVersion)",
             configuration: [
                 "language": "ja",
                 "decoding": "tdt-greedy",

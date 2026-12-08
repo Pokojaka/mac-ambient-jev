@@ -12,7 +12,7 @@ struct HaasParityTests {
         let directory = try haasModelDirectory()
         let goldenURL = try #require(Bundle.module.url(forResource: "haas_parity_golden", withExtension: "json", subdirectory: "Resources"))
         let golden = try JSONDecoder().decode(HaasParityGolden.self, from: Data(contentsOf: goldenURL))
-        let engine = HaasASREngine(intraOpThreads: 4, locateModel: { HaasASRModelFiles(verifiedDirectory: directory) })
+        let engine = HaasASREngine(modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: 4, locateModel: { HaasASRModelFiles(verifiedDirectory: directory) })
         do {
             try await engine.prepare()
             let clock = ContinuousClock()

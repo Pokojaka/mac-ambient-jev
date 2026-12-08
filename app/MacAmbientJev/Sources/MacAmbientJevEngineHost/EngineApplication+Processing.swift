@@ -8,7 +8,7 @@ import MacAmbientJevPipeline
 extension EngineApplicationCore: SessionProcessingEffects {
     nonisolated static func processorPresentationText(_ status: NativeSessionProcessor.Status) -> String {
         switch status {
-        case let .message(text):
+        case let .message(text), let .liveDecisionNotice(text):
             return text
         case let .activity(activity):
             switch activity {
@@ -263,7 +263,9 @@ extension EngineApplicationCore {
                 presentation.recoveryStatusText = previous.processing
             }
         case let .recovering(count):
-            presentation.recoveryStatusText = "未完了の文字起こしを復旧しています（\(count)件）"
+            let text = "未完了の文字起こしを復旧しています（\(count)件）"
+            presentation.recoveringStatusText = text
+            presentation.recoveryStatusText = text
         case let .reportedFailures(scanFailures, maintenanceFailures, hasRecoveries):
             let failureReport = SessionRecoveryFailureReport(
                 scanFailures: scanFailures,
@@ -349,8 +351,7 @@ extension EngineApplicationCore {
         } else {
             recoveryStatus = setupStatus == .ready ? .running : .pending
         }
-        if recoveryStatus == .completed,
-           presentation.recoveryStatusText?.hasPrefix("未完了の文字起こしを復旧しています（") == true {
+        if recoveryStatus == .completed, presentation.recoveryStatusText == presentation.recoveringStatusText {
             presentation.recoveryStatusText = nil
         }
     }

@@ -46,7 +46,7 @@ struct HaasASREngineTests {
     @Test
     func unloadCancelsSuspendedPreparationBeforeOpeningGraph() async throws {
         let gate = ModelLocateGate()
-        let engine = HaasASREngine(intraOpThreads: 1, locateModel: { try await gate.locate() })
+        let engine = HaasASREngine(modelCommit: "test", intraOpThreads: 1, locateModel: { try await gate.locate() })
         let preparation = Task { try await engine.prepare() }
         await gate.waitUntilStarted()
         let unloading = Task { await engine.unload() }
@@ -62,7 +62,7 @@ struct HaasASREngineTests {
     }
 
     private func makeEngine() -> HaasASREngine {
-        HaasASREngine(intraOpThreads: 1, locateModel: { HaasASRModelFiles(verifiedDirectory: URL(fileURLWithPath: "/unused")) })
+        HaasASREngine(modelCommit: "test", intraOpThreads: 1, locateModel: { HaasASRModelFiles(verifiedDirectory: URL(fileURLWithPath: "/unused")) })
     }
 }
 

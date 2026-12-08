@@ -19,7 +19,8 @@ public struct PortableSessionEngineBundle: Sendable {
         try SileroVADModel.validate(at: configuration.sileroModelURL)
         let vadEnvironment = try ONNXEnvironment.shared()
         let engines = SessionProcessingEngines(
-            asr: HaasASREngine(intraOpThreads: configuration.threads) {
+            asr: HaasASREngine(
+                modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: configuration.threads) {
                 HaasASRModelFiles(verifiedDirectory: configuration.haasModelDirectory)
             },
             sessionVAD: SileroSessionVADSegmenter(
