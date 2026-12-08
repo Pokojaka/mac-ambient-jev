@@ -6,10 +6,8 @@ import MacAmbientJevPipeline
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
 
-    @AppStorage(MicInputVolumePreference.key)
-    private var automaticMicInputVolume = MicInputVolumePreference.initialValue
-    @AppStorage(ExportDestinationStore.autoExportKey)
-    private var isAutoExportEnabled = ExportDestinationStore.autoExportInitialValue
+    @AppStorage var automaticMicInputVolume: Bool
+    @AppStorage var isAutoExportEnabled: Bool
     @State private var statusMessage: String?
     @State private var statusIsError = false
     @State private var isCheckingModel = false
@@ -17,6 +15,15 @@ struct SettingsView: View {
     @State private var isRevealingExportDirectory = false
     @State private var isRetryingDeferred = false
     @State private var microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
+
+    init(userDefaults: UserDefaults) {
+        _automaticMicInputVolume = AppStorage(
+            wrappedValue: MicInputVolumePreference.initialValue, MicInputVolumePreference.key, store: userDefaults
+        )
+        _isAutoExportEnabled = AppStorage(
+            wrappedValue: ExportDestinationStore.autoExportInitialValue, ExportDestinationStore.autoExportKey, store: userDefaults
+        )
+    }
 
     private func modelStateColor(_ state: MacModelState) -> Color {
         if case .failed = state { return .orange }

@@ -33,13 +33,35 @@ public struct SessionBootstrapper {
 
         try SessionFileAccess.createDirectory(paths.sessionsRoot, relativeTo: paths.sessionsRoot)
         try SessionFileAccess.createExclusiveDirectory(sessionURL, relativeTo: paths.sessionsRoot)
-        try SessionFileAccess.writeAtomically(
-            encoder.encode(manifest), to: sessionURL.appending(path: "session.json"), relativeTo: sessionURL
-        )
-        try SessionAudioStorageStore(layout: SessionLayout(sessionURL: sessionURL))
-            .save(.initial(for: source))
-        _ = try SessionWriter(sessionURL: sessionURL)
+        do {
+            try SessionFileAccess.writeAtomically(
+                encoder.encode(manifest), to: sessionURL.appending(path: "session.json"), relativeTo: sessionURL
+            )
+            try SessionAudioStorageStore(layout: SessionLayout(sessionURL: sessionURL))
+                .save(.initial(for: source))
+            _ = try SessionWriter(sessionURL: sessionURL)
+        } catch {
+            do {
+                try SessionFileAccess.removeIfPresent(sessionURL, relativeTo: paths.sessionsRoot)
+            } catch let removalError {
+                throw SessionBootstrapError.leftoverFolder(
+                    sessionURL: sessionURL, creationError: error, removalError: removalError
+                )
+            }
+            throw error
+        }
 
         return sessionURL
+    }
+}
+
+public enum SessionBootstrapError: Error, LocalizedError {
+    case leftoverFolder(sessionURL: URL, creationError: Error, removalError: Error)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .leftoverFolder(sessionURL, creationError, removalError):
+            "セッションの作成に失敗し、作りかけのフォルダーも削除できませんでした。フォルダー: \(sessionURL.path)。作成エラー: \(creationError.localizedDescription)。削除エラー: \(removalError.localizedDescription)"
+        }
     }
 }
