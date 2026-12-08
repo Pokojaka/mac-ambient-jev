@@ -174,7 +174,8 @@ internal enum TranscribeFileCommand {
             throw TranscribeFileCommandError.filesystem("一時作業ディレクトリを作成できません: \(error.localizedDescription)")
         }
 
-        let engine = HaasASREngine(intraOpThreads: options.threads) {
+        let engine = HaasASREngine(
+            modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: options.threads) {
             HaasASRModelFiles(verifiedDirectory: options.asrModelDirectory)
         }
         var pipelineResult: FileTranscriptionResult?

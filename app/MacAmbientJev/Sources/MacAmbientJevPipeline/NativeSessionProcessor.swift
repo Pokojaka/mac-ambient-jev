@@ -55,13 +55,23 @@ public actor NativeSessionProcessor {
     public enum Status: Sendable, Equatable {
         case activity(UserFacingStatus)
         case message(String)
+        /// A live decision failure or deferral the presentation keeps visible until the recording ends.
+        case liveDecisionNotice(String)
         case paused(InferenceHoldReason)
 
         public var text: String {
             switch self {
             case .activity(let status): status.text
-            case .message(let text): text
+            case .message(let text), .liveDecisionNotice(let text): text
             case .paused(let reason): reason.processingExplanation
+            }
+        }
+
+        /// Decision failures and deferrals replace the live status until the recording ends.
+        public var staysVisibleDuringRecording: Bool {
+            switch self {
+            case .liveDecisionNotice, .activity(.decisionDeferred): true
+            case .activity, .message, .paused: false
             }
         }
     }
@@ -269,7 +279,7 @@ public actor NativeSessionProcessor {
             case .recognized(let source, _):
                 try await enrichment.enqueue(
                     source: source, snapshot: snapshot,
-                    onStatus: { text in await onStatus?(.message(text)) },
+                    onStatus: { status in await onStatus?(status) },
                     onUpdate: { [weak self] _ in
                         await self?.publishLiveRows(sessionID: sessionID, liveSession: liveSession, onUpdate: onUpdate)
                     }
@@ -281,7 +291,7 @@ public actor NativeSessionProcessor {
             await enrichment.stop()
             if liveContentPrioritySessions[sessionID] === enrichment { liveContentPrioritySessions[sessionID] = nil }
             let message = "ライブの発話文判定に失敗しました: \(error.localizedDescription)"
-            await onStatus?(.message(message))
+            await onStatus?(.liveDecisionNotice(message))
             await onUpdate?(snapshot.progress.materializedSegments, .partialFailure(message))
         }
     }
@@ -809,7 +819,7 @@ public actor NativeSessionProcessor {
         onUpdate: @escaping UpdateHandler
     ) async throws -> Set<DecisionPendingTarget> {
         guard case .localTagger(let factory, let usageCounter) = contentPriority else { return [] }
-        let onDecisionStatus: LiveContentPrioritySession.StatusHandler = { text in await onStatus(.message(text)) }
+        let onDecisionStatus: LiveContentPrioritySession.StatusHandler = { status in await onStatus(status) }
         let onDecisionUpdate: LiveContentPrioritySession.UpdateHandler = { snapshot in
             await onUpdate(snapshot.progress.materializedSegments, .running)
         }

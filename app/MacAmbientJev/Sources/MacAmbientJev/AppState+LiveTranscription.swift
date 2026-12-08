@@ -48,9 +48,7 @@ extension AppState {
                 guard let self,
                       self.recordingSessionID == sessionID,
                       self.recordingPhase == .recording else { return }
-                if text.hasPrefix(UserFacingStatus.decisionDeferred.text)
-                    || text.hasPrefix("発話文の判定を保存できませんでした")
-                    || text.hasPrefix("ライブの発話文判定に失敗しました") {
+                if status.staysVisibleDuringRecording {
                     self.liveTranscription.contentPriorityStatus[sessionID] = text
                 }
                 let visibleStatus = self.liveTranscription.contentPriorityStatus[sessionID] ?? text

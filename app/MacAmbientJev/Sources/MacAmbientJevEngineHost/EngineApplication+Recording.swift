@@ -511,10 +511,7 @@ extension EngineApplicationCore: LiveTranscriptionEffects {
                 guard let self,
                       self.recording.sessionID == sessionID,
                       self.recording.phase == .recording else { return }
-                let isDecisionDeferred = text.hasPrefix(UserFacingStatus.decisionDeferred.text)
-                let isSaveFailure = text.hasPrefix("発話文の判定を保存できませんでした")
-                let isLiveDecisionFailure = text.hasPrefix("ライブの発話文判定に失敗しました")
-                if isDecisionDeferred || isSaveFailure || isLiveDecisionFailure {
+                if status.staysVisibleDuringRecording {
                     self.liveTranscription.contentPriorityStatus[sessionID] = text
                     self.addLiveFailureNotice(text)
                 }

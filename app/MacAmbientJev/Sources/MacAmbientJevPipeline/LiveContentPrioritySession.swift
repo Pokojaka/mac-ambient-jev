@@ -26,7 +26,7 @@ public enum LiveContentPriorityError: LocalizedError {
 /// The same session writes a replacement decision pair for a retry: it carries over the results of the
 /// selected pair, requests only the targets again, and fails instead of saving a pending request.
 public actor LiveContentPrioritySession {
-    public typealias StatusHandler = @Sendable (String) async -> Void
+    public typealias StatusHandler = @Sendable (NativeSessionProcessor.Status) async -> Void
     public typealias UpdateHandler = @Sendable (LiveASRSnapshot) async -> Void
 
     public nonisolated let boundaryRunID: String
@@ -375,7 +375,7 @@ public actor LiveContentPrioritySession {
             guard !(error is CancellationError && (stopped || Task.isCancelled)) else { return }
             workerError = error
             guard !stopped && !Task.isCancelled, plan == nil else { return }
-            await onStatus?("発話文の判定を保存できませんでした: \(error.localizedDescription)")
+            await onStatus?(.liveDecisionNotice("発話文の判定を保存できませんでした: \(error.localizedDescription)"))
         }
     }
 
@@ -497,7 +497,7 @@ public actor LiveContentPrioritySession {
             case .pending(let reason, let message):
                 state = .pending(reason: reason, message: message)
             case .available(let decisions):
-                await report(UserFacingStatus.classifyingContent.text)
+                await report(.activity(.classifyingContent))
                 state = try await ClauseBoundaryStep.assess(
                     source: step.source, text: step.text, next: step.successor, decisions: decisions
                 )
@@ -702,11 +702,11 @@ public actor LiveContentPrioritySession {
     }
 
     private func reportPending(message: String) async {
-        await report("\(UserFacingStatus.decisionDeferred.text)。\(message)")
+        await report(.liveDecisionNotice("\(UserFacingStatus.decisionDeferred.text)。\(message)"))
     }
 
-    private func report(_ text: String) async {
+    private func report(_ status: NativeSessionProcessor.Status) async {
         guard !stopped && !Task.isCancelled else { return }
-        await onStatus?(text)
+        await onStatus?(status)
     }
 }

@@ -43,7 +43,8 @@ private actor LiveRecorder {
         resolveRowWaiters()
     }
 
-    func record(status: String) {
+    func record(status typed: NativeSessionProcessor.Status) {
+        let status = typed.text
         statuses.append(status)
         resolveStatusWaiters()
         if status.contains("判定を保存できませんでした") {
