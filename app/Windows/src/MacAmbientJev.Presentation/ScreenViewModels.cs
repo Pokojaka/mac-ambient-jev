@@ -257,6 +257,15 @@ public sealed class SettingsViewModel : ScreenViewModel
     }
     public string Title => "設定"; public string GeneralTab => "一般"; public string DiagnosticsTab => "診断";
     public string PrepareLabel => "モデルを準備";
+    public string PreparationStatus => Snapshot.Engine?.Presentation switch
+    {
+        null => "状態: 未取得",
+        { PreparationPhase: EnginePreparationPhase.Preparing or EnginePreparationPhase.Failed } p =>
+            "状態: " + (p.PreparationStatusText ?? throw new InvalidOperationException("Preparing and failed phases require preparation_status_text.")),
+        { PreparationPhase: EnginePreparationPhase.Ready } => "状態: 準備済み",
+        { PreparationPhase: EnginePreparationPhase.Idle } => "状態: 待機中",
+        _ => throw new InvalidOperationException("Unknown preparation phase."),
+    };
     public string? AutomaticInputVolume => Capabilities?.AutomaticInputVolume switch
     { null => null, EngineUnavailableCapability.None => "なし", _ => throw new InvalidOperationException("Unknown automatic input volume capability.") };
     public string? ThermalMonitoring => Capabilities?.ThermalMonitoring switch
