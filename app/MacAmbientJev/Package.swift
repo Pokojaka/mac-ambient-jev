@@ -87,7 +87,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "MacAmbientJevPipelineTests",
-        dependencies: ["MacAmbientJevCore", "MacAmbientJevPipeline"]
+        dependencies: ["MacAmbientJevCore", "MacAmbientJevPipeline", "MacAmbientJevTestSupport"]
     ),
     .testTarget(
         name: "MacAmbientJevEngineProtocolTests",
@@ -447,7 +447,8 @@ targets += [
             "MacAmbientJevCore",
             "MacAmbientJevPipeline",
             "MacAmbientJevCapture",
-            "MacAmbientJevAppleSupport"
+            "MacAmbientJevAppleSupport",
+            "MacAmbientJevTestSupport"
         ],
         swiftSettings: onnxRuntimeIncludeSwiftSettings
     ),
@@ -456,7 +457,8 @@ targets += [
         dependencies: [
             "MacAmbientJevCapture",
             "MacAmbientJevCore",
-            "MacAmbientJevPipeline"
+            "MacAmbientJevPipeline",
+            "MacAmbientJevTestSupport"
         ]
     ),
     .testTarget(

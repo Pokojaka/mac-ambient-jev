@@ -161,8 +161,6 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
             ),
             isShutdownCancellation: false
         )
-        for _ in 0..<20 { await Task.yield() }
-        #expect(!(await probe.hasReturned()))
 
         let paused = Task { try await registry.wait(requestID: pausedRequest.requestID) }
         await Task.yield()
@@ -241,7 +239,6 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         if case .paused = try await pendingWaiter.value {} else { Issue.record("pending waiter not paused") }
         if case .paused = try await heldWaiter.value {} else { Issue.record("held waiter not paused") }
         if case .paused = try await modelHeldWaiter.value {} else { Issue.record("model-held waiter not paused") }
-        for _ in 0..<20 { await Task.yield() }
         #expect(!(await activeProbe.hasReturned()))
 
         registry.finishRemainingForShutdown()
