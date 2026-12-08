@@ -27,6 +27,7 @@ struct mja_mf_decoder {
     HANDLE completionEvent;
     int fd;
     int isADTS;
+    mja_mf_codec codec;
     WorkerCommand command;
     HRESULT startupResult;
     HRESULT commandResult;
@@ -273,6 +274,9 @@ static HRESULT create_read_only_stream(int fd, IStream **result) {
     return S_OK;
 }
 
+/* The subtype the Media Foundation MP4 source reports for ALAC, which the ALAC decoder MFT accepts. */
+static const GUID kAlacSubtype = {0x616C6163, 0x767A, 0x494D, {0xB4, 0x78, 0xF2, 0x9D, 0x25, 0xDC, 0x90, 0x37}};
+
 static HRESULT configure_source_reader(mja_mf_decoder *decoder) {
     IStream *stream = nullptr;
     IMFByteStream *byteStream = nullptr;
@@ -319,9 +323,16 @@ static HRESULT configure_source_reader(mja_mf_decoder *decoder) {
     if (FAILED(hr)) goto done;
     hr = nativeType->GetGUID(MF_MT_SUBTYPE, &nativeSubtype);
     if (FAILED(hr)) goto done;
-    if (!IsEqualGUID(majorType, MFMediaType_Audio)
-        || (!IsEqualGUID(nativeSubtype, MFAudioFormat_AAC)
-            && !IsEqualGUID(nativeSubtype, MFAudioFormat_ADTS))) {
+    if (!IsEqualGUID(majorType, MFMediaType_Audio)) {
+        hr = MF_E_INVALIDMEDIATYPE;
+        goto done;
+    }
+    if (IsEqualGUID(nativeSubtype, MFAudioFormat_AAC)
+        || IsEqualGUID(nativeSubtype, MFAudioFormat_ADTS)) {
+        decoder->codec = MJA_MF_CODEC_AAC;
+    } else if (!decoder->isADTS && IsEqualGUID(nativeSubtype, kAlacSubtype)) {
+        decoder->codec = MJA_MF_CODEC_ALAC;
+    } else {
         hr = MF_E_INVALIDMEDIATYPE;
         goto done;
     }
@@ -583,11 +594,12 @@ static void close_decoder_handles(mja_mf_decoder *decoder) {
 } // namespace
 
 extern "C" int32_t mja_mf_decoder_create(int fd, int isADTS, mja_mf_decoder **out,
-                                          uint32_t *rate, uint32_t *channels) {
+                                          uint32_t *rate, uint32_t *channels,
+                                          mja_mf_codec *codec) {
     if (out) *out = nullptr;
     if (rate) *rate = 0;
     if (channels) *channels = 0;
-    if (!out || !rate || !channels) return static_cast<int32_t>(E_POINTER);
+    if (!out || !rate || !channels || !codec) return static_cast<int32_t>(E_POINTER);
     if (fd < 0 || (isADTS != 0 && isADTS != 1) || _get_osfhandle(fd) == -1) {
         return static_cast<int32_t>(E_INVALIDARG);
     }
@@ -643,6 +655,7 @@ extern "C" int32_t mja_mf_decoder_create(int fd, int isADTS, mja_mf_decoder **ou
 
     *rate = decoder->sampleRate;
     *channels = decoder->channelCount;
+    *codec = decoder->codec;
     *out = decoder;
     return static_cast<int32_t>(S_OK);
 }

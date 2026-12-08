@@ -43,6 +43,17 @@ FLAC と Xing 情報による gapless decode を使う MP3 は、native decode �
 
 M4A / AAC の source 信号は frame 3,072 から始まります。mono sample の `abs(sample) > 0.05` を最初に満たす native decode frame は、priming を含む ADTS では 4,098 ±4、priming を除く M4A では 3,074 ±4、canonical frame は ADTS で 1,366 ±2、M4A で 1,025 ±2 です。初期 crossing の lossy decoder による小さな差だけを許す狭い許容幅であり、1,024-frame priming の追加・除去（canonical で約341 framesの移動）を許しません。
 
+## ALAC fixture
+
+`windows_audio_fixture_alac.m4a` は `windows_audio_fixture.flac` を macOS の `afconvert` で 16-bit PCM WAV にし、そこから ALAC に符号化した可逆 fixture です。FLAC を直接 `-d alac` へ渡すと 32-bit 入力として符号化され約 63,000 バイトになるため、16-bit WAV を経由します。WAV は一時ファイルで、コミットしません。リポジトリのルートから実行します。
+
+```sh
+afconvert -f WAVE -d LEI16 app/MacAmbientJev/Tests/MacAmbientJevWindowsSupportTests/Resources/windows_audio_fixture.flac "$TMPDIR/windows_audio_fixture_alac.wav"
+afconvert -f m4af -d alac "$TMPDIR/windows_audio_fixture_alac.wav" app/MacAmbientJev/Tests/MacAmbientJevWindowsSupportTests/Resources/windows_audio_fixture_alac.m4a
+```
+
+ALAC は可逆で priming も持たないため、デコード結果は FLAC と同じ 48 kHz、12,288 frames、同じ sample 値になります。テストは FLAC のデコード結果と直接比較します。
+
 ## M4A の priming メタデータ fixture
 
 次の 2 つは、生成した合成信号（上と同じ marker 波形、48 kHz stereo、12,288 frames）を符号化したものです。`windows_audio_fixture_itunsmpb.m4a` は macOS の `afconvert -f m4af -d aac -b 192000` の出力で、`elst` がなく `iTunSMPB`（priming 2,112、remainder 960、valid frames 12,288）だけを持ちます。AVAudioFile は 12,288 frames、信号 onset 3,074 を返します。`windows_audio_fixture_no_edit_metadata.m4a` は FFmpeg の `-use_editlist 0`（mp4 muxer、native AAC 192 kbit/s）の出力で、`elst` も `iTunSMPB` もないため何も除かず 13,312 frames、onset 4,098 ±4 になります。
