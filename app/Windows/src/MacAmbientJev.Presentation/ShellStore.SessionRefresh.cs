@@ -8,7 +8,6 @@ public sealed partial class ShellStore
     // These flags are reducer-owned. The task is also observed by disposal.
     private bool _sessionsVisible, _sessionsDirty, _sessionsRefreshWorkerScheduled;
     private bool _selectedInspectionDirty, _selectedInspectionRefreshWorkerScheduled;
-    private ulong _selectedInspectionGeneration;
     private string? _importDisplayNameSessionID;
     private Task? _sessionsRefreshTask, _selectedInspectionRefreshTask;
 
@@ -63,11 +62,7 @@ public sealed partial class ShellStore
         EnsureSelectedInspectionRefreshWorker();
     }
 
-    private void CancelSelectedInspectionRefresh()
-    {
-        _selectedInspectionDirty = false;
-        _selectedInspectionGeneration = checked(_selectedInspectionGeneration + 1);
-    }
+    private void CancelSelectedInspectionRefresh() => _selectedInspectionDirty = false;
 
     private bool CanRefreshSelectedInspection() => !_stop.IsCancellationRequested && _selectedInspectionDirty &&
         _working.Phase == ShellPhase.Running && _working.SelectedFolderID is not null &&
@@ -115,7 +110,6 @@ public sealed partial class ShellStore
     private async Task<bool> StartSelectedInspectionRefreshAsync()
     {
         string? folderID = null;
-        ulong generation = 0;
         var started = false;
         await RunRequestAsync(() =>
         {
@@ -123,14 +117,12 @@ public sealed partial class ShellStore
             folderID = _working.SelectedFolderID;
             if (folderID is null) return null;
 
-            generation = _selectedInspectionGeneration;
             _selectedInspectionDirty = false;
             started = true;
             _working = _working with { SessionInspection = null };
             return new EngineCommand.SessionInspect(new EngineSessionInspectPayload(folderID));
         }, (command, response) =>
         {
-            if (generation != _selectedInspectionGeneration) return;
             if (response is not EngineResult.SessionInspect inspection || inspection.Result.FolderID != folderID)
                 throw new InvalidOperationException("session.inspect returned an unexpected result or folder.");
             if (_working.SelectedFolderID == folderID)
@@ -142,15 +134,7 @@ public sealed partial class ShellStore
                     _working.Transcript.UnavailableReason is NoTranscriptReason or UnavailableAudioReason)
                     SelectInspectedTranscript(inspection.Result, clearCommandError: false);
             }
-        }, (name, exception, admission) =>
-        {
-            if (exception is EngineRequestException && generation != _selectedInspectionGeneration)
-            {
-                RemovePending(name);
-                return;
-            }
-            HandleRequestFailure(name, exception, admission);
-        }, clearCommandErrorOnAdmission: false).ConfigureAwait(false);
+        }, HandleRequestFailure, clearCommandErrorOnAdmission: false).ConfigureAwait(false);
         return started;
     }
 

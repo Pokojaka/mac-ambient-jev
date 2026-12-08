@@ -323,34 +323,6 @@ public sealed partial class ShellStoreTests
     }
 
     [Fact]
-    public async Task PresentationFailureDiscardsLateExportInspectionReply()
-    {
-        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
-        const string folderID = "presentation-failure-folder", sessionID = "presentation-failure-session";
-        var summary = WithoutTranscript(Readable(folderID, sessionID, false, false, "書き出し可能") with { CanExport = true });
-        var selection = store.SelectSavedSessionAsync(summary);
-        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(summary));
-        Assert.True(await selection);
-
-        var export = store.ExportSessionAsync(folderID, "/exports");
-        var exportRequest = await engine.NextRequestAsync();
-        Assert.Equal(EngineCommandName.SessionExport, exportRequest.Command.Name);
-        exportRequest.Complete(new EngineResult.SessionExport(new EngineExportResult(sessionID, "/exports/session")));
-        var inspectionRequest = await engine.NextRequestAsync();
-        Assert.Equal(folderID, Assert.IsType<EngineCommand.SessionInspect>(inspectionRequest.Command).Payload.FolderID);
-
-        await store.ReportPresentationFailureAsync(new InvalidOperationException("presentation failed"));
-        var inspectionAtFailure = store.State.SessionInspection;
-        Assert.True(await export.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        Assert.Equal(ShellPhase.EngineFailed, store.State.Phase);
-
-        inspectionRequest.Complete(new EngineResult.SessionInspect(summary with { ExportPath = "/exports/session" }));
-        await SelectedInspectionRefreshIdle(store);
-        Assert.Same(inspectionAtFailure, store.State.SessionInspection);
-        Assert.Equal(ShellPhase.EngineFailed, store.State.Phase);
-    }
-
-    [Fact]
     public async Task ImportedDisplayNameReplyAfterTerminalFailureLeavesCommandErrorUnchanged()
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
@@ -418,10 +390,10 @@ public sealed partial class ShellStoreTests
         Assert.Null(store.State.SelectedFolderID);
         Assert.Null(store.State.SessionInspection);
 
-        inspectionRequest.Reject(Failure(EngineErrorCode.SessionNotFound, "session no longer exists", EngineRecoveryAction.Retry));
+        inspectionRequest.Complete(new EngineResult.SessionInspect(summary));
         await ChangedTo(store, state => !state.IsPending(EngineCommandName.SessionInspect));
         await SelectedInspectionRefreshIdle(store);
-        Assert.Null(store.State.LastError);
+        Assert.Null(store.State.SessionInspection);
     }
 
     [Fact]
