@@ -6,6 +6,7 @@ import Testing
 import MacAmbientJevAppleSupport
 import MacAmbientJevCore
 import MacAmbientJevPipeline
+import MacAmbientJevTestSupport
 
 @Test
 func formatChangeAfterInvalidAudioBufferNotifiesExactlyOnce() throws {
@@ -176,6 +177,7 @@ private final class RecordingMicVolume: MicInputVolumeControlling {
     var failWrites = false
     private(set) var writes: [[MicInputVolumeElement]] = []
     private(set) var unbinds = 0
+    let changes = ChangeSignal()
 
     private var current: MicInputVolumeSnapshot {
         MicInputVolumeSnapshot(deviceUID: "mic", elements: values.keys.sorted().map {
@@ -190,6 +192,7 @@ private final class RecordingMicVolume: MicInputVolumeControlling {
     func setVolumes(_ requested: [MicInputVolumeElement], expected: MicInputVolumeSnapshot)
         async throws(MicInputVolumeWriteFailure) -> MicInputVolumeSnapshot {
         writes.append(requested)
+        defer { changes.signal() }
         if failWrites {
             throw MicInputVolumeWriteFailure(reason: .writeRejected, effective: current.elements, unresolved: [])
         }
@@ -204,13 +207,8 @@ private final class StatusLog {
     var statuses: [MicInputStatus] = []
 }
 
-@MainActor
-private func drainMainActor() async {
-    for _ in 0..<20 { await Task.yield() }
-}
-
 /// Input-free microphone runs: synthetic sink input, no AVCapture device, no HAL.
-@Suite struct MicInputVolumeTests {
+@Suite(.timeLimit(.minutes(10))) struct MicInputVolumeTests {
     @MainActor
     @Test("An input-free mic run lowers on clipping, ignores other sessions and keeps durable audio when restore fails")
     func engineMicRunLifecycle() async throws {
@@ -245,7 +243,7 @@ private func drainMainActor() async {
         }
         #expect(factoryCalls == 1 && volume.writes.isEmpty)
         engine.pollMicMeter()
-        await drainMainActor()
+        try await volume.changes.wait("the clipping write") { volume.writes.count == 1 }
         #expect(volume.writes.count == 1 && abs(volume.values[0]! - 0.4) < 1e-6)
 
         engine.micSpeechMonitoringUnavailable(sessionID: UUID())

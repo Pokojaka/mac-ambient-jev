@@ -2,6 +2,7 @@ import CoreAudio
 import Foundation
 import MacAmbientJevCore
 import MacAmbientJevPipeline
+import MacAmbientJevTestSupport
 import Testing
 @testable import MacAmbientJevCapture
 
@@ -129,25 +130,14 @@ private final class FakeHAL: MicInputVolumeHAL {
         volumes[7]![element] = value
         notify(7, MicInputVolumeAddress.inputVolume(element))
     }
-
-    func drainNotifications() async {
-        for queue in listeners.map(\.3) {
-            await withCheckedContinuation { continuation in
-                queue.async { @Sendable in continuation.resume() }
-            }
-        }
-        await drainMainActor()
-    }
 }
 
 @MainActor
 private final class ChangeLog {
-    var changes: [MicInputVolumeChange] = []
-}
-
-@MainActor
-private func drainMainActor() async {
-    for _ in 0..<20 { await Task.yield() }
+    let signal = ChangeSignal()
+    var changes: [MicInputVolumeChange] = [] {
+        didSet { signal.signal() }
+    }
 }
 
 @MainActor
@@ -163,7 +153,7 @@ private func elements(_ pairs: [(UInt32, Float)]) -> [MicInputVolumeElement] {
     pairs.map { MicInputVolumeElement(element: $0.0, scalar: $0.1) }
 }
 
-@Suite struct MicInputVolumeTests {
+@Suite(.timeLimit(.minutes(10))) struct MicInputVolumeTests {
     // MARK: Adapter topology and identity
 
     @MainActor
@@ -262,12 +252,15 @@ private func elements(_ pairs: [(UInt32, Float)]) -> [MicInputVolumeElement] {
         let effective = try await volume.setVolumes(elements([(0, 0.58)]), expected: bound)
         #expect(effective.elements == elements([(0, 0.5625)]))
         #expect(hal.writes.map(\.0) == [7])
+        // Notifications reach the main actor in order: the acknowledged one adds nothing before the next one.
         hal.notify(7, MicInputVolumeAddress.inputVolume(0))
-        await hal.drainNotifications()
-        #expect(external.changes.isEmpty)
+        hal.notify(AudioObjectID(kAudioObjectSystemObject),
+                   MicInputVolumeAddress.global(kAudioHardwarePropertyDefaultInputDevice))
+        try await external.signal.wait("the default-input change") { !external.changes.isEmpty }
+        #expect(external.changes == [.defaultInputDevice])
         hal.manualChange(0, to: 0.8)
-        await hal.drainNotifications()
-        #expect(external.changes == [.controls])
+        try await external.signal.wait("the external change") { external.changes.count == 2 }
+        #expect(external.changes == [.defaultInputDevice, .controls])
     }
 
     @MainActor
@@ -331,8 +324,11 @@ private func elements(_ pairs: [(UInt32, Float)]) -> [MicInputVolumeElement] {
                 queue.async { @Sendable in continuation.resume() }
             }
         }
-        await drainMainActor()
-        #expect(external.changes.isEmpty)
+        // A new binding reports the one real change; the retained blocks of the old binding add nothing before it.
+        _ = try volume.bind(captureDeviceUID: "mic") { external.changes.append($0) }
+        hal.manualChange(0, to: 0.8)
+        try await external.signal.wait("the new binding's change") { !external.changes.isEmpty }
+        #expect(external.changes == [.controls])
     }
 
     @MainActor
@@ -345,7 +341,7 @@ private func elements(_ pairs: [(UInt32, Float)]) -> [MicInputVolumeElement] {
         hal.defaultDevice = 9
         hal.notify(AudioObjectID(kAudioObjectSystemObject),
                    MicInputVolumeAddress.global(kAudioHardwarePropertyDefaultInputDevice))
-        await hal.drainNotifications()
+        try await external.signal.wait("the default-input change") { !external.changes.isEmpty }
         #expect(external.changes == [.defaultInputDevice])
         #expect(hal.writes.isEmpty)
     }
