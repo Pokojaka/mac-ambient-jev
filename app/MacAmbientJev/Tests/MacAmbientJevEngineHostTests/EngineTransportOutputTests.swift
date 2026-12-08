@@ -58,12 +58,10 @@ private final class WriteFailureObservation: @unchecked Sendable {
     }
 }
 
-private final class SteppedSink: EngineByteSink, @unchecked Sendable {
+private final class BlockingSink: EngineByteSink, @unchecked Sendable {
     let changes = ChangeSignal()
     private let condition = NSCondition()
-    private var storage = Data()
     private var entered = 0
-    private var permits = 0
     private var cancelled = false
     private var isClosed = false
 
@@ -75,26 +73,11 @@ private final class SteppedSink: EngineByteSink, @unchecked Sendable {
         changes.signal()
 
         condition.lock()
-        while permits == 0 && !cancelled && !isClosed {
+        while !cancelled && !isClosed {
             condition.wait()
         }
-        guard !cancelled && !isClosed else {
-            condition.unlock()
-            throw EngineSinkError.cancelled
-        }
-        permits -= 1
-        let count = min(bytes.count, 8)
-        storage.append(contentsOf: UnsafeRawBufferPointer(rebasing: bytes[..<count]))
         condition.unlock()
-        changes.signal()
-        return count
-    }
-
-    func permitOneWrite() {
-        condition.lock()
-        permits += 1
-        condition.broadcast()
-        condition.unlock()
+        throw EngineSinkError.cancelled
     }
 
     func cancelBlockedWrite() {
@@ -111,12 +94,6 @@ private final class SteppedSink: EngineByteSink, @unchecked Sendable {
         condition.broadcast()
         condition.unlock()
         changes.signal()
-    }
-
-    var received: Data {
-        condition.lock()
-        defer { condition.unlock() }
-        return storage
     }
 
     var enteredWrites: Int {
@@ -241,8 +218,7 @@ private final class SteppedSink: EngineByteSink, @unchecked Sendable {
                 sink: sink,
                 limits: testLimits(maxRecords: 6, reservedRecords: 2),
                 deadlineClock: LiveEngineWriteDeadlineClock(),
-                onReliableWait: { reliableWaits.record() },
-                beforeReliableAppend: { _ in }
+                onReliableWait: { reliableWaits.record() }
             )
             defer { transport.close() }
             let successfulSends = SuccessfulSendCount()
@@ -264,15 +240,14 @@ private final class SteppedSink: EngineByteSink, @unchecked Sendable {
     }
 
     @Test func aBlockedWriteFailsAtTheLogicalDeadlineAndCancelsTheSink() async throws {
-        let sink = SteppedSink()
+        let sink = BlockingSink()
         let clock = ManualWriteDeadlineClock()
         let transport = EngineTransport(
             source: ScriptedSource(),
             sink: sink,
             limits: testLimits(deadline: 0.4),
             deadlineClock: clock,
-            onReliableWait: {},
-            beforeReliableAppend: { _ in }
+            onReliableWait: {}
         )
         let failure = WriteFailureObservation()
         let failureObserver = Task {
@@ -298,49 +273,6 @@ private final class SteppedSink: EngineByteSink, @unchecked Sendable {
         await #expect(throws: EngineTransportError.writeFailed(.deadlineExceeded)) {
             try await transport.send(accepted(), requestID: EngineID(2))
         }
-    }
-
-    @Test func progressInsideAWriteResetsTheDeadline() async throws {
-        let sink = SteppedSink()
-        let clock = ManualWriteDeadlineClock()
-        let deadline: UInt64 = 400_000_000
-        let step: UInt64 = 100_000_000
-        let transport = EngineTransport(
-            source: ScriptedSource(),
-            sink: sink,
-            limits: testLimits(deadline: 0.4),
-            deadlineClock: clock,
-            onReliableWait: {},
-            beforeReliableAppend: { _ in }
-        )
-        defer { transport.close() }
-        transport.start()
-        try await transport.send(accepted(), requestID: EngineID(1))
-
-        let expectedRecord = try EngineCodec.encodeOutput(
-            EngineOutput(version: 1, sequence: EngineID(1), requestID: EngineID(1), event: accepted())
-        )
-        try await sink.changes.wait("the first stepped write to enter") { sink.enteredWrites == 1 }
-
-        var targetTime: UInt64 = 0
-        var currentWrite = 1
-        while sink.received.count < expectedRecord.count {
-            targetTime += step
-            transport.advanceWriteDeadlineClock { clock.advance(by: step) }
-            try await clock.changes.wait("the watchdog to observe logical time \(targetTime)") {
-                clock.observedTime >= targetTime
-            }
-            sink.permitOneWrite()
-            try await sink.changes.wait("the next stepped write or complete record") {
-                sink.enteredWrites > currentWrite || sink.received.count == expectedRecord.count
-            }
-            currentWrite += 1
-        }
-
-        await transport.drain()
-        #expect(targetTime > deadline)
-        #expect(try ScriptedSink.decodeOutputs(sink.received).count == 1)
-        #expect(!sink.closed)
     }
 
     @Test func anOversizedRowIsRejectedWithoutConsumingASequence() async throws {

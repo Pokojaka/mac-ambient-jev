@@ -45,25 +45,14 @@ public final class EngineController {
     private let transport: EngineTransport
     private let handlers: EngineHandlers
     private let admission: EngineAdmissionLimits
-    private let onShutdownWaitPass: @Sendable ([EngineID]) async -> Void
     private let emitter: EngineEventEmitter
     private var order = EngineRequestOrder()
     private var inFlight: [EngineID: InFlight] = [:]
 
-    public convenience init(transport: EngineTransport, handlers: EngineHandlers, admission: EngineAdmissionLimits) {
-        self.init(transport: transport, handlers: handlers, admission: admission, onShutdownWaitPass: { _ in })
-    }
-
-    init(
-        transport: EngineTransport,
-        handlers: EngineHandlers,
-        admission: EngineAdmissionLimits,
-        onShutdownWaitPass: @escaping @Sendable ([EngineID]) async -> Void
-    ) {
+    public init(transport: EngineTransport, handlers: EngineHandlers, admission: EngineAdmissionLimits) {
         self.transport = transport
         self.handlers = handlers
         self.admission = admission
-        self.onShutdownWaitPass = onShutdownWaitPass
         emitter = EngineEventEmitter(transport: transport)
     }
 
@@ -380,7 +369,6 @@ public final class EngineController {
             let running = inFlight.keys.contains { id in
                 id != keptID && inFlight[id]?.phase == .running
             }
-            await onShutdownWaitPass(waiting.map(\.0))
             if waiting.isEmpty && !running { break }
 
             for (id, task) in waiting {

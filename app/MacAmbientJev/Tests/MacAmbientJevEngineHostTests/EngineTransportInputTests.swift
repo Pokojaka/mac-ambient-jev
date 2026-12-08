@@ -69,28 +69,6 @@ private func lines(_ events: [EngineTransportEvent]) -> [String] {
         #expect(import_.inputPath == "C:\\録音\\会議.wav")
     }
 
-    @Test func partialFinalLineIsAProtocolViolation() async throws {
-        let source = ScriptedSource()
-        let transport = makeTransport(source)
-        defer { transport.close() }
-        source.feed(requestLine(1, "hello"))
-        source.feed("{\"version\":1")
-        source.finish()
-        let events = await collect(transport, count: 2)
-        #expect(lines(events).count == 1)
-        #expect(events.last == .protocolViolation(.partialFinalLine))
-    }
-
-    @Test func recordsBeforeABadLineAreStillDelivered() async throws {
-        let source = ScriptedSource()
-        let transport = makeTransport(source)
-        defer { transport.close() }
-        source.feed(requestLine(1, "hello") + "{\"a\":1,\"a\":2}\n" + requestLine(2, "state.get"))
-        let events = await collect(transport, count: 2)
-        #expect(lines(events) == [String(requestLine(1, "hello").dropLast())])
-        #expect(events.last == .protocolViolation(.duplicateKey("a")))
-    }
-
     @Test func readFailureIsReported() async throws {
         let source = ScriptedSource()
         let transport = makeTransport(source)

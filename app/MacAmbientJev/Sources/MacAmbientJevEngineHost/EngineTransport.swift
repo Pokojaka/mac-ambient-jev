@@ -32,8 +32,7 @@ public final class EngineTransport: @unchecked Sendable {
             sink: sink,
             limits: limits,
             deadlineClock: LiveEngineWriteDeadlineClock(),
-            onReliableWait: {},
-            beforeReliableAppend: { _ in }
+            onReliableWait: {}
         )
     }
 
@@ -42,8 +41,7 @@ public final class EngineTransport: @unchecked Sendable {
         sink: EngineByteSink,
         limits: EngineTransportLimits,
         deadlineClock: any EngineWriteDeadlineClock,
-        onReliableWait: @escaping @Sendable () -> Void,
-        beforeReliableAppend: @escaping @Sendable (EngineID?) async -> Void
+        onReliableWait: @escaping @Sendable () -> Void
     ) {
         let (events, continuation) = AsyncStream<EngineTransportEvent>.makeStream(bufferingPolicy: .unbounded)
         self.events = events
@@ -54,8 +52,7 @@ public final class EngineTransport: @unchecked Sendable {
             sink: sink,
             limits: limits,
             clock: deadlineClock,
-            onReliableWait: onReliableWait,
-            beforeReliableAppend: beforeReliableAppend
+            onReliableWait: onReliableWait
         ) { failure in
             EngineLog.write("output failed: \(failure)")
             continuation.yield(.writeFailed(failure))
