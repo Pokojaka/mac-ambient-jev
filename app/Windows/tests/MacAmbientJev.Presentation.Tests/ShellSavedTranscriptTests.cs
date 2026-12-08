@@ -226,10 +226,8 @@ public sealed partial class ShellStoreTests
         Assert.Null(store.State.Transcript.UnavailableReason); Assert.Equal("保存した本文", Assert.Single(store.State.Transcript.Tail!.Rows).Text);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AcceptedImportSurvivesFailedRecordingStartButCannotReplaceSuccessfulStart(bool startCompletesFirst)
+    [Fact]
+    public async Task AcceptedImportSurvivesFailedRecordingStart()
     {
         var engine = NewEngine(); await using var store = await Start(engine, TimeProvider.System);
         var import = store.ImportAudioAsync(@"C:\音声\講義.wav"); var importing = await engine.NextRequestAsync();
@@ -238,29 +236,17 @@ public sealed partial class ShellStoreTests
         EmitSessionState(engine, State(EngineSetupStatus.Ready, 2) with
         { Recording = new EngineRecordingState("attempt", EngineSource.Microphone, new EngineDevice.Default(), EngineRecordingPhase.Starting) });
         await ChangedTo(store, state => state.Engine?.Recording?.Phase == EngineRecordingPhase.Starting);
-        if (startCompletesFirst)
-        {
-            starting.Complete(new EngineResult.RecordingStart(new EngineSessionPayload("live"))); Assert.True(await start);
-        }
         importing.Complete(new EngineResult.SessionImport(new EngineSessionPayload("imported"))); Assert.True(await import);
-        var expectedSession = startCompletesFirst ? "live" : "imported";
-        Assert.Equal(expectedSession, store.State.Transcript.SessionID);
-        if (!startCompletesFirst)
-        {
-            var sessions = await engine.NextRequestAsync(); Assert.Equal(EngineCommandName.SessionList, sessions.Command.Name);
-            sessions.Complete(new EngineResult.SessionList(new EngineSessionListResult(
-                [Readable("imported-folder", "imported", false, false, "処理中")], null, null)));
-        }
-        var watch = await engine.NextRequestAsync(); Assert.Equal(expectedSession, Assert.IsType<EngineCommand.TranscriptWatch>(watch.Command).Payload.SessionID);
-        watch.Complete(new EngineResult.TranscriptWatch(Page(expectedSession, 1, "表示する本文", null, null)));
+        Assert.Equal("imported", store.State.Transcript.SessionID);
+        var sessions = await engine.NextRequestAsync(); Assert.Equal(EngineCommandName.SessionList, sessions.Command.Name);
+        sessions.Complete(new EngineResult.SessionList(new EngineSessionListResult(
+            [Readable("imported-folder", "imported", false, false, "処理中")], null, null)));
+        var watch = await engine.NextRequestAsync(); Assert.Equal("imported", Assert.IsType<EngineCommand.TranscriptWatch>(watch.Command).Payload.SessionID);
+        watch.Complete(new EngineResult.TranscriptWatch(Page("imported", 1, "表示する本文", null, null)));
         await ChangedTo(store, state => state.Transcript.Tail is not null);
-        if (!startCompletesFirst)
-        {
-            starting.Reject(Failure(EngineErrorCode.Busy, "録音を開始できませんでした", EngineRecoveryAction.Retry)); Assert.False(await start);
-            Assert.Equal("Engine display", store.State.Transcript.DisplayName);
-        }
-        else Assert.Null(store.State.Transcript.DisplayName);
-        Assert.Equal(expectedSession, store.State.Transcript.SessionID); Assert.Equal("表示する本文", Assert.Single(store.State.Transcript.Tail!.Rows).Text);
+        starting.Reject(Failure(EngineErrorCode.Busy, "録音を開始できませんでした", EngineRecoveryAction.Retry)); Assert.False(await start);
+        Assert.Equal("Engine display", store.State.Transcript.DisplayName);
+        Assert.Equal("imported", store.State.Transcript.SessionID); Assert.Equal("表示する本文", Assert.Single(store.State.Transcript.Tail!.Rows).Text);
     }
 
     [Fact]

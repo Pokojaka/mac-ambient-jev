@@ -22,7 +22,6 @@ public sealed partial class ShellStore : IAsyncDisposable
     private readonly object _postGate = new();
     private ShellState _working = new(), _published = new();
     private ulong? _stateRevision;
-    private long _recordingGeneration;
     private bool _disposeRequested;
     private Task? _disposeTask;
     private readonly Task _reducerTask, _watcherTask, _initialization;
@@ -59,24 +58,18 @@ public sealed partial class ShellStore : IAsyncDisposable
     public Task<bool> ImportAudioAsync(string inputPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(inputPath);
-        long recordingGeneration = 0;
         return RunRequestAsync(() =>
         {
             if (_working.Engine?.Recording is not null || _working.Pending.Contains(EngineCommandName.RecordingStart) || _working.Pending.Contains(EngineCommandName.RecordingStop))
             { _working = _working with { CommandError = "録音中または録音の開始・停止中は音声を取り込めません。" }; return null; }
-            recordingGeneration = _recordingGeneration;
             return new EngineCommand.SessionImport(new EngineImportPayload(inputPath));
         }, (command, result) =>
         {
             if (result is not EngineResult.SessionImport imported) throw new InvalidOperationException("session.import returned an unexpected result type.");
-            // A pending (possibly failing) recording start is not a successful takeover.
-            if (recordingGeneration == _recordingGeneration)
-            {
-                _working = _working with { SelectedFolderID = null, SessionInspection = null };
-                CancelSelectedInspectionRefresh();
-                _importDisplayNameSessionID = imported.Result.SessionID;
-                SelectSession(imported.Result.SessionID, clearCommandError: true, isImported: true, startWatch: false);
-            }
+            _working = _working with { SelectedFolderID = null, SessionInspection = null };
+            CancelSelectedInspectionRefresh();
+            _importDisplayNameSessionID = imported.Result.SessionID;
+            SelectSession(imported.Result.SessionID, clearCommandError: true, isImported: true, startWatch: false);
             _working = _working with { CommandError = null };
             InvalidateSessions();
         }, HandleRequestFailure);
@@ -386,7 +379,6 @@ public sealed partial class ShellStore : IAsyncDisposable
                 RefreshSelectedInspection();
                 break;
             case (EngineCommand.RecordingStart, EngineResult.RecordingStart started):
-                _recordingGeneration = checked(_recordingGeneration + 1);
                 _working = _working with { SelectedFolderID = null, SessionInspection = null, LastError = null };
                 CancelSelectedInspectionRefresh();
                 SelectSession(started.Result.SessionID, clearCommandError: true);
