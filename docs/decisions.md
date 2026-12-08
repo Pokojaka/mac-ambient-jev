@@ -59,7 +59,7 @@ Windows の共通 Core / Pipeline、評価 CLI、ProcessRecording CLI、保存�
 - 利用状況は `DecisionProvider` 呼出し単位で数える。一つの境界 request は複数の source window と、次区間がある場合の継続入力を含み、全入力の実 token 数を合計する。優先度判定は最大40 sequence の一 batch を一 request とし、実入力 token 数を合計する。モデル確認、判定呼出し前の保留は判定 request に数えない。[発話文判定](decision-engine.md)・[アーキテクチャ](architecture.md)
 - 設定の「モデルを確認」は cache した tagger の identity を表示するだけで、判定 request・usage・token を発生させない。[発話文判定](decision-engine.md)
 - 判定呼出しが失敗したら、そのリクエストの対象だけを保留して次を続ける。[発話文判定](decision-engine.md)
-- ライブ遅延指標は segment の最後の speech range 終了から最初の非空更新までとし、14秒分割位置や最初の単語を起点にしない。[ライブ](live.md)・[検証](testing.md)
+- ライブ遅延指標は segment の最後の speech range 終了から最初の非空更新までとし、30秒分割位置や最初の単語を起点にしない。合格基準は、保存済み音声を原速で流す `MacAmbientJevMeasureLiveLatency`（Apple M4・16 GB）で p50 10秒以下・p95 15秒以下とする。この値はマイク入力と画面描画を含まない。発話の開始から初表示までには別の基準を置かない。[ライブ](live.md)・[検証](testing.md)
 - 参照文のある ASR CER を評価する。[検証](testing.md)
 - 自然会話の評価は単一の正規化 CER とし、参照文中の `(F …)`（フィラー）/`(D …)`（言い直し断片）を任意文字、正規化後の必須参照文字数を分母とする。cold load・warm 推論・常駐メモリを分け、baseline に再現条件を含める。cache の SHA 不一致は即失敗。[Linux 評価](linux.md)
 - Linux ASR artifact は CER 用に全音声を 1 segment とし、run 計測は recording_id と completed・failed・paused を使う。メモリ取得失敗は値なしと理由を記録する。[Linux 評価](linux.md)・[検証](testing.md)
