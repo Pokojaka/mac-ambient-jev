@@ -19,6 +19,8 @@ public sealed partial class MainWindow : Window
     private ShellUiContext? _context; private LiveViewModel? _live; private TranscriptScrollAdapter? _scroll;
     private SessionsViewModel? _sessions; private SavedSessionsWindow? _savedSessionsWindow;
     private SettingsViewModel? _settings; private DiagnosticsViewModel? _diagnostics; private SettingsDialog? _settingsDialog;
+    /// The shell waits longer than the engine's own shutdown pause (30 s) before offering a forced exit.
+    private static readonly TimeSpan EngineCloseWait = TimeSpan.FromSeconds(60);
     private readonly ShellLog _log;
     private bool _closeStarted, _allowFinalClose;
     private bool _deviceLostDialogInFlight, _focusDeviceSelector;
@@ -411,7 +413,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            try { await closeTask.WaitAsync(TimeSpan.FromSeconds(60)); FinalClose(); return; }
+            try { await closeTask.WaitAsync(EngineCloseWait); FinalClose(); return; }
             catch (Exception) when (client.ProcessExitCode is int)
             {
                 continue;
@@ -442,7 +444,7 @@ public sealed partial class MainWindow : Window
                 }
                 if (closeTask.IsCompleted)
                 {
-                    try { await client.Completion.WaitAsync(TimeSpan.FromSeconds(60)); FinalClose(); return; }
+                    try { await client.Completion.WaitAsync(EngineCloseWait); FinalClose(); return; }
                     catch (Exception waitFailure) { ShowFailure(waitFailure, client.Failure); }
                 }
             }

@@ -157,7 +157,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: '10.0.402'
+          global-json-file: global.json
       - name: .NET information
         run: dotnet --info
       - name: Restore portable solution
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: '10.0.402'
+          global-json-file: global.json
       - name: .NET information
         run: |
           dotnet --info
@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: '10.0.402'
+          global-json-file: global.json
           architecture: ${{ matrix.python_architecture }}
       - name: .NET information
         run: |

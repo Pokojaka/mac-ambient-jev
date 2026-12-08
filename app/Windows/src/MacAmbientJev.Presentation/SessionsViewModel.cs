@@ -112,11 +112,13 @@ public sealed class SessionsViewModel : ScreenViewModel
         catch (Exception exception) { await Context.Store.ReportCommandErrorAsync(exception.Message); }
     }
 
+    private static readonly CultureInfo JapaneseCulture = CultureInfo.GetCultureInfo("ja-JP");
+
     private static string FormatMetadata(EngineSessionMetadata metadata) => metadata switch
     {
         EngineSessionMetadata.Unreadable unreadable => unreadable.Reason,
         EngineSessionMetadata.Readable readable => string.Join("\n",
-            $"作成日時: {DateTimeOffset.UnixEpoch.AddSeconds(readable.CreatedAt).ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}",
+            $"作成日時: {DateTimeOffset.UnixEpoch.AddSeconds(readable.CreatedAt).ToLocalTime().ToString("g", JapaneseCulture)}",
             $"種類: {FormatSource(readable.Source)}",
             $"保存済み音声: {FormatAudio(readable.Audio)}",
             $"文字起こし: {(readable.HasTranscript ? "あり" : "なし")}"),
