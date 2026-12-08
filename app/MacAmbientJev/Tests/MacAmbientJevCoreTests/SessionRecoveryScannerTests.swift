@@ -502,3 +502,28 @@ func recoveryRejectsCorruptionInCurrentEventLog() async throws {
     #expect(scan.failures.map(\.sessionURL) == [url])
     #expect(try Data(contentsOf: eventsURL) == original)
 }
+
+@Test
+func launchScanRepairsATornTailOfACompletedSessionAndReadOnlyScansLeaveItAlone() async throws {
+    let root = temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let id = UUID()
+    let url = try writeRecording(id: id, root: root)
+    _ = try await writeTranscript(
+        [], root: url, sessionID: id,
+        sampleRate: recoveryCheckpoint.sampleRate, frameCount: recoveryCheckpoint.committedFrames
+    )
+    try saveCompletedStatus(root: url, sessionID: id)
+    let eventsURL = url.appending(path: "events.jsonl")
+    let intact = try Data(contentsOf: eventsURL)
+    let torn = intact + Data(#"{"schema_version":4,"ev"#.utf8)
+    try torn.write(to: eventsURL)
+
+    let readOnly = try SessionRecoveryScanner(sessionsRoot: root).pendingSessions()
+    #expect(readOnly.failures.map(\.sessionURL) == [url])
+    #expect(try Data(contentsOf: eventsURL) == torn)
+
+    let launch = try SessionRecoveryScanner(sessionsRoot: root).pendingSessionsRepairingTornTails()
+    #expect(launch.failures.isEmpty)
+    #expect(try Data(contentsOf: eventsURL) == intact)
+}
