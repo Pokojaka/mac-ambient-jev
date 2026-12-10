@@ -80,7 +80,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
             _device.Items.Clear(); Add(_device, new EngineDevice.Default(), "既定のデバイス"); var result = source is EngineSource listedSource ? _context.Store.State.DevicesFor(listedSource) : null;
             if (result is not null)
                 foreach (var info in result.Devices ?? throw new InvalidOperationException("Device list is missing.")) Add(_device, new EngineDevice.Id(info.ID), info.Name);
-            if (selected is EngineDevice.Id saved && !_device.Items.Cast<ComboBoxItem>().Any(item => Equals(item.Tag, saved))) Add(_device, saved, saved.ID);
+            if (selected is EngineDevice.Id saved && !_device.Items.Cast<ComboBoxItem>().Any(item => Equals(item.Tag, saved))) Add(_device, saved, "利用できないデバイス");
             _deviceResult = result; _deviceSource = source; Select(_device, selected);
         } finally { _hydrating = wasHydrating; }
     }

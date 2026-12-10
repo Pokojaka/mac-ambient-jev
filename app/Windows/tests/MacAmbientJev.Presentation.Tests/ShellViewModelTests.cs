@@ -558,9 +558,9 @@ public sealed partial class ShellStoreTests
         }, live.Rows);
         Assert.Equal(new[]
         {
-            "01:05, こんにちは🌸\n次の行",
-            "02:05, 続き😊\n二行目",
-            "10:05, 本文"
+            "01:05、こんにちは🌸\n次の行、発話文の続き待ち",
+            "02:05、続き😊\n二行目",
+            "10:05、本文"
         }, live.Rows.Select(row => row.AccessibleName));
         var stable = live.Rows[0]; var oldD = live.Rows[2];
         var progress = new EngineProgressPayload(EngineStage.ValidatingModels, 1, 2, null);
@@ -578,9 +578,9 @@ public sealed partial class ShellStoreTests
             new ShellTranscriptRowViewModel("a", a.Text, "01:05", "発話文の続き待ち"),
             new ShellTranscriptRowViewModel("e", "追加", "00:02", "")
         }, live.Rows);
-        Assert.Equal("10:10, 更新本文", live.Rows[0].AccessibleName);
-        Assert.Equal("01:05, こんにちは🌸\n次の行", live.Rows[1].AccessibleName);
-        Assert.Equal("00:02, 追加", live.Rows[2].AccessibleName);
+        Assert.Equal("10:10、更新本文", live.Rows[0].AccessibleName);
+        Assert.Equal("01:05、こんにちは🌸\n次の行、発話文の続き待ち", live.Rows[1].AccessibleName);
+        Assert.Equal("00:02、追加", live.Rows[2].AccessibleName);
         Assert.Same(stable, live.Rows[1]); Assert.NotSame(oldD, live.Rows[0]);
         async Task RenderScreen(EngineScreen screen, ulong revision, string? expected)
         {

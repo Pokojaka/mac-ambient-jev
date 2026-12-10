@@ -25,7 +25,7 @@
                     </StackPanel>
                     <StackPanel Spacing="8">
                         <TextBlock Text="モデル" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                        <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="_prepare" Content="モデルを準備" /><ProgressRing x:Name="_preparationProgress" Width="20" Height="20" IsActive="False" Visibility="Collapsed" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8"><Button x:Name="_prepare" Content="モデルを準備" /><ProgressRing x:Name="_preparationProgress" AutomationProperties.Name="モデルを準備中" Width="20" Height="20" IsActive="False" Visibility="Collapsed" /></StackPanel>
                         <TextBlock x:Name="_preparation" Text="状態: 未取得" Style="{StaticResource SecondaryCaptionStyle}" />
                     </StackPanel>
                     <StackPanel Spacing="8">
@@ -48,17 +48,17 @@
                     </StackPanel>
                     <InfoBar x:Name="_generalError" Severity="Error" IsOpen="False" IsClosable="False" Visibility="Collapsed" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                        <ProgressRing x:Name="_settingsProgress" Width="20" Height="20" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
+                        <ProgressRing x:Name="_settingsProgress" AutomationProperties.Name="設定を保存中" Width="20" Height="20" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" />
                         <Button x:Name="_reload" Content="再読み込み" Visibility="Collapsed" />
                         <Button x:Name="_save" Content="保存" Style="{ThemeResource AccentButtonStyle}" />
                     </StackPanel>
                 </StackPanel>
                 <StackPanel x:Name="_diagnosticPanel" Spacing="8" Visibility="Collapsed">
                     <Button x:Name="_refresh" />
-                    <ProgressRing x:Name="_usageProgress" IsActive="False" Visibility="Collapsed" />
+                    <ProgressRing x:Name="_usageProgress" AutomationProperties.Name="使用状況を読み込み中" IsActive="False" Visibility="Collapsed" />
                     <TextBlock x:Name="_usage" Style="{StaticResource SecondaryCaptionStyle}" />
                     <Button x:Name="_inspect" />
-                    <ProgressRing x:Name="_modelsProgress" IsActive="False" Visibility="Collapsed" />
+                    <ProgressRing x:Name="_modelsProgress" AutomationProperties.Name="モデル情報を読み込み中" IsActive="False" Visibility="Collapsed" />
                     <TextBlock x:Name="_models" Style="{StaticResource SecondaryCaptionStyle}" />
                     <TextBlock Text="エンジン / トランスポート" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="_transport" Style="{StaticResource SecondaryCaptionStyle}" />
