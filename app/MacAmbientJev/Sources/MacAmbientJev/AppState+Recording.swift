@@ -253,7 +253,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
                     ? "・発話 \(vadSegmentCount)区間"
                     : ""
                 setCaptureStatus(
-                    "録音を保存しました（\(SavedSessionDisplayText.recordingDuration(durationSeconds))\(segmentSuffix)）",
+                    "録音を保存しました（\(SavedSessionDisplayText.duration(durationSeconds))\(segmentSuffix)）",
                     tone: .neutral
                 )
             }

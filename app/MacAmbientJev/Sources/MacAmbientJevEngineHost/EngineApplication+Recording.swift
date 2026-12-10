@@ -438,7 +438,7 @@ extension EngineApplicationCore: RecordingFinishEffects {
                 let durationSeconds = Double(checkpoint.committedFrames) / checkpoint.sampleRate
                 let segmentSuffix = vadSegmentCount > 0 ? "・発話 \(vadSegmentCount)区間" : ""
                 setRecordingStatus(
-                    "録音を保存しました（\(SavedSessionDisplayText.recordingDuration(durationSeconds))\(segmentSuffix)）",
+                    "録音を保存しました（\(SavedSessionDisplayText.duration(durationSeconds))\(segmentSuffix)）",
                     tone: .neutral
                 )
             }

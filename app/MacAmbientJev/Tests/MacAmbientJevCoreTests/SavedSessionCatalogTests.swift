@@ -97,7 +97,8 @@ func catalogIncludesChunksCommittedAfterLastJSONCheckpoint() throws {
 }
 
 @Test(arguments: [
-    (59.5, "1:00"), (-0.2, "0:00"), (Double.nan, "不明"),
+    (59.6, "00:59"), (3_599.9, "59:59"), (3_600, "1:00:00"), (11_100, "3:05:00"),
+    (-0.2, "00:00"), (Double.nan, "不明"),
     (Double.infinity, "不明"), (-Double.infinity, "不明"),
     (Double.greatestFiniteMagnitude, "不明"), (Double(Int.max), "不明")
 ])
