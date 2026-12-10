@@ -76,6 +76,9 @@
                                     <Button x:Name="ExportButton" Style="{ThemeResource AccentButtonStyle}" Command="{Binding Export}" AutomationProperties.Name="{Binding ExportLabel}" ToolTipService.ToolTip="{Binding ExportDisabledReason}">
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="SaveLocal" /><TextBlock Grid.Column="1" Text="{Binding ExportLabel}" /></Grid>
                                     </Button>
+                                    <Button x:Name="ChangeExportDestinationButton" Command="{Binding ChangeExportDestination}" AutomationProperties.Name="{Binding ChangeExportDestinationLabel}" ToolTipService.ToolTip="書き出し先フォルダーを選び直して書き出します">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Edit" /><TextBlock Grid.Column="1" Text="{Binding ChangeExportDestinationLabel}" /></Grid>
+                                    </Button>
                                     <Button Command="{Binding RevealExportFolder}" AutomationProperties.Name="{Binding RevealExportFolderLabel}" Visibility="{Binding Inspection.ExportPath, Converter={StaticResource VisibilityConverter}}" ToolTipService.ToolTip="エクスポートした録音データ一式のフォルダーをエクスプローラーで開きます">
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"><SymbolIcon Symbol="Folder" /><TextBlock Grid.Column="1" Text="{Binding RevealExportFolderLabel}" /></Grid>
                                     </Button>

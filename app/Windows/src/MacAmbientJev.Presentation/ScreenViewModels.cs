@@ -36,7 +36,12 @@ public sealed partial class LiveViewModel : ScreenViewModel
             var state = Context.Store.State;
             return state.Transcript.SessionID is not null && !state.Transcript.Follow && !state.IsPending(EngineCommandName.TranscriptWatch);
         }, _ => Context.Store.ReturnToLatestAsync());
-        ReadHistory = Command(CanReadHistory, parameter => Context.Store.ReadHistoryAsync((ShellPageMove)parameter!));
+        ReadFromStart = Command(parameter => parameter is null && CanReadHistory(ShellPageMove.Reload),
+            _ => Context.Store.ReadHistoryAsync(ShellPageMove.Reload));
+        PreviousPage = Command(parameter => parameter is null && Context.Store.State.Transcript.ShowHistory && CanReadHistory(ShellPageMove.Previous),
+            _ => Context.Store.ReadHistoryAsync(ShellPageMove.Previous));
+        NextPage = Command(parameter => parameter is null && Context.Store.State.Transcript.ShowHistory && CanReadHistory(ShellPageMove.Next),
+            _ => Context.Store.ReadHistoryAsync(ShellPageMove.Next));
         _readOnlyRows = new System.Collections.ObjectModel.ReadOnlyObservableCollection<ShellTranscriptRowViewModel>(_rows);
         InitializeDisplay();
     }
@@ -144,12 +149,12 @@ public sealed partial class LiveViewModel : ScreenViewModel
                 state.IsPending(EngineCommandName.SessionImport) || ImportAudio.Execution is { IsCompleted: false } ? ImportInProgressText : null;
         }
     }
-    public string ReturnToLatestLabel => "最新へ戻る"; public string EmptyTitle => "文字起こしはまだありません";
+    public string ReturnToLatestLabel => "最新へ戻る"; public string ReadFromStartLabel => "最初から読む"; public string PreviousPageLabel => "前のページ"; public string NextPageLabel => "次のページ"; public string EmptyTitle => "文字起こしはまだありません";
     public string EmptyDescription => Snapshot.Transcript.UnavailableReason ?? (Snapshot.Transcript.SessionID is null
         ? "録音を開始するか、音声ファイルを読み込むか、保存済み録音を選ぶとここに文字起こしが表示されます。"
         : "この録音には表示できる文字起こしがありません。処理中の場合は、作成された行がここに表示されます。");
     public ShellCommand StartRecording { get; } public ShellCommand StopRecording { get; } public ShellCommand ToggleRecording { get; } public ShellCommand ImportAudio { get; }
-    public ShellCommand RefreshDevices { get; } public ShellCommand ReturnToLatest { get; } public ShellCommand ReadHistory { get; }
+    public ShellCommand RefreshDevices { get; } public ShellCommand ReturnToLatest { get; } public ShellCommand ReadFromStart { get; } public ShellCommand PreviousPage { get; } public ShellCommand NextPage { get; }
     public Task UserScrolledAsync() => Context.Store.UserScrolledAsync();
 
     private EngineRecordingStartPayload CreateRecordingStartPayload() => new(
@@ -206,9 +211,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
             !state.IsPending(EngineCommandName.RecordingStart) && !state.IsPending(EngineCommandName.RecordingStop);
     }
 
-    private bool CanReadHistory(object? parameter)
+    private bool CanReadHistory(ShellPageMove move)
     {
-        if (parameter is not ShellPageMove move) return false;
         var state = Context.Store.State;
         if (state.IsPending(EngineCommandName.TranscriptRead) || state.Transcript.SessionID is null) return false;
         if (move == ShellPageMove.Reload) return true;
