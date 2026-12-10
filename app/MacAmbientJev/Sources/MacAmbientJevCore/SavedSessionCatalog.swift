@@ -79,7 +79,8 @@ public struct SavedSession: Sendable, Equatable, Identifiable {
     public let source: SessionSource
     public let duration: SavedSessionDuration
     public let audio: SavedSessionAudio
-    public let hasActiveTranscript: Bool
+    /// True when the published transcript has at least one row with display text, the rows the screen and `transcript.txt` show.
+    public let hasTranscriptRows: Bool
     public let processingStatus: SavedSessionProcessingStatus
 
     public var id: UUID { sessionID }
@@ -96,7 +97,7 @@ public struct SavedSession: Sendable, Equatable, Identifiable {
         source: SessionSource,
         duration: SavedSessionDuration,
         audio: SavedSessionAudio,
-        hasActiveTranscript: Bool,
+        hasTranscriptRows: Bool,
         processingStatus: SavedSessionProcessingStatus
     ) {
         self.sessionID = sessionID
@@ -105,7 +106,7 @@ public struct SavedSession: Sendable, Equatable, Identifiable {
         self.source = source
         self.duration = duration
         self.audio = audio
-        self.hasActiveTranscript = hasActiveTranscript
+        self.hasTranscriptRows = hasTranscriptRows
         self.processingStatus = processingStatus
     }
 }
@@ -204,7 +205,7 @@ public struct SavedSessionCatalog {
                 layout: layout,
                 manifest: manifest,
                 audio: audio,
-                hasActiveTranscript: false,
+                hasTranscriptRows: false,
                 processingStatus: .corrupted(error.localizedDescription)
             )
         }
@@ -217,7 +218,7 @@ public struct SavedSessionCatalog {
                 layout: layout,
                 manifest: manifest,
                 audio: audio,
-                hasActiveTranscript: false,
+                hasTranscriptRows: false,
                 processingStatus: processingStatus
             )
         }
@@ -225,16 +226,28 @@ public struct SavedSessionCatalog {
         let currentMetadata = metadata.flatMap {
             $0.generationID == stored.state.generation.id ? $0 : nil
         }
-        let hasActiveTranscript = stored.state.recognitionCompleted || stored.state.events.contains {
-            if case .asrCompleted = $0.kind { return true }
-            return false
+        let processingStatus = status(for: currentMetadata, stored: stored)
+        let hasTranscriptRows: Bool
+        do {
+            hasTranscriptRows = try !LiveTranscriptProjection().rows(
+                for: TranscriptMaterializer(sampleRate: stored.state.generation.sampleRate)
+                    .materialize(events: stored.events, activeRuns: stored.state.runs)
+            ).isEmpty
+        } catch {
+            return readableSummary(
+                layout: layout,
+                manifest: manifest,
+                audio: audio,
+                hasTranscriptRows: false,
+                processingStatus: .corrupted(error.localizedDescription)
+            )
         }
         return readableSummary(
             layout: layout,
             manifest: manifest,
             audio: audio,
-            hasActiveTranscript: hasActiveTranscript,
-            processingStatus: status(for: currentMetadata, stored: stored)
+            hasTranscriptRows: hasTranscriptRows,
+            processingStatus: processingStatus
         )
     }
 
@@ -242,7 +255,7 @@ public struct SavedSessionCatalog {
         layout: SessionLayout,
         manifest: SessionManifest,
         audio: SavedSessionAudio,
-        hasActiveTranscript: Bool,
+        hasTranscriptRows: Bool,
         processingStatus: SavedSessionProcessingStatus
     ) -> SavedSessionSummary {
         .readable(SavedSession(
@@ -252,7 +265,7 @@ public struct SavedSessionCatalog {
             source: manifest.source,
             duration: duration(audio: audio),
             audio: audio,
-            hasActiveTranscript: hasActiveTranscript,
+            hasTranscriptRows: hasTranscriptRows,
             processingStatus: processingStatus
         ))
     }

@@ -184,7 +184,7 @@ extension AppState {
             return
         }
         refreshSavedSessions()
-        guard let session = readableSavedSession(sessionID), session.hasActiveTranscript else {
+        guard let session = readableSavedSession(sessionID), session.hasTranscriptRows else {
             return
         }
         switch session.processingStatus {

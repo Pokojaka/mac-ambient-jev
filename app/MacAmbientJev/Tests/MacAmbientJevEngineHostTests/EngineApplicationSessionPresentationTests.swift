@@ -712,7 +712,18 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let completeSummary = try await inspect(
             harness.app.core, context: requestContext(for: harness), folderID: emptyComplete.lastPathComponent
         )
-        #expect(completeSummary.statusText == "文字起こしあり")
+        #expect(completeSummary.statusText == "処理完了")
+        #expect(!completeSummary.canExport)
+        let withRows = try createSession(
+            in: harness, source: .imported(originalFilename: "rows-complete.wav"),
+            createdAt: Date(timeIntervalSince1970: 1_700_200_002), includeImportedOriginal: true
+        )
+        let withRowsID = try SessionLayout(sessionURL: withRows).loadManifest().sessionID
+        try await writeTranscriptHistory(at: withRows, sessionID: withRowsID, segmentCount: 1)
+        let withRowsSummary = try await inspect(
+            harness.app.core, context: requestContext(for: harness), folderID: withRows.lastPathComponent
+        )
+        #expect(withRowsSummary.statusText == "文字起こしあり・判定を再試行")
 
         let missing = try createSession(
             in: harness, source: .recording(.microphone), createdAt: Date(timeIntervalSince1970: 1_700_200_100), includeImportedOriginal: false
