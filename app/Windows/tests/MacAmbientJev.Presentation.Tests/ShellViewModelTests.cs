@@ -360,8 +360,8 @@ public sealed partial class ShellStoreTests
         engine.SignalFailure(failure); engine.CompleteFailure(failure);
         await ChangedTo(store, state => state.EngineFailure?.ExitCode == 7);
         await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
-        var message = string.Join(Environment.NewLine, "engine process exited", "アプリを終了して起動し直してください");
-        var details = string.Join(Environment.NewLine, "終了コード: 7", "標準エラー出力: readable stderr diagnostic", "標準エラー出力の破棄バイト数: 17");
+        var message = string.Join(Environment.NewLine, "文字起こしエンジンが停止しました", "アプリを終了して起動し直してください");
+        var details = string.Join(Environment.NewLine, "内部メッセージ: engine process exited", "終了コード: 7", "標準エラー出力: readable stderr diagnostic", "標準エラー出力の破棄バイト数: 17");
         var notices = live.Notices;
         Assert.Equal(new[]
         {

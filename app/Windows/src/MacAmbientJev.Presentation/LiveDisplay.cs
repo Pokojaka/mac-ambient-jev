@@ -18,6 +18,7 @@ public static class ShellFailureDetails
     {
         var parts = new List<string>
         {
+            "内部メッセージ: " + failure.Message,
             "終了コード: " + (failure.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "未確定")
         };
         var stderr = Encoding.UTF8.GetString(failure.Stderr.Bytes);
@@ -86,7 +87,7 @@ public sealed partial class LiveViewModel
             if (state.CommandError is not null) messages.Add(state.CommandError);
             if (state.EngineFailure is { } failure)
             {
-                messages.Add(failure.Message);
+                messages.Add("文字起こしエンジンが停止しました");
                 if (failure.LastEngineError is { } engineError) messages.Add(engineError.Message);
             }
             if (state.Phase == ShellPhase.EngineFailed) messages.Add("アプリを終了して起動し直してください");
