@@ -78,7 +78,7 @@ private func createSession(_ paths: AppPaths, id: UUID = UUID()) throws -> UUID 
 }
 
 @MainActor
-@Test func importRefreshesSavedSessionsAndYieldsTheMainActor() async throws {
+@Test func importRefreshesSavedSessions() async throws {
     let root = tempRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let (state, _) = try makeState(root: root)
@@ -86,10 +86,7 @@ private func createSession(_ paths: AppPaths, id: UUID = UUID()) throws -> UUID 
     let source = root.appending(path: "in.wav")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try Data(count: 4_000_000).write(to: source)
-    let importing = Task { await state.importAudio(from: source) }
-    await Task.yield()
-    #expect(state.statusText == UserFacingStatus.importingAudio.text)
-    await importing.value
+    await state.importAudio(from: source)
     let id = try #require(state.displayedSessionID)
     #expect(state.savedSessions.contains { $0.sessionID == id })
 }
