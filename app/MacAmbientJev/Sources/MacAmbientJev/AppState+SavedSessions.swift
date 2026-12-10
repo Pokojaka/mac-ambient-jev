@@ -108,10 +108,16 @@ extension AppState {
     func revealSessionsRoot() {
         do {
             NSWorkspace.shared.activateFileViewerSelecting([try existingSessionsRoot()])
-            exportDestinationMessage = nil
+            sessionsRootMessage = nil
         } catch {
-            exportDestinationMessage = error.localizedDescription
+            sessionsRootMessage = error.localizedDescription
         }
+    }
+
+    func autoExportSettingDidChange() {
+        let unreadable = ExportDestinationError.autoExportSettingUnreadable.errorDescription
+        if exportDestinationMessage == unreadable { exportDestinationMessage = nil }
+        if processingStatusText == unreadable { processingStatusText = nil }
     }
 
     func revealSessionFolder(sessionURL: URL) {
