@@ -37,6 +37,7 @@ extension AppState {
         }
         let summary = savedSessions.first(where: { $0.sessionURL == sessionURL })
         displayedSessionID = summary?.sessionID
+        transcriptViewModel.resumeAutoFollow()
         do {
             try transcriptViewModel.update(segments: [])
         } catch {

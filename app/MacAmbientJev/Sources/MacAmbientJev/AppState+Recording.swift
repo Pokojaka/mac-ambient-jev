@@ -221,6 +221,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         endMicInputSession()
         captureWarningText = nil
         isMicrophoneSilent = false
+        refreshSavedSessions()
 
         switch outcome {
         case .failed(let message):
@@ -308,6 +309,11 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
     func showNewSession(_ sessionID: UUID) {
         savedSessionOperations.clearSelection()
         displayedSessionID = sessionID
+        if processingQueue.summaries.isEmpty, processingQueue.currentSessionID == nil {
+            processingState = .idle
+            processingStatusText = nil
+        }
+        transcriptViewModel.resumeAutoFollow()
         do {
             try transcriptViewModel.update(segments: [])
         } catch {

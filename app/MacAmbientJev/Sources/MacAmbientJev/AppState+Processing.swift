@@ -87,6 +87,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         selectSavedSession(sessionID: sessionID)
         do {
             try processingCoordinator.enqueueReprocess(sessionID: sessionID)
+            refreshSavedSessions()
         } catch {
             reportReprocessingError(error.localizedDescription)
         }
@@ -182,7 +183,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         guard panel.runModal() == .OK, let sourceURL = panel.url else {
             return
         }
+        await importAudio(from: sourceURL)
+    }
 
+    func importAudio(from sourceURL: URL) async {
         recording.beginImport()
         setCaptureStatus(UserFacingStatus.importingAudio.text, tone: .neutral)
 
@@ -194,11 +198,14 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         }
 
         do {
-            let retained = try RetainedSessionImporter(paths: .trustedApplication(paths), timeZone: .current)
-                .importRetainedSession(audioURL: sourceURL)
+            let importer = RetainedSessionImporter(paths: .trustedApplication(paths), timeZone: .current)
+            let retained = try await Task.detached {
+                try importer.importRetainedSession(audioURL: sourceURL)
+            }.value
 
             recording.finish()
             showNewSession(retained.sessionID)
+            refreshSavedSessions()
             setCaptureStatus(
                 "「\(sourceURL.lastPathComponent)」を読み込みました",
                 tone: .neutral
@@ -308,6 +315,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
             transcriptViewModel.setStatus("次の文字起こし処理を開始します")
         case .willFinishDrain:
             if processingQueue.summaries.isEmpty,
+               recordingPhase == .idle,
                processingState == .running || processingState == .backlogged {
                 processingState = .complete
             }
