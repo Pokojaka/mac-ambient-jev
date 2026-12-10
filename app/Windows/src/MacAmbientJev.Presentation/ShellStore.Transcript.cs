@@ -49,7 +49,8 @@ public sealed partial class ShellStore
     {
         if (_working.Transcript.SessionID is null || _working.Phase != ShellPhase.Running)
         { _working = _working with { CommandError = "エンジン動作中に録音を選択してください。" }; return; }
-        _working = _working with { Transcript = _working.Transcript with { Follow = true, NewUpdatesAvailable = false }, CommandError = null };
+        _historyEpoch = checked(_historyEpoch + 1);
+        _working = _working with { Transcript = _working.Transcript with { Follow = true, NewUpdatesAvailable = false, ShowHistory = false, History = new(), HistoryStale = false }, CommandError = null };
         _tailDirty = true;
         EnsureTailWorker();
     });
@@ -89,7 +90,13 @@ public sealed partial class ShellStore
                 throw new InvalidOperationException("transcript.read continuation returned another revision.");
             if (generation != _selectionGeneration || epoch != _historyEpoch) return;
             var transcript = _working.Transcript;
-            _working = _working with { Transcript = transcript with { History = transcript.History.Apply(page, move), HistoryStale = move == ShellPageMove.Reload ? false : transcript.HistoryStale }, CommandError = null };
+            _working = _working with { Transcript = transcript with
+            {
+                History = transcript.History.Apply(page, move),
+                HistoryStale = move == ShellPageMove.Reload ? false : transcript.HistoryStale,
+                ShowHistory = true,
+                Follow = false
+            }, CommandError = null };
         }, (name, exception, admission) =>
         {
             if (exception is EngineRequestException && (generation != _selectionGeneration || epoch != _historyEpoch))

@@ -53,6 +53,9 @@ public sealed record ShellTranscriptState
     public EngineTranscriptPage? Tail { get; init; }
     public ShellPageWindow<EngineTranscriptPage> History { get; init; } = new();
     public bool HistoryStale { get; init; } = false;
+    // True while the list shows History.Current instead of the live tail.
+    public bool ShowHistory { get; init; } = false;
+    public EngineTranscriptPage? DisplayedPage => ShowHistory ? History.Current : Tail;
     public bool Follow { get; init; } = true;
     public bool NewUpdatesAvailable { get; init; } = false;
 }

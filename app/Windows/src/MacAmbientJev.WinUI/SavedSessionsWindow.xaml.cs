@@ -21,7 +21,9 @@ public sealed partial class SavedSessionsWindow : Window
         ArgumentNullException.ThrowIfNull(sessions);
         InitializeComponent();
         AppIcon.Apply(AppWindow);
-        ExportButton.CommandParameter = new WindowsPathPicker(this);
+        var picker = new WindowsPathPicker(this);
+        ExportButton.CommandParameter = picker;
+        ChangeExportDestinationButton.CommandParameter = picker;
         _sessions = sessions;
         Root.DataContext = sessions;
         ReloadButton.CommandParameter = ShellPageMove.Reload;

@@ -362,6 +362,7 @@ public sealed partial class MainWindow : Window
         _closeStarted = true; Root.IsHitTestVisible = false;
         _log.Info("shutdown started");
         Toolbar.IsEnabled = false; SavedSessionsButton.IsEnabled = false; ReturnToLatestButton.IsEnabled = false;
+        ReadFromStartButton.IsEnabled = false; PreviousPageButton.IsEnabled = false; NextPageButton.IsEnabled = false;
         ClosingStatus.Visibility = Visibility.Visible;
         try { await ShutDownAsync(); }
         catch (Exception exception)

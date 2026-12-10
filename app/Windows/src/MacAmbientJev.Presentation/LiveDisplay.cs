@@ -41,8 +41,8 @@ public sealed partial class LiveViewModel
     private const string ImportInProgressText = "音声ファイルの読み込み中です。";
     private readonly ObservableCollection<ShellTranscriptRowViewModel> _rows = new();
     private readonly ReadOnlyObservableCollection<ShellTranscriptRowViewModel> _readOnlyRows;
-    private EngineTranscriptPage? _lastTail;
-    private bool _hasLastTail;
+    private EngineTranscriptPage? _lastPage;
+    private bool _hasLastPage;
 
     private void InitializeDisplay()
     {
@@ -52,8 +52,10 @@ public sealed partial class LiveViewModel
 
     public ReadOnlyObservableCollection<ShellTranscriptRowViewModel> Rows => _readOnlyRows;
     public Task<RowDetailsRead> ReadRowDetailsAsync(string rowID) => Context.Store.ReadRowDetailsAsync(rowID);
-    public bool IsEmpty => Snapshot.Transcript.Tail is not { Rows.Length: > 0 };
+    public bool IsEmpty => Snapshot.Transcript.DisplayedPage is not { Rows.Length: > 0 };
     public bool IsFollowing => Snapshot.Transcript.Follow;
+    public bool IsShowingHistory => Snapshot.Transcript.ShowHistory;
+    public bool ShowsReadFromStart => !Snapshot.Transcript.ShowHistory || Snapshot.Transcript.HistoryStale;
     public bool HasNewUpdates => Snapshot.Transcript.NewUpdatesAvailable;
     public IReadOnlyList<ShellNotice> Notices
     {
@@ -151,6 +153,7 @@ public sealed partial class LiveViewModel
             var transcript = state.Transcript;
             if (transcript.IsImported && state.Engine?.Queue.Any(operation => operation.SessionID == transcript.SessionID) == true)
                 return "読み込んだ音声を処理中";
+            if (transcript.ShowHistory) return "過去のページを表示中";
             if (transcript.DisplayName is not null)
                 return transcript.Tail is { Rows.Length: > 0 } ? "保存済み文字起こしを表示中" : null;
             return state.Engine?.Screen switch
@@ -192,9 +195,9 @@ public sealed partial class LiveViewModel
 
     private void ReconcileDisplay(object? sender, EventArgs args)
     {
-        var tail = Snapshot.Transcript.Tail;
-        if (_hasLastTail && ReferenceEquals(tail, _lastTail)) return;
-        var source = tail is null ? Array.Empty<EngineTranscriptRow>() : tail.Rows;
+        var page = Snapshot.Transcript.DisplayedPage;
+        if (_hasLastPage && ReferenceEquals(page, _lastPage)) return;
+        var source = page is null ? Array.Empty<EngineTranscriptRow>() : page.Rows;
         var projected = new ShellTranscriptRowViewModel[source.Length];
         for (var i = 0; i < source.Length; i++)
         {
@@ -226,8 +229,8 @@ public sealed partial class LiveViewModel
                 if (_rows[i] != wanted) _rows[i] = wanted;
             }
         }
-        _lastTail = tail;
-        _hasLastTail = true;
+        _lastPage = page;
+        _hasLastPage = true;
     }
 
     private static string EngineReadinessReason(ShellState state)
