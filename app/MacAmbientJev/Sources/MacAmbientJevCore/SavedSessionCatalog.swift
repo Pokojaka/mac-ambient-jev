@@ -7,24 +7,18 @@ public enum SavedSessionSelectionPolicy {
 }
 
 public enum SavedSessionDisplayText {
+    /// A recording's length: floored, `MM:SS` under an hour and `H:MM:SS` from an hour.
     public static func duration(_ seconds: Double) -> String {
         guard seconds.isFinite else { return "不明" }
-        let rounded = max(0, seconds.rounded())
-        guard rounded < Double(Int.max) else { return "不明" }
-        let total = Int(rounded)
-        return "\(total / 60):\(String(format: "%02d", total % 60))"
-    }
-
-    public static func recordingDuration(_ seconds: Double) -> String {
-        let totalSeconds = max(0, Int(seconds.rounded(.down)))
-        let hours = totalSeconds / 3_600
-        let minutes = (totalSeconds % 3_600) / 60
-        let remainingSeconds = totalSeconds % 60
-
+        let floored = max(0, seconds.rounded(.down))
+        guard floored < Double(Int.max) else { return "不明" }
+        let total = Int(floored)
+        let hours = total / 3_600
+        let minutes = (total % 3_600) / 60
+        let remainingSeconds = total % 60
         if hours > 0 {
             return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
         }
-
         return String(format: "%02d:%02d", minutes, remainingSeconds)
     }
 }

@@ -17,6 +17,7 @@ struct DiagnosticsView: View {
                     LabeledContent("失敗件数", value: snapshot.failureCount.formatted())
                 } else {
                     ProgressView()
+                        .accessibilityLabel("利用状況を読み込み中")
                 }
             } header: {
                 Text("発話文判定の利用状況（判定リクエスト単位）")

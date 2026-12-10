@@ -77,6 +77,7 @@ struct SavedSessionsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .help(sourceLabel(session.source))
                     Text(statusText(session))
                         .font(.caption)
                         .foregroundStyle(hasProblem(session) ? Color.red : Color.secondary)
@@ -101,6 +102,7 @@ struct SavedSessionsView: View {
             } label: {
                 Text("再処理")
             }
+            .accessibilityLabel(reprocessAccessibilityLabel(summary))
             .controlSize(.small)
             .disabled(isUnavailableForReprocess || !summary.canReprocess || isQueued(summary))
             .help(reprocessHelp(summary))
@@ -197,6 +199,7 @@ struct SavedSessionsView: View {
             } label: {
                 if state == .exporting {
                     ProgressView().controlSize(.small)
+                        .accessibilityLabel("書き出し中")
                 } else {
                     Label(hasExportDestination ? "書き出す" : "書き出す…", systemImage: "square.and.arrow.up")
                 }
@@ -266,7 +269,7 @@ struct SavedSessionsView: View {
 
     private func hasProblem(_ session: SavedSession) -> Bool {
         switch (session.audio, session.processingStatus) {
-        case (.unreadable, _), (_, .corrupted): true
+        case (.unreadable, _), (_, .corrupted), (_, .failed): true
         default: false
         }
     }
@@ -285,6 +288,13 @@ struct SavedSessionsView: View {
         case .classificationPending: "文字起こしあり・判定を再試行"
         case .failed(let reason): "再処理が必要: \(reason ?? "処理に失敗しました")"
         case .corrupted: "文字起こしデータが破損しています（音声から再処理できます）"
+        }
+    }
+
+    private func reprocessAccessibilityLabel(_ summary: SavedSessionSummary) -> String {
+        switch summary {
+        case .readable(let session): "\(Self.dateText(session.createdAt))の録音を再処理"
+        case .unreadable(let sessionURL, _, _): "\(sessionURL.lastPathComponent)を再処理"
         }
     }
 

@@ -97,7 +97,8 @@ struct LiveTranscriptView: View {
                 Text(formatTime(row.startMilliseconds))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .frame(width: 42, alignment: .leading)
+                    .frame(minWidth: 42, alignment: .leading)
+                    .fixedSize()
             }
             .buttonStyle(.plain)
             .help("この行の発話文の判定状態を表示")

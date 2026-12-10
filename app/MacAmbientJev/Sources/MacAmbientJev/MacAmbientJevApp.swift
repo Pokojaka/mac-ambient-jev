@@ -227,6 +227,7 @@ private struct ContentView: View {
                 HStack(spacing: AppSpacing.sm) {
                     ProgressView()
                         .controlSize(.mini)
+                        .accessibilityLabel("モデルを準備中")
                     Text(appState.modelPreparation.summaryText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
