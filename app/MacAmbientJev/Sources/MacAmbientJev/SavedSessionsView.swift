@@ -37,7 +37,13 @@ struct SavedSessionsView: View {
                 }
             }
         } detail: {
-            if let session = sessions.first(where: { $0.sessionURL == selectedSessionURL }) {
+            if sessions.isEmpty {
+                ContentUnavailableView(
+                    "保存済みの録音はありません",
+                    systemImage: "waveform",
+                    description: Text("録音または読み込みをすると、ここに表示されます。")
+                )
+            } else if let session = sessions.first(where: { $0.sessionURL == selectedSessionURL }) {
                 detail(for: session)
             } else {
                 ContentUnavailableView(
@@ -195,7 +201,7 @@ struct SavedSessionsView: View {
                     Label(hasExportDestination ? "書き出す" : "書き出す…", systemImage: "square.and.arrow.up")
                 }
             }
-            .disabled(exportUnavailableReason(session) != nil || state == .exporting || queuedSessionIDs.contains(session.sessionID))
+            .disabled(session.exportUnavailableReason != nil || state == .exporting || queuedSessionIDs.contains(session.sessionID))
             .help(exportHelp(session))
 
             if case .exported = state {
@@ -219,7 +225,7 @@ struct SavedSessionsView: View {
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         case .exporting, nil:
-            if let reason = exportUnavailableReason(session) {
+            if let reason = session.exportUnavailableReason {
                 Text(reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -236,18 +242,8 @@ struct SavedSessionsView: View {
         .help("アプリ内に保存しているこの録音のフォルダを開く")
     }
 
-    private func exportUnavailableReason(_ session: SavedSession) -> String? {
-        if case .corrupted = session.processingStatus { return "文字起こしデータが破損しているため書き出せません" }
-        if !session.hasActiveTranscript { return "文字起こしがないため書き出せません" }
-        if session.audioSource == nil { return "保存済み音声を使えないため書き出せません" }
-        if case .recordedPCM? = session.audioSource {
-            return SessionExportError.recordingNotCompacted.localizedDescription
-        }
-        return nil
-    }
-
     private func exportHelp(_ session: SavedSession) -> String {
-        if let reason = exportUnavailableReason(session) { return reason }
+        if let reason = session.exportUnavailableReason { return reason }
         if queuedSessionIDs.contains(session.sessionID) { return "処理が終わってから書き出せます" }
         if !hasExportDestination { return "書き出し先フォルダを選んでから、文字起こしと音声を書き出します" }
         return "文字起こしと音声を書き出し先フォルダに保存"
@@ -316,4 +312,24 @@ struct SavedSessionsView: View {
         date.formatted(date: .abbreviated, time: .shortened)
     }
 
+}
+
+extension SavedSession {
+    /// Why the session cannot be exported now, or nil when it can.
+    var exportUnavailableReason: String? {
+        switch processingStatus {
+        case .corrupted:
+            return "文字起こしデータが破損しているため書き出せません"
+        case .notProcessed, .running, .paused, .failed:
+            return "処理が完了していないため書き出せません"
+        case .complete, .classificationPending:
+            break
+        }
+        if !hasActiveTranscript { return "文字起こしがないため書き出せません" }
+        if audioSource == nil { return "保存済み音声を使えないため書き出せません" }
+        if case .recordedPCM? = audioSource {
+            return SessionExportError.recordingNotCompacted.localizedDescription
+        }
+        return nil
+    }
 }

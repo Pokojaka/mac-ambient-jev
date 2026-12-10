@@ -60,6 +60,13 @@ public struct SavedSessionOperations: Sendable {
         exportAttempts = [:]
     }
 
+    /// Drops the session's export state and any export in flight: a new generation replaces
+    /// the transcript the export was made from, so the export no longer describes the session.
+    public mutating func forgetExport(sessionID: UUID) {
+        exports[sessionID] = nil
+        exportAttempts[sessionID] = nil
+    }
+
     public mutating func beginExport(
         _ session: SavedSession,
         isMaintainingStorage: Bool

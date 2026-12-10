@@ -224,6 +224,7 @@ extension AppState {
     /// Marks the session exported only when its folder holds both `transcript.txt` and the audio file.
     func probeExistingExport(sessionID: UUID) async {
         guard sessionExports[sessionID] == nil,
+              !queuedProcessingSessionIDs.contains(sessionID),
               exportDirectoryPath != nil,
               let session = readableSavedSession(sessionID),
               let audioSource = session.audioSource else {

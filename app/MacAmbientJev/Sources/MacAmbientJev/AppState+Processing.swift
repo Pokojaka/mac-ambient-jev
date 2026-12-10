@@ -51,10 +51,8 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
             transcriptViewModel.setStatus("未完了セッションを復旧できませんでした")
         case .retryEmpty:
             processingStatusText = "再試行が必要な判定はありません"
-            transcriptViewModel.setStatus("再試行が必要な判定はありません")
         case .retryFailed(let reason):
             processingStatusText = "保留中の判定を確認できませんでした: \(reason)"
-            transcriptViewModel.setStatus("保留中の判定を確認できませんでした")
         }
     }
 
@@ -87,6 +85,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         selectSavedSession(sessionID: sessionID)
         do {
             try processingCoordinator.enqueueReprocess(sessionID: sessionID)
+            savedSessionOperations.forgetExport(sessionID: sessionID)
             refreshSavedSessions()
         } catch {
             reportReprocessingError(error.localizedDescription)
@@ -285,7 +284,9 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         case .backlogged:
             processingState = .backlogged
             processingStatusText = "文字起こし処理が待機中です"
-            transcriptViewModel.setStatus("文字起こし処理が待機中です")
+            if displayedSessionIsQueued {
+                transcriptViewModel.setStatus("文字起こし処理が待機中です")
+            }
         case .held(let item):
             clearProcessingSession(item.sessionID)
             processingState = .backlogged
@@ -312,7 +313,9 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         case .next:
             processingState = .backlogged
             processingStatusText = "次の文字起こし処理を開始します"
-            transcriptViewModel.setStatus("次の文字起こし処理を開始します")
+            if displayedSessionIsQueued {
+                transcriptViewModel.setStatus("次の文字起こし処理を開始します")
+            }
         case .willFinishDrain:
             if processingQueue.summaries.isEmpty,
                recordingPhase == .idle,
@@ -322,6 +325,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         case .drained:
             releaseIdleResourcesIfIdle()
         }
+    }
+
+    private var displayedSessionIsQueued: Bool {
+        displayedSessionID.map(processingQueue.sessionIDs.contains) ?? false
     }
 
     /// A completed run that compaction or cleanup then failed is a failure the user must see.
