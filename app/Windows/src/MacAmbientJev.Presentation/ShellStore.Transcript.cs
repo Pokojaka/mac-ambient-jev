@@ -29,13 +29,14 @@ public sealed partial class ShellStore
             if (clearCommandError) _working = _working with { CommandError = null };
             return;
         }
-        if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "The engine is not running." }; return; }
+        if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return; }
         _selectionGeneration = checked(_selectionGeneration + 1);
         _historyEpoch = checked(_historyEpoch + 1);
         _working = _working with { Transcript = new ShellTranscriptState
         {
             SessionID = sessionID, DisplayName = displayName, IsImported = isImported,
-            UnavailableReason = unavailableReason, Follow = current.Follow
+            UnavailableReason = unavailableReason,
+            Follow = current.SessionID == sessionID ? current.Follow : true
         }, CommandError = clearCommandError ? null : _working.CommandError };
         _tailDirty = startWatch && sessionID is not null;
         if (_tailDirty) EnsureTailWorker();
@@ -47,7 +48,7 @@ public sealed partial class ShellStore
     public Task ReturnToLatestAsync() => Post(() =>
     {
         if (_working.Transcript.SessionID is null || _working.Phase != ShellPhase.Running)
-        { _working = _working with { CommandError = "Select a session while the engine is running." }; return; }
+        { _working = _working with { CommandError = "エンジン動作中に録音を選択してください。" }; return; }
         _working = _working with { Transcript = _working.Transcript with { Follow = true, NewUpdatesAvailable = false }, CommandError = null };
         _tailDirty = true;
         EnsureTailWorker();
@@ -62,18 +63,18 @@ public sealed partial class ShellStore
         long generation = 0, epoch = 0;
         return RunRequestAsync(() =>
         {
-            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "The engine is not running." }; return null; }
+            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return null; }
             var transcript = _working.Transcript;
-            if (transcript.SessionID is null) { _working = _working with { CommandError = "Select a session before reading transcript history." }; return null; }
+            if (transcript.SessionID is null) { _working = _working with { CommandError = "履歴を読むには録音を選択してください。" }; return null; }
             if (move != ShellPageMove.Reload)
             {
                 var page = transcript.History.Current;
                 if (transcript.HistoryStale || page is null || page.SessionID != transcript.SessionID)
-                { _working = _working with { CommandError = "Reload transcript history before navigating." }; return null; }
+                { _working = _working with { CommandError = "ページを移動する前に履歴を読み込み直してください。" }; return null; }
                 requestedRevision = page.Revision;
                 cursor = move == ShellPageMove.Next ? page.NextCursor : page.PreviousCursor;
                 if (cursor is null)
-                { _working = _working with { CommandError = $"There is no {move.ToString().ToLowerInvariant()} transcript page." }; return null; }
+                { _working = _working with { CommandError = move == ShellPageMove.Next ? "次の履歴ページはありません。" : "前の履歴ページはありません。" }; return null; }
             }
             sessionID = transcript.SessionID;
             generation = _selectionGeneration;
@@ -99,33 +100,30 @@ public sealed partial class ShellStore
         });
     }
 
-    public Task<bool> ListSessionsAsync(ShellPageMove move) => ListSessionsAsync(move, null);
-
-    private Task<bool> ListSessionsAsync(ShellPageMove move, Func<bool>? admit)
+    public Task<bool> ListSessionsAsync(ShellPageMove move)
     {
         ValidateMove(move);
         string? cursor = null;
         return RunRequestAsync(() =>
         {
-            if (admit is not null && !admit()) return null;
-            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "The engine is not running." }; return null; }
+            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return null; }
             if (move != ShellPageMove.Reload)
             {
                 var page = _working.Sessions.Current;
                 cursor = move == ShellPageMove.Next ? page?.NextCursor : page?.PreviousCursor;
                 if (cursor is null)
-                { _working = _working with { CommandError = $"There is no {move.ToString().ToLowerInvariant()} session page." }; return null; }
+                { _working = _working with { CommandError = move == ShellPageMove.Next ? "次の録音一覧ページはありません。" : "前の録音一覧ページはありません。" }; return null; }
             }
             return new EngineCommand.SessionList(new EngineSessionListPayload(cursor, 100));
         }, (command, result) =>
         {
             if (result is not EngineResult.SessionList list) throw new InvalidOperationException("session.list returned an unexpected result type.");
-            _working = _working with { Sessions = _working.Sessions.Apply(list.Result, move) };
-            if (admit is null) _working = _working with { CommandError = null };
+            _sessionsListVersion++;
+            _working = _working with { Sessions = _working.Sessions.Apply(list.Result, move), CommandError = null };
             ResolveImportedDisplayName(list.Result);
-            if (move == ShellPageMove.Reload && admit is null && _working.SelectedFolderID is not null)
+            if (move == ShellPageMove.Reload && _working.SelectedFolderID is not null)
                 RefreshSelectedInspection();
-        }, HandleRequestFailure, clearCommandErrorOnAdmission: admit is null);
+        }, HandleRequestFailure);
     }
 
     private static void ValidateMove(ShellPageMove move)

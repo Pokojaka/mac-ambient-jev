@@ -638,7 +638,7 @@ public sealed partial class ShellStoreTests
             var request = await engine.NextRequestAsync();
             request.Reject(Failure(EngineErrorCode.Filesystem, "list failed", EngineRecoveryAction.Retry));
         }
-        await ChangedTo(store, state => admissionFailure ? state.CommandError == "list capacity exhausted" : state.LastError?.Message == "list failed");
+        await ChangedTo(store, state => admissionFailure ? state.CommandError == "エンジンへの要求が混み合っています。しばらくしてからやり直してください。" : state.LastError?.Message == "list failed");
         await SessionsRefreshIdle(store);
         Assert.Equal(ShellPhase.Running, store.State.Phase); Assert.False(store.State.IsPending(EngineCommandName.SessionList));
         Assert.Equal(2, engine.SentCount); Assert.Equal(0, Volatile.Read(ref timers));

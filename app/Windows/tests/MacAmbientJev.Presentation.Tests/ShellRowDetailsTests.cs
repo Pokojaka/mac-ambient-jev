@@ -70,8 +70,8 @@ public sealed partial class ShellStoreTests
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         await SelectReady(store, engine, "A", Page("A", 7, "row", null, null));
         var sent = engine.SentCount; var result = await store.ReadRowDetailsAsync("unknown");
-        Assert.IsType<RowDetailsRead.Failed>(result);
-        Assert.Equal("The requested row is not in the current transcript tail.", store.State.CommandError);
+        Assert.IsType<RowDetailsRead.Superseded>(result);
+        Assert.Null(store.State.CommandError);
         Assert.Equal(sent, engine.SentCount);
     }
 }

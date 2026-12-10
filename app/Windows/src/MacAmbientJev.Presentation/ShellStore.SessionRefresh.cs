@@ -10,6 +10,8 @@ public sealed partial class ShellStore
     private bool _selectedInspectionDirty, _selectedInspectionRefreshWorkerScheduled;
     private string? _importDisplayNameSessionID;
     private Task? _sessionsRefreshTask, _selectedInspectionRefreshTask;
+    // Bumped by every manual list result so an automatic refresh never overwrites a newer page window.
+    private long _sessionsListVersion;
 
     public Task SetSessionsVisibleAsync(bool visible) => Post(() =>
     {
@@ -119,7 +121,6 @@ public sealed partial class ShellStore
 
             _selectedInspectionDirty = false;
             started = true;
-            _working = _working with { SessionInspection = null };
             return new EngineCommand.SessionInspect(new EngineSessionInspectPayload(folderID));
         }, (command, response) =>
         {
@@ -162,7 +163,7 @@ public sealed partial class ShellStore
         _sessionsRefreshTask = Task.Run(SessionsRefreshWorkerAsync);
     }
 
-    // Invoked inside ListSessionsAsync's reducer admission, not before its queued work.
+    // Invoked inside the first request's reducer admission, not before its queued work.
     // A manual list request or a visibility change can otherwise win that gap.
     private bool TryBeginSessionsRefresh()
     {
@@ -171,13 +172,51 @@ public sealed partial class ShellStore
         return true;
     }
 
+    // The engine serves later pages from the snapshot taken by the cursor-less read, so the displayed page can only be
+    // refreshed by taking a new snapshot and walking back to the same position. The window is replaced once, after the walk.
+    private async Task RefreshSessionsAsync()
+    {
+        var rebuilt = new ShellPageWindow<EngineSessionListResult>();
+        EngineSessionListResult? firstPage = null;
+        var target = 0;
+        long version = 0;
+        string? cursor = null;
+        while (true)
+        {
+            var first = rebuilt.Index < 0;
+            var completed = await RunRequestAsync(() =>
+            {
+                if (first)
+                {
+                    if (!TryBeginSessionsRefresh()) return null;
+                    target = _working.Sessions.Position;
+                    version = _sessionsListVersion;
+                }
+                else if (_stop.IsCancellationRequested || _working.Phase != ShellPhase.Running || _working.Pending.Contains(EngineCommandName.SessionList))
+                    return null;
+                return new EngineCommand.SessionList(new EngineSessionListPayload(cursor, 100));
+            }, (command, result) =>
+            {
+                if (result is not EngineResult.SessionList list) throw new InvalidOperationException("session.list returned an unexpected result type.");
+                rebuilt = rebuilt.Apply(list.Result, first ? ShellPageMove.Reload : ShellPageMove.Next);
+                if (first) firstPage = list.Result;
+                if (rebuilt.Position < target && list.Result.NextCursor is not null) return;
+                if (_sessionsListVersion == version) _working = _working with { Sessions = rebuilt };
+                ResolveImportedDisplayName(firstPage!);
+            }, HandleRequestFailure, clearCommandErrorOnAdmission: false).ConfigureAwait(false);
+            if (!completed) return;
+            cursor = rebuilt.Current!.NextCursor;
+            if (rebuilt.Position >= target || cursor is null) break;
+        }
+    }
+
     private async Task SessionsRefreshWorkerAsync()
     {
         try
         {
             while (true)
             {
-                await ListSessionsAsync(ShellPageMove.Reload, TryBeginSessionsRefresh).ConfigureAwait(false);
+                await RefreshSessionsAsync().ConfigureAwait(false);
                 var again = false;
                 await Post(() => again = CanRefreshSessions()).ConfigureAwait(false);
                 if (!again) return;
