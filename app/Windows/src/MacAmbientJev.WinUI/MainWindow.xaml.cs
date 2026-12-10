@@ -277,7 +277,12 @@ public sealed partial class MainWindow : Window
         if (_closeStarted) return;
         try
         {
-            if (_savedSessionsWindow is { } existingWindow) { existingWindow.Activate(); return; }
+            if (_savedSessionsWindow is { } existingWindow)
+            {
+                if (existingWindow.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } minimized) minimized.Restore();
+                existingWindow.Activate();
+                return;
+            }
             var sessions = _sessions ?? throw new InvalidOperationException("The saved sessions view model is unavailable.");
             var window = new SavedSessionsWindow(this, sessions);
             _savedSessionsWindow = window;

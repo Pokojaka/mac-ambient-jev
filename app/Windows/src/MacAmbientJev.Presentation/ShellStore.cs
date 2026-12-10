@@ -45,7 +45,12 @@ public sealed partial class ShellStore : IAsyncDisposable
 
     public async Task SetSettingsDraftAsync(EngineSettings? draft)
     {
-        await Post(() => _working = _working with { SettingsDraft = draft, CommandError = null }).ConfigureAwait(false);
+        await Post(() => _working = _working with
+        {
+            SettingsDraft = draft, CommandError = null,
+            LastError = _working.SettingsReplaceError is not null && ReferenceEquals(_working.LastError, _working.SettingsReplaceError) ? null : _working.LastError,
+            SettingsReplaceError = null,
+        }).ConfigureAwait(false);
     }
 
     public Task<bool> ReloadSettingsAsync() => RunRequestAsync(() => new EngineCommand.SettingsGet(new EngineEmptyPayload()));
@@ -402,7 +407,7 @@ public sealed partial class ShellStore : IAsyncDisposable
         switch (exception)
         {
             case EngineRequestException failed:
-                _working = _working with { LastError = failed.Failure };
+                _working = _working with { LastError = failed.Failure, SettingsReplaceError = name == EngineCommandName.SettingsReplace ? failed.Failure : null };
                 if (name == EngineCommandName.SettingsGet && failed.Failure.Code == EngineErrorCode.SettingsRequired) _working = _working with { SettingsStatus = ShellSettingsStatus.Required };
                 else if (name == EngineCommandName.SettingsGet && failed.Failure.Code == EngineErrorCode.InvalidSettings) _working = _working with { SettingsStatus = ShellSettingsStatus.Corrupt };
                 if (name == EngineCommandName.SettingsReplace && failed.Failure.Code == EngineErrorCode.StaleRevision) _working = _working with { SettingsConflict = true };
