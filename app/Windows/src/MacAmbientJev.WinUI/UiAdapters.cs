@@ -1,4 +1,5 @@
 using MacAmbientJev.Presentation;
+using MacAmbientJev.Protocol;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -47,6 +48,7 @@ internal sealed class TranscriptScrollAdapter : IDisposable
     private bool _disposed, _loaded, _scrollPending, _scrollRunning, _locallyPaused, _wasFollowing;
     private bool _returnToLatestPending, _returnAnimationRunning;
     private double _returnStartOffset;
+    private EngineTranscriptPage? _shownHistoryPage;
     private readonly System.Diagnostics.Stopwatch _returnAnimationClock = new();
 
     public TranscriptScrollAdapter(ListView list, LiveViewModel live, Func<Exception, Task> reportFailure)
@@ -60,6 +62,14 @@ internal sealed class TranscriptScrollAdapter : IDisposable
     public void Refresh()
     {
         if (_disposed) return;
+        var historyPage = _live.Transcript.ShowHistory ? _live.Transcript.History.Current : null;
+        if (historyPage is not null && !ReferenceEquals(historyPage, _shownHistoryPage))
+        {
+            // A newly shown history page starts at its first row, after the list has taken the new rows.
+            CancelReturnAnimation();
+            if (!_list.DispatcherQueue.TryEnqueue(ScrollToTop)) throw new InvalidOperationException("The transcript list dispatcher is shutting down.");
+        }
+        _shownHistoryPage = historyPage;
         var following = _live.IsFollowing;
         if (!_wasFollowing && following) { _locallyPaused = false; _returnToLatestPending = true; }
         _wasFollowing = following;
@@ -103,6 +113,12 @@ internal sealed class TranscriptScrollAdapter : IDisposable
     private void ScrollToLatest()
     {
         _list.UpdateLayout(); _list.ScrollIntoView(_live.Rows[_live.Rows.Count - 1]);
+    }
+
+    private void ScrollToTop()
+    {
+        if (_disposed || _viewer is not { } viewer) return;
+        _list.UpdateLayout(); viewer.ChangeView(null, 0, null, true);
     }
 
     private void CancelReturnAnimation()
