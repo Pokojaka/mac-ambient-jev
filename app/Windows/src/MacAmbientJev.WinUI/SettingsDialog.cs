@@ -38,7 +38,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         _autoExport.SelectionChanged += OnDraftChanged; _exportPath.SelectionChanged += OnDraftChanged; _save.Click += OnSave; _reload.Click += OnReload; _privacy.Click += OnPrivacy; _prepare.Click += OnPrepare; _pickExport.Click += OnPickExport;
         ToolTipService.SetToolTip(_source, "録音元を選択すると、その録音元のデバイス一覧を更新します。"); ToolTipService.SetToolTip(_device, "既定のデバイスまたは一覧にあるデバイスを明示的に選択します。");
         ToolTipService.SetToolTip(_save, "全項目を選択してください。録音中または処理中は設定を保存できません。"); context.Refreshed += OnRefreshed; UpdateViews();
-        if (SelectedSource() is EngineSource source && context.Store.State.Devices?.Source != source) _ = LoadDevicesAsync(source, false);
+        if (SelectedSource() is EngineSource source && context.Store.State.Phase == ShellPhase.Running && context.Store.State.DevicesFor(source) is null) _ = LoadDevicesAsync(source, false);
     }
     private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args) {
         _generalPanel.Visibility = ReferenceEquals(sender.SelectedItem, _generalSection) ? Visibility.Visible : Visibility.Collapsed;
@@ -77,8 +77,8 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
     private void SetDevices(EngineSource? source, EngineDevice? selected) {
         var wasHydrating = _hydrating; _hydrating = true;
         try {
-            _device.Items.Clear(); Add(_device, new EngineDevice.Default(), "既定のデバイス"); var result = _context.Store.State.Devices;
-            if (source is EngineSource selectedSource && result?.Source == selectedSource)
+            _device.Items.Clear(); Add(_device, new EngineDevice.Default(), "既定のデバイス"); var result = source is EngineSource listedSource ? _context.Store.State.DevicesFor(listedSource) : null;
+            if (result is not null)
                 foreach (var info in result.Devices ?? throw new InvalidOperationException("Device list is missing.")) Add(_device, new EngineDevice.Id(info.ID), info.Name);
             if (selected is EngineDevice.Id saved && !_device.Items.Cast<ComboBoxItem>().Any(item => Equals(item.Tag, saved))) Add(_device, saved, saved.ID);
             _deviceResult = result; _deviceSource = source; Select(_device, selected);
@@ -117,7 +117,8 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         try
         {
             var state = _context.Store.State;
-            if (!force && state.Devices?.Source == source) { SetDevices(source, SelectedDevice()); return; }
+            if (state.Phase != ShellPhase.Running) return;
+            if (!force && state.DevicesFor(source) is not null) { SetDevices(source, SelectedDevice()); return; }
             if (_loadingDevices || state.IsPending(EngineCommandName.DevicesList)) { _deferredDeviceSource = source; _deferredDeviceForce |= force; UpdateViews(); return; }
             _deferredDeviceSource = null; _deferredDeviceForce = false; _loadingDevices = true; UpdateViews(); await _context.Store.ReloadDevicesAsync(source);
             if (!_disposed && source == SelectedSource()) SetDevices(source, SelectedDevice());
@@ -134,7 +135,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         if (_disposed) return;
         try {
             var source = SelectedSource(); var state = _context.Store.State;
-            if (_deviceSource != source || !ReferenceEquals(_deviceResult, state.Devices)) SetDevices(source, SelectedDevice());
+            if (_deviceSource != source || !ReferenceEquals(_deviceResult, source is EngineSource current ? state.DevicesFor(current) : null)) SetDevices(source, SelectedDevice());
             StartDeferredDevicesIfReady(); UpdateViews();
         } catch (Exception error) { ReportError(error); }
     }
@@ -150,13 +151,13 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         _pickExport.IsEnabled = !_disposed && state.Phase == ShellPhase.Running && !_pickerPending && !_commitRunning && !_reloadRunning && !_prepareRunning && !_draftPostPending;
         _prepare.IsEnabled = !_prepareRunning && !_commitRunning && !_reloadRunning && _settings.PrepareModels.CanExecute(null); _refresh.IsEnabled = _diagnostics.Refresh.CanExecute(null); _inspect.IsEnabled = _diagnostics.InspectModels.CanExecute(null);
         var errors = new List<string>(); if (_localError is not null) errors.Add(_localError); if (state.SettingsConflict) errors.Add("設定が変更されています。再読み込みしてください。");
-        if (state.LastError is not null) errors.Add(state.LastError.Code + ": " + state.LastError.Message); if (state.CommandError is not null) errors.Add(state.CommandError); if (state.StoreFailure is not null) errors.Add(state.StoreFailure);
+        if (state.LastError is not null) errors.Add(state.LastError.Message); if (state.CommandError is not null) errors.Add(state.CommandError); if (state.StoreFailure is not null) errors.Add(state.StoreFailure);
         Show(_generalError, string.Join(Environment.NewLine, errors)); _preparation.Text = _settings.PreparationStatus;
         _usageProgress.IsActive = _diagnostics.IsLoading; _usageProgress.Visibility = _diagnostics.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         _modelsProgress.IsActive = _diagnostics.IsInspectingModels; _modelsProgress.Visibility = _diagnostics.IsInspectingModels ? Visibility.Visible : Visibility.Collapsed;
         _usage.Text = _diagnostics.IsLoading ? "" : FormatUsage(); _models.Text = _diagnostics.IsInspectingModels ? "" : FormatModels(); _transport.Text = FormatTransport();
         errors.Clear(); if (_localError is not null) errors.Add(_localError); if (!_diagnostics.IsLoading && _diagnostics.UsageError is { } usageError) errors.Add(usageError.Code + ": " + usageError.Message);
-        if (_diagnostics.LastError is { } last) errors.Add(last.Code + ": " + last.Message); if (_diagnostics.CommandError is not null) errors.Add(_diagnostics.CommandError);
+        if (_diagnostics.LastError is { } last) errors.Add(last.Message); if (_diagnostics.CommandError is not null) errors.Add(_diagnostics.CommandError);
         if (_diagnostics.StoreFailure is not null) errors.Add(_diagnostics.StoreFailure); Show(_diagnosticError, string.Join(Environment.NewLine, errors));
     }
     private static void Show(InfoBar bar, string value) { bar.Message = value; bar.IsOpen = value.Length > 0; bar.Visibility = value.Length == 0 ? Visibility.Collapsed : Visibility.Visible; }
@@ -229,12 +230,12 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
     }
     private async void OnRefresh(object sender, RoutedEventArgs args) => await RunDiagnosticAsync(_diagnostics.Refresh);
     private async void OnOpenLogs(object sender, RoutedEventArgs args) {
-        try { await _folderRevealer.RevealAsync(_logFolder); }
+        try { _localError = null; await _folderRevealer.RevealAsync(_logFolder); if (!_disposed) UpdateViews(); }
         catch (Exception error) { ReportError(error); }
     }
     private async void OnInspect(object sender, RoutedEventArgs args) => await RunDiagnosticAsync(_diagnostics.InspectModels);
     private async Task RunDiagnosticAsync(ShellCommand command) {
-        try { if (_disposed || !command.CanExecute(null)) return; command.Execute(null); await (command.Execution ?? throw new InvalidOperationException("Diagnostic command did not start.")); if (!_disposed) UpdateViews(); }
+        try { if (_disposed || !command.CanExecute(null)) return; _localError = null; command.Execute(null); await (command.Execution ?? throw new InvalidOperationException("Diagnostic command did not start.")); if (!_disposed) UpdateViews(); }
         catch (Exception error) { ReportError(error); }
     }
     private async void OnPickExport(object sender, RoutedEventArgs args) {

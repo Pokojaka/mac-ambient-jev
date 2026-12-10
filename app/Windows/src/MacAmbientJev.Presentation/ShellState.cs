@@ -12,7 +12,8 @@ public sealed record ShellState
 {
     public ShellPhase Phase { get; init; } = ShellPhase.Connecting;
     public EngineCapabilities? Capabilities { get; init; }
-    public EngineDevicesResult? Devices { get; init; }
+    public ImmutableDictionary<EngineSource, EngineDevicesResult> Devices { get; init; } = ImmutableDictionary<EngineSource, EngineDevicesResult>.Empty;
+    public EngineDevicesResult? DevicesFor(EngineSource source) => Devices.TryGetValue(source, out var result) ? result : null;
     public EngineState? Engine { get; init; }
     public EngineProgressPayload? Progress { get; init; }
     public EngineDiagnosticsResult? Diagnostics { get; init; }

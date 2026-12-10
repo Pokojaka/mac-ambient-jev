@@ -369,7 +369,7 @@ public sealed partial class ShellStore : IAsyncDisposable
             case (EngineCommand.DevicesList devicesCommand, EngineResult.DevicesList devices):
                 if (devices.Result.Source != devicesCommand.Payload.Source)
                     throw new InvalidOperationException($"devices.list requested {devicesCommand.Payload.Source} but returned {devices.Result.Source}.");
-                _working = _working with { Devices = devices.Result };
+                _working = _working with { Devices = _working.Devices.SetItem(devices.Result.Source, devices.Result) };
                 break;
             case (EngineCommand.DiagnosticsGet, EngineResult.DiagnosticsGet diagnostics): _working = _working with { Diagnostics = diagnostics.Result }; break;
             case (EngineCommand.ModelsInspect, EngineResult.ModelsInspect models): _working = _working with { ModelsInspection = models.Result }; break;
