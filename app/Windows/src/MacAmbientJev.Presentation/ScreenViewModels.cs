@@ -149,8 +149,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
                 state.IsPending(EngineCommandName.SessionImport) || ImportAudio.Execution is { IsCompleted: false } ? ImportInProgressText : null;
         }
     }
-    public string ReturnToLatestLabel => "最新へ戻る"; public string ReadFromStartLabel => "最初から読む"; public string PreviousPageLabel => "前のページ"; public string NextPageLabel => "次のページ"; public string EmptyTitle => "文字起こしはまだありません";
-    public string EmptyDescription => Snapshot.Transcript.UnavailableReason ?? (Snapshot.Transcript.SessionID is null
+    public string ReturnToLatestLabel => "最新へ戻る"; public string ReadFromStartLabel => "最初から読む"; public string PreviousPageLabel => "前のページ"; public string NextPageLabel => "次のページ"; public string EmptyTitle => IsLoadingTranscript ? "文字起こしを読み込んでいます" : "文字起こしはまだありません";
+    public string EmptyDescription => IsLoadingTranscript ? "しばらくお待ちください。" : Snapshot.Transcript.UnavailableReason ?? (Snapshot.Transcript.SessionID is null
         ? "録音を開始するか、音声ファイルを読み込むか、保存済み録音を選ぶとここに文字起こしが表示されます。"
         : "この録音には表示できる文字起こしがありません。処理中の場合は、作成された行がここに表示されます。");
     public ShellCommand StartRecording { get; } public ShellCommand StopRecording { get; } public ShellCommand ToggleRecording { get; } public ShellCommand ImportAudio { get; }

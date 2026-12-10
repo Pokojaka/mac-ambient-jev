@@ -20,7 +20,7 @@
                     <AppBarButton x:Name="NextButton" Label="次のページ" AutomationProperties.Name="次のページ" Command="{Binding List}" ToolTipService.ToolTip="次の保存済み録音ページを表示します"><AppBarButton.Icon><SymbolIcon Symbol="Forward" /></AppBarButton.Icon></AppBarButton>
                 </CommandBar.PrimaryCommands>
             </CommandBar>
-            <ProgressRing IsActive="{Binding IsBusy}" Width="24" Height="24" VerticalAlignment="Center" />
+            <ProgressRing AutomationProperties.Name="読み込み中" IsActive="{Binding IsBusy}" Width="24" Height="24" VerticalAlignment="Center" />
         </StackPanel>
         <ScrollViewer Grid.Row="1" MaxHeight="96" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="3">
@@ -31,7 +31,7 @@
             </StackPanel>
         </ScrollViewer>
         <Grid Grid.Row="2" ColumnDefinitions="320,*" ColumnSpacing="12">
-            <ListView x:Name="SessionList" ItemsSource="{Binding Pages.Current.Sessions}" SelectionMode="Single" SelectedValuePath="FolderID" SelectedValue="{Binding SelectedFolderID, Mode=OneWay}" IsEnabled="{Binding CanSelectSession}" ToolTipService.ToolTip="{Binding SelectionDisabledReason}" SelectionChanged="OnSessionSelectionChanged" ContainerContentChanging="OnSessionContainerContentChanging">
+            <ListView x:Name="SessionList" AutomationProperties.Name="保存済み録音" ItemsSource="{Binding Pages.Current.Sessions}" SelectionMode="Single" SelectedValuePath="FolderID" SelectedValue="{Binding SelectedFolderID, Mode=OneWay}" IsEnabled="{Binding CanSelectSession}" ToolTipService.ToolTip="{Binding SelectionDisabledReason}" SelectionChanged="OnSessionSelectionChanged" ContainerContentChanging="OnSessionContainerContentChanging">
                 <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel /></ItemsPanelTemplate></ListView.ItemsPanel>
                 <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
@@ -85,8 +85,8 @@
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
-                        <InfoBar Message="{Binding ExportDisabledReason}" Severity="Informational" IsOpen="{Binding ExportDisabledReason, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ExportDisabledReason, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
-                        <InfoBar Message="{Binding ActionDisabledReason}" Severity="Informational" IsOpen="{Binding ActionDisabledReason, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ActionDisabledReason, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
+                        <InfoBar Message="{Binding ExportReasonBarText}" Severity="Informational" IsOpen="{Binding ExportReasonBarText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ExportReasonBarText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
+                        <InfoBar Message="{Binding ActionReasonBarText}" Severity="Informational" IsOpen="{Binding ActionReasonBarText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ActionReasonBarText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                     </StackPanel>
                 </ScrollViewer>
                 <StackPanel IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4" Visibility="{Binding HasInspection, Converter={StaticResource VisibilityConverter}, ConverterParameter=Invert}">

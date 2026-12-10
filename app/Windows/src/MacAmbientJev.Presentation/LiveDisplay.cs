@@ -32,7 +32,7 @@ public static class ShellFailureDetails
 
 public sealed record ShellTranscriptRowViewModel(string RowID, string Text, string TimeText, string WaitingText)
 {
-    public string AccessibleName => $"{TimeText}, {Text}";
+    public string AccessibleName => WaitingText.Length == 0 ? $"{TimeText}、{Text}" : $"{TimeText}、{Text}、{WaitingText}";
     public string TimeAccessibleName => $"時刻 {TimeText}、詳細を表示";
 }
 
@@ -53,6 +53,15 @@ public sealed partial class LiveViewModel
     public ReadOnlyObservableCollection<ShellTranscriptRowViewModel> Rows => _readOnlyRows;
     public Task<RowDetailsRead> ReadRowDetailsAsync(string rowID) => Context.Store.ReadRowDetailsAsync(rowID);
     public bool IsEmpty => Snapshot.Transcript.DisplayedPage is not { Rows.Length: > 0 };
+    public bool IsLoadingTranscript
+    {
+        get
+        {
+            var transcript = Snapshot.Transcript;
+            return transcript.SessionID is not null && !transcript.ShowHistory && transcript.Tail is null &&
+                Snapshot.IsPending(EngineCommandName.TranscriptWatch);
+        }
+    }
     public bool IsFollowing => Snapshot.Transcript.Follow;
     public bool IsShowingHistory => Snapshot.Transcript.ShowHistory;
     public bool ShowsReadFromStart => !Snapshot.Transcript.ShowHistory || Snapshot.Transcript.HistoryStale;

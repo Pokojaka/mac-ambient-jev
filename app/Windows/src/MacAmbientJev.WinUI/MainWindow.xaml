@@ -45,21 +45,23 @@
                 </StackPanel>
             </CommandBar.Content>
         </CommandBar>
-        <ItemsControl x:Name="NoticeList" Grid.Row="1" Margin="12,0" AutomationProperties.Name="お知らせ">
-            <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                    <InfoBar Message="{Binding Message}" Severity="{Binding Severity, Converter={StaticResource ShellPresentationConverter}}" IsOpen="True" IsClosable="False">
-                        <InfoBar.Content>
-                            <Expander Header="詳細" IsExpanded="False" Visibility="{Binding Details, Converter={StaticResource VisibilityConverter}}">
-                                <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto" IsTabStop="True">
-                                    <TextBlock Text="{Binding Details}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                                </ScrollViewer>
-                            </Expander>
-                        </InfoBar.Content>
-                    </InfoBar>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <ScrollViewer Grid.Row="1" Margin="12,0" MaxHeight="240" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="NoticeList" AutomationProperties.Name="お知らせ">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <InfoBar Message="{Binding Message}" Severity="{Binding Severity, Converter={StaticResource ShellPresentationConverter}}" IsOpen="True" IsClosable="False">
+                            <InfoBar.Content>
+                                <Expander Header="詳細" IsExpanded="False" Visibility="{Binding Details, Converter={StaticResource VisibilityConverter}}">
+                                    <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto" IsTabStop="True">
+                                        <TextBlock Text="{Binding Details}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                                    </ScrollViewer>
+                                </Expander>
+                            </InfoBar.Content>
+                        </InfoBar>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
         <Grid Grid.Row="2" Margin="12,0" RowDefinitions="*">
             <ListView x:Name="TranscriptList" ItemsSource="{Binding Rows}" SelectionMode="None" IsItemClickEnabled="False" AutomationProperties.Name="文字起こし" ContainerContentChanging="OnTranscriptContainerContentChanging">
                 <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel ItemsUpdatingScrollMode="KeepItemsInView" /></ItemsPanelTemplate></ListView.ItemsPanel>
