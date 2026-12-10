@@ -9,6 +9,9 @@ public sealed record ShellPageWindow<T> where T : class
 {
     public ImmutableArray<T> Pages { get; init; } = ImmutableArray<T>.Empty;
     public int Index { get; init; } = -1;
+    // Pages that slid out of the front of the window; Offset + Index is the position from the first page.
+    public int Offset { get; init; }
+    public int Position => Index < 0 ? -1 : Offset + Index;
     public T? Current => Index < 0 ? null : Pages[Index];
 
     internal ShellPageWindow<T> Apply(T page, ShellPageMove move)
@@ -17,21 +20,23 @@ public sealed record ShellPageWindow<T> where T : class
         switch (move)
         {
             case ShellPageMove.Reload:
-                return this with { Pages = ImmutableArray.Create(page), Index = 0 };
+                return this with { Pages = ImmutableArray.Create(page), Index = 0, Offset = 0 };
             case ShellPageMove.Next:
             {
                 var index = Index + 1;
                 var pages = index < Pages.Length ? Pages.SetItem(index, page) : Pages.Add(page);
-                if (pages.Length > 3) { pages = pages.RemoveAt(0); index--; }
-                return this with { Pages = pages, Index = index };
+                var offset = Offset;
+                if (pages.Length > 3) { pages = pages.RemoveAt(0); index--; offset++; }
+                return this with { Pages = pages, Index = index, Offset = offset };
             }
             case ShellPageMove.Previous:
             {
                 var index = Index - 1;
                 var pages = index >= 0 ? Pages.SetItem(index, page) : Pages.Insert(0, page);
-                if (index < 0) index = 0;
+                var offset = Offset;
+                if (index < 0) { index = 0; offset--; }
                 if (pages.Length > 3) pages = pages.RemoveAt(pages.Length - 1);
-                return this with { Pages = pages, Index = index };
+                return this with { Pages = pages, Index = index, Offset = offset };
             }
             default:
                 throw new ArgumentOutOfRangeException(nameof(move), move, "Unknown page move.");

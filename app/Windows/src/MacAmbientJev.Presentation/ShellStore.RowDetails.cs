@@ -27,11 +27,12 @@ public sealed partial class ShellStore
         }
         await RunRequestAsync(() =>
         {
-            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "The engine is not running." }; return null; }
+            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return null; }
+            if (_working.Pending.Contains(EngineCommandName.TranscriptRowDetails)) { outcome = new RowDetailsRead.Superseded(); return null; }
             var transcript = _working.Transcript;
             var tail = transcript.Tail;
             if (tail is null || transcript.SessionID != tail.SessionID || !Array.Exists(tail.Rows, row => row.RowID == rowID))
-            { _working = _working with { CommandError = "The requested row is not in the current transcript tail." }; return null; }
+            { outcome = new RowDetailsRead.Superseded(); return null; }
             generation = _selectionGeneration;
             payload = new EngineTranscriptRowDetailsPayload(tail.SessionID, tail.Revision, rowID);
             return new EngineCommand.TranscriptRowDetails(payload);

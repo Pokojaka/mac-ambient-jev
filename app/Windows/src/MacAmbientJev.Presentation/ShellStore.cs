@@ -108,11 +108,11 @@ public sealed partial class ShellStore : IAsyncDisposable
 
     public Task<bool> CommitSettingsAsync() => RunRequestAsync(() =>
     {
-        if (_working.SettingsDraft is null) { _working = _working with { CommandError = "Settings must be loaded or explicitly drafted before commit." }; return null; }
+        if (_working.SettingsDraft is null) { _working = _working with { CommandError = "設定を読み込んでから保存してください。" }; return null; }
         EngineID? expected;
         if (_working.SettingsStatus is ShellSettingsStatus.Required or ShellSettingsStatus.Corrupt) expected = null;
         else if (_working.ConfirmedSettings is not null) expected = _working.ConfirmedSettings.Revision;
-        else { _working = _working with { CommandError = "The confirmed settings revision is unknown." }; return null; }
+        else { _working = _working with { CommandError = "設定の版を確認できないため保存できません。" }; return null; }
         return new EngineCommand.SettingsReplace(new EngineSettingsReplacePayload(expected, _working.SettingsDraft));
     });
 
@@ -333,10 +333,10 @@ public sealed partial class ShellStore : IAsyncDisposable
         {
             command = commandFactory();
             if (command is null) return;
-            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "The engine is not running." }; return; }
+            if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return; }
             var settings = command.Name is EngineCommandName.SettingsGet or EngineCommandName.SettingsReplace;
             if (_working.Pending.Contains(command.Name) || settings && (_working.Pending.Contains(EngineCommandName.SettingsGet) || _working.Pending.Contains(EngineCommandName.SettingsReplace)))
-            { _working = _working with { CommandError = "A request of this kind is already pending." }; return; }
+            { _working = _working with { CommandError = "同じ種類の要求を処理中です。" }; return; }
             _working = _working with { Pending = _working.Pending.Add(command.Name), CommandError = clearCommandErrorOnAdmission ? null : _working.CommandError };
             try { request = _client.SendAsync(command); }
             catch (Exception exception) { failure(command.Name, exception, true); }
@@ -408,7 +408,7 @@ public sealed partial class ShellStore : IAsyncDisposable
                 if (name == EngineCommandName.SettingsReplace && failed.Failure.Code == EngineErrorCode.StaleRevision) _working = _working with { SettingsConflict = true };
                 break;
             case EngineClientFailedException failed: ApplyClientFailure(ResolveClientFailure(failed.Failure)); break;
-            case EngineClientOverloadedException: _working = _working with { CommandError = exception.Message }; break;
+            case EngineClientOverloadedException: _working = _working with { CommandError = "エンジンへの要求が混み合っています。しばらくしてからやり直してください。" }; break;
             case InvalidOperationException when admission: _working = _working with { CommandError = exception.Message }; break;
             default: FailStore(exception); break;
         }
