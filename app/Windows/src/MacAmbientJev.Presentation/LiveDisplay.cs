@@ -167,8 +167,8 @@ public sealed partial class LiveViewModel
     {
         get
         {
-            if (StartRecording.CanExecute(null)) return null;
             var state = Context.Store.State;
+            if (state.Engine?.Recording is not null || StartRecording.CanExecute(null)) return null;
             if (_selectedSource is not EngineSource source) return "音声ソースを選択してください";
             if (state.Capabilities is { } capabilities && !capabilities.Sources.Contains(source)) return "この音声ソースは利用できません";
             if (StartRecording.Execution is { IsCompleted: false } || state.IsPending(EngineCommandName.RecordingStart))
@@ -178,8 +178,8 @@ public sealed partial class LiveViewModel
             if (state.Capabilities is null) return "音声ソースを確認できません";
             if (_selectedDevice is null) return "デバイスを選択してください";
             if (_selectedDevice is EngineDevice.Id id &&
-                (state.Devices is not { } devices || devices.Source != source || devices.Devices is null ||
-                    !devices.Devices.Any(endpoint => endpoint.ID == id.ID))) return "選択したデバイスは利用できません";
+                (state.DevicesFor(source)?.Devices is not { } devices ||
+                    !devices.Any(endpoint => endpoint.ID == id.ID))) return "選択したデバイスは利用できません";
             if (RecordingStartBlocker(state) is { } blocker) return blocker;
             return EngineReadinessReason(state);
         }
@@ -235,10 +235,15 @@ public sealed partial class LiveViewModel
         var engine = state.Engine;
         if (state.Phase != ShellPhase.Running || engine is null) return "エンジンの準備ができていません";
         var presentation = engine.Presentation;
-        if (engine.Recording is not null) return presentation.RecordingStatusText;
         if (presentation.PreparationPhase is EnginePreparationPhase.Preparing or EnginePreparationPhase.Failed)
             return presentation.PreparationStatusText ??
                 throw new InvalidOperationException("Preparation status text is required for this preparation phase.");
-        return presentation.RecordingStatusText;
+        return engine.Setup switch
+        {
+            EngineSetupStatus.SettingsRequired => "設定が必要です",
+            EngineSetupStatus.ModelsRequired => "モデルの準備が必要です",
+            EngineSetupStatus.Ready => presentation.RecordingStatusText,
+            _ => throw new InvalidOperationException($"Unknown engine setup status: {engine.Setup}.")
+        };
     }
 }

@@ -35,8 +35,11 @@ public sealed partial class ShellStore
         }, (name, exception, admission) =>
         {
             if (generation == _selectionGeneration)
+            {
+                _working = _working with { SelectedFolderID = null };
                 SelectSession(null, clearCommandError: true, displayName: displayName,
                     unavailableReason: "保存済み文字起こしを読み込めませんでした");
+            }
             HandleRequestFailure(name, exception, admission);
         });
     }

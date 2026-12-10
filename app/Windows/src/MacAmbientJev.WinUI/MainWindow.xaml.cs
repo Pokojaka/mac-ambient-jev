@@ -54,7 +54,7 @@ public sealed partial class MainWindow : Window
             _scroll = new TranscriptScrollAdapter(TranscriptList, _live, ReportFailureAsync);
             _context.Refreshed += OnContextRefreshed;
         }
-        catch (Exception exception) { ShowFailure(exception); }
+        catch (Exception exception) { Toolbar.IsEnabled = false; ShowFailure(exception); }
     }
 
     internal bool ActivateFromRedirect()

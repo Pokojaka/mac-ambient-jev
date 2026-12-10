@@ -150,7 +150,7 @@ internal sealed class TranscriptScrollAdapter : IDisposable
 
     private void RequestUserScroll()
     {
-        if (_disposed) return;
+        if (_disposed || _viewer is not { ScrollableHeight: > 0 }) return;
         CancelReturnAnimation();
         _locallyPaused = true; _scrollPending = true;
         if (_scrollRunning) return;

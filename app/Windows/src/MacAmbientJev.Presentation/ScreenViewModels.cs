@@ -96,8 +96,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
         {
             var state = Snapshot;
             var capabilities = state.Capabilities;
-            var devices = state.Devices;
             var source = _selectedSource;
+            var devices = source is EngineSource listedSource ? state.DevicesFor(listedSource) : null;
             if (!_hasDeviceChoices || !ReferenceEquals(_deviceChoicesCapabilities, capabilities) ||
                 !ReferenceEquals(_deviceChoicesResult, devices) || _deviceChoicesSource != source)
             {
@@ -105,7 +105,7 @@ public sealed partial class LiveViewModel : ScreenViewModel
                 _deviceChoicesResult = devices;
                 _deviceChoicesSource = source;
                 var choices = new List<ShellDeviceChoice> { new(new EngineDevice.Default(), "既定のデバイス") };
-                if (source is EngineSource selectedSource && devices?.Source == selectedSource && devices.Devices is not null)
+                if (devices?.Devices is not null)
                     choices.AddRange(devices.Devices.Select(device => new ShellDeviceChoice(new EngineDevice.Id(device.ID), device.Name)));
                 _deviceChoices = Array.AsReadOnly(choices.ToArray());
                 _hasDeviceChoices = true;
@@ -165,8 +165,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
         if (source is not EngineSource selectedSource || device is null || state.Capabilities is not { } capabilities ||
             !capabilities.Sources.Contains(selectedSource)) return false;
         if (device is EngineDevice.Id id &&
-            (state.Devices is not { } listedDevices || listedDevices.Source != selectedSource || listedDevices.Devices is null ||
-                !listedDevices.Devices.Any(endpoint => endpoint.ID == id.ID))) return false;
+            (state.DevicesFor(selectedSource)?.Devices is not { } listedDevices ||
+                !listedDevices.Any(endpoint => endpoint.ID == id.ID))) return false;
         var engine = state.Engine;
         return engine is { Setup: EngineSetupStatus.Ready, Recording: null } && RecordingStartBlocker(state) is null &&
             !state.IsPending(EngineCommandName.RecordingStart) && !state.IsPending(EngineCommandName.RecordingStop) &&
