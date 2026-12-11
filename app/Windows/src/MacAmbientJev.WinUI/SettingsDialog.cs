@@ -19,7 +19,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
     private EngineSource? _deviceSource, _deferredDeviceSource;
     private bool _deferredDeviceForce, _hydrating, _disposed, _loadingDevices, _privacyPending, _pickerPending, _reloadRunning, _commitRunning, _prepareRunning, _draftPostPending;
     private int _editVersion;
-    private string? _localError;
+    private string? _localError, _storeExportPath;
     internal SettingsDialog(ShellUiContext context, SettingsViewModel settings, DiagnosticsViewModel diagnostics, IPathPicker pathPicker, string logFolder, string logPath, IFolderRevealer folderRevealer) {
         DefaultStyleKey = typeof(ContentDialog);
         ArgumentException.ThrowIfNullOrEmpty(logFolder); ArgumentException.ThrowIfNullOrEmpty(logPath);
@@ -67,10 +67,18 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
                     throw new InvalidOperationException("Settings draft contains a choice unavailable in current capabilities.");
             }
         } finally { _hydrating = wasHydrating; }
-        UpdateViews();
+        _storeExportPath = value?.ExportDestinationPath; UpdateViews();
+    }
+    private void SyncExportFromStore(EngineSettings? draft) {
+        if (draft is null || _draftPostPending || Equals(draft.ExportDestinationPath, _storeExportPath)) return;
+        _storeExportPath = draft.ExportDestinationPath;
+        if (Equals((_exportPath.SelectedItem as ComboBoxItem)?.Tag, draft.ExportDestinationPath)) return;
+        var wasHydrating = _hydrating; _hydrating = true;
+        try { SetExportChoices(draft.ExportDestinationPath, true); } finally { _hydrating = wasHydrating; }
     }
     private void SetExportChoices(string? path, bool selected) {
         _exportPath.Items.Clear(); Add(_exportPath, null, "なし"); if (path is not null) Add(_exportPath, path, path);
+        if (_context.Store.State.ConfirmedSettings?.Settings.ExportDestinationPath is { } confirmedPath && confirmedPath != path) Add(_exportPath, confirmedPath, confirmedPath);
         if (selected) Select(_exportPath, path); else _exportPath.SelectedIndex = -1;
         _exportCurrent.Text = "書き出し先: " + (selected ? path ?? "なし" : "未選択");
     }
@@ -136,7 +144,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         try {
             var source = SelectedSource(); var state = _context.Store.State;
             if (_deviceSource != source || !ReferenceEquals(_deviceResult, source is EngineSource current ? state.DevicesFor(current) : null)) SetDevices(source, SelectedDevice());
-            StartDeferredDevicesIfReady(); UpdateViews();
+            SyncExportFromStore(state.SettingsDraft); StartDeferredDevicesIfReady(); UpdateViews();
         } catch (Exception error) { ReportError(error); }
     }
     private void UpdateViews() {
@@ -214,7 +222,10 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
             if (_disposed || _reloadRunning || _commitRunning || _pickerPending || !_settings.Reload.CanExecute(null)) return;
             _reloadRunning = true; UpdateViews(); _settings.Reload.Execute(null); await (_settings.Reload.Execution ?? throw new InvalidOperationException("Settings reload did not start."));
             if (_disposed) return; var state = _context.Store.State;
-            if (state.SettingsStatus == ShellSettingsStatus.Available && state.ConfirmedSettings is { } confirmed && !ReferenceEquals(before, confirmed) && !state.SettingsConflict) { _localError = null; Hydrate(state.SettingsDraft); }
+            if (state.SettingsStatus == ShellSettingsStatus.Available && state.ConfirmedSettings is { } confirmed && !ReferenceEquals(before, confirmed) && !state.SettingsConflict) {
+                _localError = null; Hydrate(state.SettingsDraft);
+                if (SelectedSource() is EngineSource source && state.Phase == ShellPhase.Running && state.DevicesFor(source) is null) _ = LoadDevicesAsync(source, false);
+            }
         }
         catch (Exception error) { ReportError(error); }
         finally { if (!_disposed) { _reloadRunning = false; try { UpdateViews(); } catch (Exception error) { ReportError(error); } } }

@@ -48,7 +48,10 @@ public sealed partial class SavedSessionsWindow : Window
         if (appWindow.Presenter is not OverlappedPresenter presenter)
             throw new InvalidOperationException("The saved sessions window requires an OverlappedPresenter.");
         presenter.IsResizable = true;
-        appWindow.Resize(new Windows.Graphics.SizeInt32(1000, 650));
+        var dpi = GetDpiForWindow(windowHandle);
+        if (dpi == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        var workArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        appWindow.Resize(new Windows.Graphics.SizeInt32(Math.Min(1000 * (int)dpi / 96, workArea.Width), Math.Min(650 * (int)dpi / 96, workArea.Height)));
     }
 
     private void OnSessionSelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -64,6 +67,9 @@ public sealed partial class SavedSessionsWindow : Window
         if (args.Item is not EngineSessionSummary session) throw new InvalidOperationException("The saved sessions list contains an unexpected item.");
         AutomationProperties.SetName(args.ItemContainer, $"{session.DisplayName}、{session.StatusText}");
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint GetDpiForWindow(nint hWnd);
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);

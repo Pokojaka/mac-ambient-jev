@@ -23,6 +23,7 @@ public sealed record ShellState
     public ShellSettingsStatus SettingsStatus { get; init; } = ShellSettingsStatus.Unknown;
     public bool SettingsConflict { get; init; }
     public EngineFailure? LastError { get; init; }
+    public EngineFailure? SettingsReplaceError { get; init; }
     public DeviceLostNotice? DeviceLostNotice { get; init; }
     public string? CommandError { get; init; }
     public EngineClientFailure? EngineFailure { get; init; }
