@@ -499,6 +499,31 @@ struct MicInputStatusTests {
         #expect(state.micInputStatus == nil)
     }
 
+    @Test("An unreadable microphone-volume setting refuses a microphone recording but not a system-audio one")
+    func unreadableMicVolumeSettingOnlyBlocksMicrophone() async throws {
+        let (root, paths) = temporaryRecordingPaths()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = try temporaryDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set("yes", forKey: MicInputVolumePreference.key)
+        let engine = FakeAppCaptureEngine()
+        engine.stopResult = cleanStopResult(testCheckpoint())
+        let poll = LivePollSleep()
+        let state = makeState(paths: paths, engine: engine, defaults: defaults, poll: poll) { _, _, _, _, _ in
+            ScriptedLiveVAD(batches: [])
+        }
+
+        await state.startRecording()
+        #expect(state.recordingPhase == .idle)
+        #expect(state.statusTone == .error)
+        #expect(state.statusText.contains("設定の「マイク録音テスト」"))
+
+        state.captureSource = .systemAudio
+        await state.startRecording()
+        try #require(state.recordingPhase == .recording)
+        await state.stopRecording()
+    }
+
     @Test("Live VAD startup and polling failures report unavailable speech monitoring for the recording", arguments: [false, true])
     func liveVADFailureReportsMonitoringUnavailable(failsWhilePolling: Bool) async throws {
         let (root, paths) = temporaryRecordingPaths()

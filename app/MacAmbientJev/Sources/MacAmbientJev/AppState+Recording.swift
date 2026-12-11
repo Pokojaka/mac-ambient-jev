@@ -33,12 +33,16 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         isMicrophoneSilent = false
         dropoutCount = 0
 
-        let automaticMicInputVolume: Bool
-        do {
-            automaticMicInputVolume = try MicInputVolumePreference.read(from: userDefaults)
-        } catch {
-            setCaptureStatus(error.localizedDescription, tone: .error)
-            return
+        let automaticMicInputVolume: Bool?
+        if captureSource == .microphone {
+            do {
+                automaticMicInputVolume = try MicInputVolumePreference.read(from: userDefaults)
+            } catch {
+                setCaptureStatus(error.localizedDescription, tone: .error)
+                return
+            }
+        } else {
+            automaticMicInputVolume = nil
         }
 
         if captureSource == .microphone {

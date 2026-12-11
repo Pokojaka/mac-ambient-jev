@@ -83,6 +83,12 @@ struct SettingsView: View {
                 }
                 .help("全録音を保存している sessions フォルダを開く")
 
+                if let message = appState.sessionsRootMessage {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
                 LabeledContent("書き出し先") {
                     Text(appState.exportDirectoryPath ?? "未設定")
                         .foregroundStyle(.secondary)
@@ -114,6 +120,9 @@ struct SettingsView: View {
                 }
 
                 Toggle("処理完了後に自動で書き出す", isOn: $isAutoExportEnabled)
+                    .onChange(of: isAutoExportEnabled) {
+                        appState.autoExportSettingDidChange()
+                    }
                     .disabled(appState.exportDirectoryPath == nil)
                     .help(appState.exportDirectoryPath == nil ? "書き出し先を選ぶと設定可能" : "処理が終わった録音を書き出し先へ自動で保存")
 

@@ -35,7 +35,7 @@ enum MicInputVolumePreferenceError: LocalizedError {
     case unreadable
 
     var errorDescription: String? {
-        "マイクの入力音量を自動調整する設定を読み込めません"
+        "マイクの入力音量を自動調整する設定を読み込めません。設定の「マイク録音テスト」で切り替え直してください"
     }
 }
 
@@ -110,6 +110,7 @@ final class AppState: ObservableObject {
     }
     @Published var exportDirectoryPath: String?
     @Published var exportDestinationMessage: String?
+    @Published var sessionsRootMessage: String?
 
     var savedSessions: [SavedSessionSummary] { savedSessionOperations.sessions }
     var selectedSavedSessionURL: URL? { savedSessionOperations.selectedSessionURL }
