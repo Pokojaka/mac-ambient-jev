@@ -93,7 +93,7 @@ extension EngineApplicationCore: SessionProcessingEffects {
         }
         do {
             let session = try await readableSession(sessionID)
-            guard session.hasActiveTranscript else { return }
+            guard session.hasTranscriptRows else { return }
             switch session.processingStatus {
             case .complete, .classificationPending:
                 _ = try await exportBundle(session, to: URL(fileURLWithPath: destination, isDirectory: true))

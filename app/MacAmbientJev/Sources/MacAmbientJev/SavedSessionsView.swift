@@ -164,7 +164,7 @@ struct SavedSessionsView: View {
         case .unknown:
             EmptyView()
         }
-        if session.hasActiveTranscript {
+        if session.hasTranscriptRows {
             Label("保存済みの文字起こしを表示中", systemImage: "text.alignleft")
                 .foregroundStyle(.secondary)
         } else {
@@ -284,7 +284,7 @@ struct SavedSessionsView: View {
         case .notProcessed: "未処理"
         case .running: "処理中"
         case .paused: "一時停止中（発熱）"
-        case .complete: session.hasActiveTranscript ? "文字起こしあり" : "処理完了"
+        case .complete: session.hasTranscriptRows ? "文字起こしあり" : "処理完了"
         case .classificationPending: "文字起こしあり・判定を再試行"
         case .failed(let reason): "再処理が必要: \(reason ?? "処理に失敗しました")"
         case .corrupted: "文字起こしデータが破損しています（音声から再処理できます）"
@@ -335,7 +335,7 @@ extension SavedSession {
         case .complete, .classificationPending:
             break
         }
-        if !hasActiveTranscript { return "文字起こしがないため書き出せません" }
+        if !hasTranscriptRows { return "文字起こしがないため書き出せません" }
         if audioSource == nil { return "保存済み音声を使えないため書き出せません" }
         if case .recordedPCM? = audioSource {
             return SessionExportError.recordingNotCompacted.localizedDescription

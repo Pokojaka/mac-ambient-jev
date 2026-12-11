@@ -28,7 +28,7 @@ func exportDuringMaintenanceReportsMaintenanceForPCMRecordings() async throws {
         sessionID: UUID(), sessionURL: root.appending(path: "session", directoryHint: .isDirectory),
         createdAt: Date(timeIntervalSince1970: 1_700_000_000), source: .recording(.microphone),
         duration: .seconds(1), audio: .available(.recordedPCM(checkpoint)),
-        hasActiveTranscript: true, processingStatus: .complete
+        hasTranscriptRows: true, processingStatus: .complete
     )
     state.processingCoordinator.beginStorageMaintenance()
 

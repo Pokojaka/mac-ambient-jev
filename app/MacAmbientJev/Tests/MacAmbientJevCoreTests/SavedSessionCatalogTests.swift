@@ -204,7 +204,7 @@ func corruptProcessingMetadataIsReportedButIntactAudioStaysReprocessable() throw
         Issue.record("expected corrupted derived results, got \(row.processingStatus)")
         return
     }
-    #expect(!row.hasActiveTranscript)
+    #expect(!row.hasTranscriptRows)
     #expect(summary.canReprocess)
     guard case .available(.recordedPCM) = row.audio else {
         Issue.record("expected the recorded timeline, got \(row.audio)")
@@ -213,13 +213,13 @@ func corruptProcessingMetadataIsReportedButIntactAudioStaysReprocessable() throw
 }
 
 @Test
-func catalogSummaryShowsProcessingStateAndActiveTranscript() async throws {
+func catalogSummaryShowsProcessingStateAndTranscriptRows() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let id = UUID()
     let session = try writeCatalogSession(id: id, createdAt: 1_700_000_000, source: .recording(.microphone), root: root, includeAudio: true)
-    _ = try await writeTranscript([], root: session, sessionID: id)
+    _ = try await writeTranscript(["本文"], root: session, sessionID: id)
     try ProcessingMetadataStore(sessionURL: session).save(ProcessingMetadata(
         generationID: try readStored(root: session, sessionID: id).state.generation.id,
         state: .failed, failureReason: "decode failed"
@@ -227,7 +227,7 @@ func catalogSummaryShowsProcessingStateAndActiveTranscript() async throws {
 
     let row = try readable(#require(SavedSessionCatalog(fileManager: .default).list(sessionsRoot: root).first))
 
-    #expect(row.hasActiveTranscript)
+    #expect(row.hasTranscriptRows)
     #expect(row.processingStatus == .failed("decode failed"))
 }
 
@@ -240,7 +240,7 @@ func catalogReportsHeatPausedProcessingAsPaused() async throws {
     let session = try writeCatalogSession(
         id: id, createdAt: 1_700_000_000, source: .recording(.microphone), root: root, includeAudio: true
     )
-    _ = try await writeTranscript([], root: session, sessionID: id)
+    _ = try await writeTranscript(["本文"], root: session, sessionID: id)
     try ProcessingMetadataStore(sessionURL: session).save(ProcessingMetadata(
         generationID: try readStored(root: session, sessionID: id).state.generation.id,
         state: .paused, failureReason: nil
@@ -319,12 +319,12 @@ func catalogReportsPendingClassificationAfterLocalProcessing() async throws {
 
     let row = try readable(#require(SavedSessionCatalog(fileManager: .default).list(sessionsRoot: root).first))
 
-    #expect(row.hasActiveTranscript)
+    #expect(row.hasTranscriptRows)
     #expect(row.processingStatus == .classificationPending)
 }
 
 @Test
-func catalogReportsSuccessfulZeroVADSessionAsComplete() async throws {
+func catalogReportsSuccessfulZeroVADSessionAsCompleteWithoutTranscriptRows() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let id = UUID()
@@ -337,7 +337,7 @@ func catalogReportsSuccessfulZeroVADSessionAsComplete() async throws {
 
     let row = try readable(#require(SavedSessionCatalog(fileManager: .default).list(sessionsRoot: root).first))
     #expect(row.processingStatus == .complete)
-    #expect(row.hasActiveTranscript)
+    #expect(!row.hasTranscriptRows)
 }
 
 private func readable(_ summary: SavedSessionSummary) throws -> SavedSession {
@@ -377,7 +377,7 @@ func catalogRejectsUnreadableEventLog(kind: String) throws {
 
     let summary = try #require(SavedSessionCatalog(fileManager: .default).list(sessionsRoot: root).first)
     let row = try readable(summary)
-    #expect(!row.hasActiveTranscript)
+    #expect(!row.hasTranscriptRows)
     guard case .corrupted = row.processingStatus else {
         Issue.record("Expected corrupted derived results, got \(row.processingStatus)")
         return
@@ -418,7 +418,7 @@ func catalogReportsCorruptClauseCoverageInsteadOfClassificationPending() async t
     try bytes.write(to: eventsURL)
     let summary = try #require(catalog.list(sessionsRoot: root).first)
     let row = try readable(summary)
-    #expect(!row.hasActiveTranscript)
+    #expect(!row.hasTranscriptRows)
     guard case .corrupted = row.processingStatus else {
         Issue.record("Corrupt clause coverage must not be reported as retryable classification")
         return

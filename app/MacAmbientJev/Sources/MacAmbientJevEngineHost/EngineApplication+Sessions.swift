@@ -120,7 +120,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 case .notProcessed: "未処理"
                 case .running: "処理中"
                 case .paused: "処理は中断されました。次回の起動時に再開できます"
-                case .complete: session.hasActiveTranscript ? "文字起こしあり" : "処理完了"
+                case .complete: session.hasTranscriptRows ? "文字起こしあり" : "処理完了"
                 case .classificationPending: "文字起こしあり・判定を再試行"
                 case .failed(let reason): "再処理が必要: \(reason ?? "処理に失敗しました")"
                 case .corrupted: "文字起こしデータが破損しています（音声から再処理できます）"
@@ -143,7 +143,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 && settings?.decisionsEnabled == true
                 && session.processingStatus == .classificationPending
                 && session.audioSource != nil
-                && session.hasActiveTranscript
+                && session.hasTranscriptRows
 
             var exportState = savedSessionOperations.exports[sessionID]
             var exportPath: String?
@@ -198,7 +198,7 @@ extension EngineApplicationCore: EngineSessionHandling {
             let canExport = !isShuttingDown
                 && !busySession
                 && exportState != .exporting
-                && session.hasActiveTranscript
+                && session.hasTranscriptRows
                 && session.audioSource != nil
                 && !isCorrupted
                 && !needsFLAC
@@ -210,7 +210,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 status: status,
                 error: exportError,
                 displayName: Self.sessionDisplayName(session.createdAt, timeZone: timeZone),
-                statusText: needsFLAC && session.hasActiveTranscript && status == .complete
+                statusText: needsFLAC && session.hasTranscriptRows && status == .complete
                     ? "\(statusText)。\(SessionExportError.recordingNotCompacted.localizedDescription)"
                     : statusText,
                 folderPath: session.sessionURL.path,
@@ -222,7 +222,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                     createdAt: session.createdAt.timeIntervalSince1970,
                     source: source,
                     audio: audio,
-                    hasTranscript: session.hasActiveTranscript
+                    hasTranscript: session.hasTranscriptRows
                 )
             )
         }

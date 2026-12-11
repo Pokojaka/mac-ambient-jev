@@ -30,7 +30,7 @@ private func exportableSession(status: SavedSessionProcessingStatus) -> SavedSes
         createdAt: Date(timeIntervalSince1970: 0), source: .imported(originalFilename: "a.wav"),
         duration: .seconds(1),
         audio: .available(.importedOriginal(URL(fileURLWithPath: "/sessions/s/a.wav"), timeline: nil)),
-        hasActiveTranscript: true, processingStatus: status
+        hasTranscriptRows: true, processingStatus: status
     )
 }
 

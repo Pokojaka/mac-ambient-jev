@@ -105,7 +105,9 @@ public struct SessionExporter: Sendable {
         )
         let segments = try TranscriptMaterializer(sampleRate: stored.state.generation.sampleRate)
             .materialize(events: stored.events, activeRuns: stored.state.runs)
-        let transcript = Data(try TranscriptTextRenderer.render(segments).utf8)
+        let renderedTranscript = try TranscriptTextRenderer.render(segments)
+        guard !renderedTranscript.isEmpty else { throw SessionExportError.noTranscript }
+        let transcript = Data(renderedTranscript.utf8)
         let audioSourceURL: URL
         switch audioSource {
         case .recordedPCM:

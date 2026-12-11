@@ -137,7 +137,7 @@ private func makeSavedSession(sessionID: UUID = UUID()) -> SavedSession {
         source: .recording(.microphone),
         duration: .unknown,
         audio: .missing,
-        hasActiveTranscript: false,
+        hasTranscriptRows: false,
         processingStatus: .notProcessed
     )
 }
