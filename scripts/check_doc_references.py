@@ -4,8 +4,10 @@
 使い方: python3 scripts/check_doc_references.py [repository-root]
 対象: README.md / AGENTS.md / docs/**/*.md（docs/records は除外）。
 inline code と Markdown link のパス、全行の scripts/、既知 CLI の長い
-オプション、inline code の Swift 型名を検査する。完全な Markdown / shell /
-Swift parser ではなく、外部 URL・anchor・絶対パス・変数・placeholder は除外。
+オプション、inline code の Swift 型名を検査する。Markdown link の `#anchor` は、対象の .md の見出し
+（GitHub の規則: 小文字化し、英数字・日本語・`-`・`_` と空白以外を捨て、
+空白を `-` にする。重複は `-1` から連番）に存在することを検査する。完全な
+Markdown / shell / Swift parser ではなく、外部 URL・絶対パス・変数・placeholder は除外。
 生成物は下の basename 集合だけ除外し、repo 相対パスには適用しない。
 """
 from __future__ import annotations
@@ -74,6 +76,8 @@ FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
 URL = re.compile(r"[a-zA-Z][\w+.-]*://[^\s`<>]+")
 DECLARATION = re.compile(r"\b(?:struct|enum|class|actor|protocol|typealias|case)\s+([A-Za-z_]\w*)")
 SWIFT_NOISE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.DOTALL)
+HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
 @dataclass(frozen=True, order=True)
@@ -99,6 +103,26 @@ def documents(root: pathlib.Path) -> list[pathlib.Path]:
     paths.extend(path for path in (root / "docs").rglob("*.md")
                  if path.relative_to(root / "docs").parts[0] != "records")
     return sorted(path for path in paths if path.is_file())
+
+
+def heading_anchors(path: pathlib.Path) -> set[str]:
+    """GitHub が `path` の見出しに付ける anchor の集合。"""
+    anchors: set[str] = set()
+    seen: dict[str, int] = {}
+    fenced = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if re.match(r"^\s*(`{3,}|~{3,})", line):
+            fenced = not fenced
+            continue
+        match = None if fenced else HEADING.match(line)
+        if not match:
+            continue
+        text = re.sub(r"<[^>]+>", "", MARKDOWN_LINK.sub(r"\1", match.group(1)))
+        slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        anchors.add(slug if count == 0 else f"{slug}-{count}")
+    return anchors
 
 
 def declared_flags(path: pathlib.Path) -> set[str]:
@@ -182,6 +206,13 @@ def check(root: pathlib.Path) -> list[Problem]:
                            if (root / source).is_file()))
         for name, sources in cli_sources.items()
     }
+    anchors_by_file: dict[pathlib.Path, set[str]] = {}
+
+    def anchors_of(path: pathlib.Path) -> set[str]:
+        if path not in anchors_by_file:
+            anchors_by_file[path] = heading_anchors(path)
+        return anchors_by_file[path]
+
     problems = set()
     for document in documents(root):
         filename = document.relative_to(root).as_posix()
@@ -206,6 +237,17 @@ def check(root: pathlib.Path) -> list[Problem]:
                 return
             report(number, f"missing path: {candidate}")
 
+        def check_anchor(value: str, number: int) -> None:
+            value = unquote(value.strip().strip("<>"))
+            if "#" not in value or re.match(r"[\w+.-]+:", value) or value.startswith(("/", "~")):
+                return
+            target, fragment = value.split("#", 1)
+            if not fragment or any(character in target for character in "$<>*{}|"):
+                return
+            path = (document.parent / target.split("?", 1)[0]) if target else document
+            if path.suffix.lower() == ".md" and path.is_file() and fragment not in anchors_of(path):
+                report(number, f"missing anchor: {value}")
+
         fenced = False
         for number, line in enumerate(lines, 1):
             if re.match(r"^\s*(`{3,}|~{3,})", line):
@@ -219,6 +261,7 @@ def check(root: pathlib.Path) -> list[Problem]:
                 continue
             for match in LINK.finditer(line):
                 check_path(match.group(1) or match.group(2), number, link=True)
+                check_anchor(match.group(1) or match.group(2), number)
             for match in INLINE.finditer(line):
                 code = match.group(2).strip()
                 if not code.startswith(("/", "~", "$")):
