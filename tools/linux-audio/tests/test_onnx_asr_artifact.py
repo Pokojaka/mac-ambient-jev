@@ -57,3 +57,11 @@ def test_haas_artifact_rejects_invalid_contract(mutate, message: str):
     mutate(artifact)
     with pytest.raises(ValueError, match=message):
         validate_asr_artifact(artifact)
+
+
+@pytest.mark.parametrize("version", [2.0, True, "2"])
+def test_haas_artifact_rejects_non_int_schema_version(version):
+    artifact = valid_artifact()
+    artifact["schema_version"] = version
+    with pytest.raises(ValueError, match="schema_version"):
+        validate_asr_artifact(artifact)

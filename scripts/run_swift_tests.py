@@ -68,7 +68,11 @@ def _sigterm_as_keyboard_interrupt() -> Iterator[None]:
 
 def _terminate_and_reap(process: subprocess.Popen[bytes], platform_name: str) -> None:
     if platform_name == "posix":
-        os.killpg(process.pid, signal.SIGKILL)
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            if process.poll() is None:
+                raise
     elif platform_name == "nt":
         try:
             subprocess.run(

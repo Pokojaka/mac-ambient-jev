@@ -47,6 +47,7 @@ Invoke-Step 'Silero VAD fetcher self-test' { python -B scripts/test_fetch_silero
 Invoke-Step 'clause tagger fetcher self-test' { python -B scripts/test_fetch_clause_tagger.py }
 Invoke-Step 'Haas ASR model fetcher self-test' { python -B scripts/test_fetch_haas_asr_model.py }
 Invoke-Step 'pinned download self-test' { python -B scripts/test_pinned_download.py }
+Invoke-Step 'tool scripts self-test' { python -B scripts/test_tool_scripts.py }
 Invoke-Step 'Silero reference generator self-test' { python -B scripts/test_generate_silero_reference.py }
 Invoke-Step 'Swift build EngineProtocol/EngineHost/WindowsSupport/PortableRuntime/Core/Pipeline/ONNX targets' { swift build --package-path app/MacAmbientJev }
 Invoke-Step 'Swift build Windows MacAmbientJevEngine executable' { swift build --package-path app/MacAmbientJev --product MacAmbientJevEngine }

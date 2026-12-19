@@ -124,7 +124,8 @@ def _validate_runtime(runtime: object) -> dict[str, Any]:
 def validate_asr_artifact(artifact: object) -> None:
     """Validate the Haas TranscribeFile artifact contract."""
     artifact = _require_object(artifact, "ASR artifact")
-    if artifact.get("schema_version") != SCHEMA_VERSION:
+    version = artifact.get("schema_version")
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise ValueError("unsupported schema_version")
     _require_keys(artifact, {"schema_version", "engine", "segments", "runtime"}, "ASR artifact")
     engine = validate_engine(artifact["engine"])

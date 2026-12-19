@@ -38,12 +38,100 @@ PLATFORM_GUARDS = {
 }
 
 
+def swift_code_lines(source: str) -> list[str]:
+    """Returns the source lines with comments and string literal contents blanked out.
+
+    Handles `//` comments, nested `/* */` comments, single-line, multi-line and
+    raw (`#"..."#`) strings, and `\\(...)` interpolation. Line numbers are preserved.
+    """
+    out: list[str] = []
+    # Stack of open interpolations: (hashes, multiline, paren depth).
+    interpolations: list[list[int]] = []
+    i = 0
+    n = len(source)
+
+    def blank(char: str) -> str:
+        return char if char == "\n" else " "
+
+    def skip_string(start: int, hashes: int, multiline: bool) -> int:
+        """Blanks string content from `start` until the closing delimiter or an interpolation."""
+        quote = '"""' if multiline else '"'
+        closing = quote + "#" * hashes
+        escape = "\\" + "#" * hashes
+        j = start
+        while j < n:
+            if source.startswith(escape + "(", j):
+                interpolations.append([hashes, int(multiline), 1])
+                out.append(" " * (len(escape) + 1))
+                return j + len(escape) + 1
+            if source.startswith(escape, j) and j + len(escape) < n:
+                out.append(" " * len(escape) + blank(source[j + len(escape)]))
+                j += len(escape) + 1
+                continue
+            if source.startswith(closing, j):
+                out.append(" " * len(closing))
+                return j + len(closing)
+            if source[j] == "\n" and not multiline:
+                out.append("\n")
+                return j + 1
+            out.append(blank(source[j]))
+            j += 1
+        return j
+
+    while i < n:
+        c = source[i]
+        if source.startswith("//", i):
+            while i < n and source[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if source.startswith("/*", i):
+            depth = 0
+            while i < n:
+                if source.startswith("/*", i):
+                    depth += 1
+                    out.append("  ")
+                    i += 2
+                elif source.startswith("*/", i):
+                    depth -= 1
+                    out.append("  ")
+                    i += 2
+                    if depth == 0:
+                        break
+                else:
+                    out.append(blank(source[i]))
+                    i += 1
+            continue
+        hashes = 0
+        while source.startswith("#", i + hashes):
+            hashes += 1
+        if source.startswith('"', i + hashes):
+            multiline = source.startswith('"""', i + hashes)
+            opening = hashes + (3 if multiline else 1)
+            out.append(" " * opening)
+            i = skip_string(i + opening, hashes, multiline)
+            continue
+        if interpolations:
+            if c == "(":
+                interpolations[-1][2] += 1
+            elif c == ")":
+                interpolations[-1][2] -= 1
+                if interpolations[-1][2] == 0:
+                    string_hashes, multiline, _ = interpolations.pop()
+                    out.append(" ")
+                    i = skip_string(i + 1, string_hashes, bool(multiline))
+                    continue
+        out.append(c)
+        i += 1
+    return "".join(out).splitlines()
+
+
 def scan(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
     violations: list[tuple[pathlib.Path, str]] = []
     for path in sorted(root.rglob("*.swift")):
         guards: list[str] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.split("//", 1)[0].strip()
+        for line in swift_code_lines(path.read_text(encoding="utf-8")):
+            line = line.strip()
             if line.startswith("#if "):
                 guards.append(line[4:].strip())
             elif line.startswith("#elseif "):
@@ -69,9 +157,8 @@ def scan(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
 def scan_test_imports(root: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
     violations: list[tuple[pathlib.Path, str]] = []
     for path in sorted(root.rglob("*.swift")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.split("//", 1)[0].strip()
-            match = IMPORT_RE.match(line)
+        for line in swift_code_lines(path.read_text(encoding="utf-8")):
+            match = IMPORT_RE.match(line.strip())
             if match and match.group(1) == "XCTest":
                 violations.append((path, "XCTest"))
     return violations
@@ -86,8 +173,8 @@ def scan_atomic_writes(sources_root: pathlib.Path) -> list[tuple[pathlib.Path, i
     for path in sorted(sources_root.rglob("*.swift")):
         if path.relative_to(sources_root).parts[0] in MAC_ONLY_SOURCES:
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if FOUNDATION_ATOMIC_RE.search(line.split("//", 1)[0]):
+        for number, line in enumerate(swift_code_lines(path.read_text(encoding="utf-8")), 1):
+            if FOUNDATION_ATOMIC_RE.search(line):
                 violations.append((path, number))
     return violations
 

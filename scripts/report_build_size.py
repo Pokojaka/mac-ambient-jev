@@ -25,10 +25,14 @@ def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print("usage: report_build_size.py <directory>", file=sys.stderr)
         return 2
-    if not os.path.isdir(argv[0]):
-        print(f"ERROR: not a directory: {argv[0]}", file=sys.stderr)
+    root = argv[0]
+    if os.path.islink(root) or os.path.isjunction(root):
+        print(f"ERROR: refusing to follow a symlink or junction: {root}", file=sys.stderr)
         return 1
-    print(tree_size(argv[0]))
+    if not os.path.isdir(root):
+        print(f"ERROR: not a directory: {root}", file=sys.stderr)
+        return 1
+    print(tree_size(root))
     return 0
 
 
