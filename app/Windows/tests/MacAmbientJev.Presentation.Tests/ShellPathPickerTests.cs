@@ -311,4 +311,43 @@ public sealed partial class ShellStoreTests
         public Task<string?> PickAudioFileAsync() { AudioCalls++; return Task.FromResult(audioPath); }
         public Task<string?> PickExportFolderAsync() { ExportFolderCalls++; return Task.FromResult(exportFolder); }
     }
+
+    [Fact]
+    public async Task ExportCommandsIgnoreClickWhenSelectionClearedBeforeThrottledRefresh()
+    {
+        var engine = NewEngine();
+        engine.SettingsGetResponse = Response(SettingsResult(7, Settings(2, false, false, false, @"D:\exports")));
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher();
+        using var context = new ShellUiContext(store, dispatcher, clock);
+        var vm = new SessionsViewModel(context, new TestFolderRevealer());
+
+        var inspection = WithoutTranscript(Readable("folder-1", "session-1", false, false, "準備完了") with { CanExport = true });
+        var select = store.SelectSavedSessionAsync(inspection);
+        var inspectReq = await engine.NextRequestAsync();
+        inspectReq.Complete(new EngineResult.SessionInspect(inspection));
+        await select;
+        await RenderAsync(dispatcher, clock);
+
+        // UI snapshot now shows SelectedFolderID = "folder-1" and CanExport = true.
+        var picker = new TestPathPicker(null, null);
+        Assert.True(vm.Export.CanExecute(picker));
+
+        // Within the 100ms UI throttle window, an import starts and clears SelectedFolderID in store.State.
+        var import = store.ImportAudioAsync(@"C:\audio\sample.wav");
+        var importReq = await engine.NextRequestAsync();
+        importReq.Complete(new EngineResult.SessionImport(new EngineSessionPayload("imported-session")));
+        await import;
+        Assert.Null(store.State.SelectedFolderID);
+
+        // The UI snapshot is still stale (inside the 100 ms throttle window), but the commands judge the live state.
+        Assert.False(vm.Export.CanExecute(picker));
+        Assert.False(vm.ChangeExportDestination.CanExecute(picker));
+        vm.Export.Execute(picker);
+        if (vm.Export.Execution is { } execution) await execution;
+
+        Assert.Equal(ShellPhase.Running, store.State.Phase);
+        Assert.Null(store.State.StoreFailure);
+    }
 }

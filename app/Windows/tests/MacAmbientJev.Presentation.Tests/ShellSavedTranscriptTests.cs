@@ -259,4 +259,29 @@ public sealed partial class ShellStoreTests
         Assert.Equal("saved", store.State.Transcript.SessionID); Assert.Same(page, store.State.Transcript.Tail);
         Assert.Equal("読み込めませんでした", store.State.LastError!.Message); Assert.Equal(ShellPhase.Running, store.State.Phase);
     }
+
+    [Fact]
+    public async Task SelectSavedSessionEngineFailureReplacesLoadingReasonWithoutCommandError()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+
+        var summary = Readable("folder-1", "session-1", false, false, "保存済み") with { DisplayName = "会議録音" };
+        var select = store.SelectSavedSessionAsync(summary);
+        var inspectReq = await engine.NextRequestAsync();
+        Assert.Equal("保存済みの文字起こしを読み込んでいます", store.State.Transcript.UnavailableReason);
+
+        // Engine fails while session.inspect is in flight.
+        var clientFailure = new EngineClientFailure("Engine process crashed", 7, null, new StderrSnapshot([], 0));
+        engine.SignalFailure(clientFailure);
+        engine.CompleteFailure(clientFailure);
+        await ChangedTo(store, state => state.Phase == ShellPhase.EngineFailed);
+
+        inspectReq.Fail(new EngineClientFailedException(clientFailure));
+        Assert.False(await select);
+
+        Assert.Equal("保存済み文字起こしを読み込めませんでした", store.State.Transcript.UnavailableReason);
+        Assert.NotEqual("エンジンが動作していません。", store.State.CommandError);
+    }
 }
