@@ -335,6 +335,7 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
         statusText: "確認用",
         folderPath: "D:/Coverage",
         exportPath: nil,
+        exportWarning: nil,
         canReprocess: true,
         canRetryDecisions: false,
         canExport: true,

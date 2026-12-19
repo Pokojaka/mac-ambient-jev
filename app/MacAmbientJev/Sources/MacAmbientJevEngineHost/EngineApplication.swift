@@ -31,7 +31,7 @@ public struct EngineApplicationConfiguration: Sendable {
 typealias RetainedSessionImport = @Sendable (URL, RetainedSessionImporter) async throws -> RetainedSession
 typealias TranscriptGenerationLookup = @Sendable (SavedSession) async throws -> UUID?
 typealias SessionCatalogLookup = @Sendable (URL) async throws -> [SavedSessionSummary]
-typealias SessionBundleExport = @Sendable (SavedSession, URL) async throws -> URL
+typealias SessionBundleExport = @Sendable (SavedSession, URL) async throws -> SessionExportResult
 
 func blockingSessionCatalogLookup(sessionsRoot: URL) async throws -> [SavedSessionSummary] {
     try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
@@ -48,11 +48,15 @@ func blockingTranscriptGenerationLookup(for session: SavedSession) async throws 
     }.value
 }
 
-func blockingSessionBundleExport(session: SavedSession, to directory: URL) async throws -> URL {
+func blockingSessionBundleExport(session: SavedSession, to directory: URL) async throws -> SessionExportResult {
+    try await blockingSessionBundleExport(session: session, to: directory, exporter: SessionExporter())
+}
+
+func blockingSessionBundleExport(
+    session: SavedSession, to directory: URL, exporter: SessionExporter
+) async throws -> SessionExportResult {
     try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
-        let result = try SessionExporter().export(session: session, to: directory)
-        if let warning = result.warning { throw warning }
-        return result.folder
+        try exporter.export(session: session, to: directory)
     }.value
 }
 

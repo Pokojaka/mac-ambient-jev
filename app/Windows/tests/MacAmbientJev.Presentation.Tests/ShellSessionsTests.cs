@@ -14,7 +14,7 @@ public sealed partial class ShellStoreTests
         var engine = new SessionInspectClient(NewEngine()); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var summary = new EngineSessionSummary("opaque-folder", null, EngineSessionStatus.Unreadable,
             Failure(EngineErrorCode.InvalidSettings, "読み取り不能の理由", EngineRecoveryAction.Retry), "一覧の名前", "一覧の状態",
-            "/engine/actual/session", null, false, false, false, new EngineSessionMetadata.Unreadable("一覧の理由"));
+            "/engine/actual/session", null, null, false, false, false, new EngineSessionMetadata.Unreadable("一覧の理由"));
         var response = summary with { DisplayName = "engine response name", StatusText = "エンジン検査状態" };
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
         var sentBeforeSelection = engine.SentCount;
@@ -141,7 +141,7 @@ public sealed partial class ShellStoreTests
     }
 
     private static EngineSessionSummary Readable(string folder, string session, bool reprocess, bool retry, string status) =>
-        new(folder, session, EngineSessionStatus.Complete, null, "Engine display", status, "/engine/actual/session", null,
+        new(folder, session, EngineSessionStatus.Complete, null, "Engine display", status, "/engine/actual/session", null, null,
             reprocess, retry, false, new EngineSessionMetadata.Readable(1, new EngineSessionSource.Microphone(), new EngineSessionAudio.Available(), true));
 
     private static EngineSessionSummary WithoutTranscript(EngineSessionSummary summary)

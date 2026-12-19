@@ -58,6 +58,18 @@ public sealed partial class ShellStoreTests
         await execution; await RenderAsync(dispatcher, clock);
     }
 
+    [Fact]
+    public async Task ExportWarningIsShownWhileTheExportFolderStaysOpenable()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); var revealer = new TestFolderRevealer(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, revealer);
+        const string exportPath = @"D:\export\session", warning = "書き出しは完了しましたが、以前の書き出しを削除できませんでした";
+        var inspection = WithoutTranscript(Readable("folder", "session", false, false, "準備完了") with { CanExport = true, ExportPath = exportPath, ExportWarning = warning });
+        var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
+        Assert.Equal(warning, vm.ExportWarningText);
+        Assert.True(vm.RevealExportFolder.CanExecute(null)); vm.RevealExportFolder.Execute(null); await vm.RevealExportFolder.Execution!; Assert.Equal(exportPath, revealer.RequestedPath);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

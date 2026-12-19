@@ -82,6 +82,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 statusText: "読み込みエラー: \(reason)",
                 folderPath: sessionURL.path,
                 exportPath: nil,
+                exportWarning: nil,
                 canReprocess: false,
                 canRetryDecisions: false,
                 canExport: false,
@@ -147,8 +148,10 @@ extension EngineApplicationCore: EngineSessionHandling {
 
             var exportState = savedSessionOperations.exports[sessionID]
             var exportPath: String?
+            var exportWarning: String?
             if case .exported(let result)? = exportState {
                 exportPath = result.folder.path
+                exportWarning = result.warning?.localizedDescription
             } else if exportState == nil,
                       let destinationPath = settings?.exportDestinationPath,
                       let audioSource = session.audioSource {
@@ -217,6 +220,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                     : statusText,
                 folderPath: session.sessionURL.path,
                 exportPath: exportPath,
+                exportWarning: exportWarning,
                 canReprocess: canReprocess,
                 canRetryDecisions: canRetryDecisions,
                 canExport: canExport,
@@ -548,7 +552,7 @@ extension EngineApplicationCore: EngineSessionHandling {
             )
         }
         let session = try await readableSession(sessionID)
-        let folder = try await performMutation { [self] in
+        let result = try await performMutation { [self] in
             guard !isSessionBusy(session.sessionID) else {
                 throw EngineFailures.commandError(
                     .busy, "このセッションは処理中のため書き出せません", stage: .exporting,
@@ -559,17 +563,17 @@ extension EngineApplicationCore: EngineSessionHandling {
                 session, to: URL(fileURLWithPath: payload.destinationPath, isDirectory: true)
             )
         }
-        return try EngineExportResult(sessionID: payload.sessionID, destinationPath: folder.path)
+        return try EngineExportResult(sessionID: payload.sessionID, destinationPath: result.folder.path)
     }
 
-    /// Publishes the session's `transcript.txt` and audio under `directory`. Returns the published bundle folder.
-    func exportBundle(_ session: SavedSession, to directory: URL) async throws -> URL {
+    /// Publishes the session's `transcript.txt` and audio under `directory`. Returns the published bundle and any cleanup warning.
+    func exportBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
         try await performMutation { [self] in
             try await exportTrackedBundle(session, to: directory)
         }
     }
 
-    private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> URL {
+    private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session, isMaintainingStorage: processingQueue.isMaintainingStorage
@@ -586,11 +590,9 @@ extension EngineApplicationCore: EngineSessionHandling {
             attempt = started
         }
         do {
-            let folder = try await exportSessionBundle(session, directory)
-            savedSessionOperations.completeExport(
-                attempt, result: SessionExportResult(folder: folder, warning: nil)
-            )
-            return folder
+            let result = try await exportSessionBundle(session, directory)
+            savedSessionOperations.completeExport(attempt, result: result)
+            return result
         } catch {
             savedSessionOperations.failExport(attempt, message: error.localizedDescription)
             throw EngineFailures.commandError(

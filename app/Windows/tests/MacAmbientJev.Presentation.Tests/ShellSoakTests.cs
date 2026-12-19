@@ -42,7 +42,7 @@ public sealed partial class ShellStoreTests
             var page = ++sessionPages;
             if ((page == 1) != (request.Cursor is null) || request.Cursor is not null && request.Cursor != "opaque-next") throw new InvalidOperationException("Session cursor was not passed opaquely.");
             var sessions = Enumerable.Range(0, 100).Select(i => new EngineSessionSummary(
-                $"session-{page:D4}-{i:D3}", null, EngineSessionStatus.Unreadable, sessionError, "unreadable", "Unreadable", "unreadable", null,
+                $"session-{page:D4}-{i:D3}", null, EngineSessionStatus.Unreadable, sessionError, "unreadable", "Unreadable", "unreadable", null, null,
                 false, false, false, new EngineSessionMetadata.Unreadable("unreadable"))).ToArray();
             return new EngineSessionListResult(sessions, "opaque-next", "opaque-previous");
         }

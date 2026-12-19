@@ -397,7 +397,8 @@ final class ApplicationHarness {
         root: URL, provider: (any EngineInferenceProviding)? = nil,
         shutdownPauseTimeout: Duration = .seconds(20),
         saveProcessingMetadata: NativeSessionProcessor.ProcessingMetadataSave? = nil,
-        importRetainedSession: RetainedSessionImport? = nil
+        importRetainedSession: RetainedSessionImport? = nil,
+        sessionExporter: SessionExporter = SessionExporter()
     ) {
         self.root = root
         paths = engineTestPaths(root: root)
@@ -421,7 +422,7 @@ final class ApplicationHarness {
         }
         let exportSessionBundle: SessionBundleExport = { session, directory in
             await exportGate.suspendIfArmed()
-            return try await blockingSessionBundleExport(session: session, to: directory)
+            return try await blockingSessionBundleExport(session: session, to: directory, exporter: sessionExporter)
         }
         switch (saveProcessingMetadata, importRetainedSession) {
         case (nil, nil):

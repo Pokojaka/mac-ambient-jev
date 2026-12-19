@@ -289,6 +289,40 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
+    @Test func reexportCompletesWithAWarningWhenThePreviousBundleCannotBeRemoved() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = root.appending(path: "reexport", directoryHint: .isDirectory)
+        let exporter = SessionExporter(operations: SessionExporter.DirectoryOperations(
+            remove: { url, root in
+                if url.lastPathComponent.hasSuffix(".previous") { throw PreviousBundleRemovalRefused() }
+                try SessionExporter.DirectoryOperations.live.remove(url, root)
+            },
+            rename: SessionExporter.DirectoryOperations.live.rename
+        ))
+        let harness = ApplicationHarness(root: root, sessionExporter: exporter)
+        harness.start()
+        try await harness.hello()
+        try await harness.replaceSettings(try engineTestSettings(), expectedRevision: nil)
+        await harness.awaitModels()
+        let recorded = try await recordAndProcess(in: harness)
+        let exportPayload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
+        let exportJSON = String(decoding: try JSONEncoder().encode(exportPayload), as: UTF8.self)
+        guard case let .sessionExport(first) = try await harness.call("session.export", payload: exportJSON) else {
+            Issue.record("first session.export did not return a result")
+            return
+        }
+        guard case let .sessionExport(second) = try await harness.call("session.export", payload: exportJSON) else {
+            Issue.record("re-export did not return a result")
+            return
+        }
+        #expect(second.destinationPath == first.destinationPath)
+        let inspected = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(inspected.exportPath == second.destinationPath)
+        #expect(inspected.exportWarning?.contains("書き出しは完了しましたが") == true)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
     @Test func recordingListPublishesAudioAfterTheFirstDurableChunk() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1164,4 +1198,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
             generationID: generation.id, state: .complete, failureReason: nil
         ))
     }
+}
+
+private struct PreviousBundleRemovalRefused: Error, LocalizedError {
+    var errorDescription: String? { "cleanup refused" }
 }

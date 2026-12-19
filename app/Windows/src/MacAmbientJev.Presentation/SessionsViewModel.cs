@@ -49,6 +49,8 @@ public sealed class SessionsViewModel : ScreenViewModel
     public string? ActionReasonBarText => WithoutRepeatedStatus(ActionDisabledReason);
     public string? ExportReasonBarText => WithoutRepeatedStatus(ExportDisabledReason);
     private string? WithoutRepeatedStatus(string? reason) => reason == Inspection?.StatusText ? null : reason;
+    public string ExportWarningTitle => "書き出し済み";
+    public string? ExportWarningText => Inspection?.ExportWarning;
     public string? MetadataText => Inspection is null ? null : FormatMetadata(Inspection.Metadata);
     public string Title => "保存済み録音"; public string RefreshLabel => "更新";
     public string ExportLabel => Snapshot.ConfirmedSettings?.Settings.ExportDestinationPath is null ? "書き出す…" : "書き出す";

@@ -241,7 +241,7 @@ private func isNullableField(
     func has(_ expected: Set<String>) -> Bool { keys == expected }
     let isSessionSummary = has([
         "folder_id", "session_id", "status", "error", "display_name", "status_text",
-        "folder_path", "export_path", "can_reprocess", "can_retry_decisions", "can_export", "metadata",
+        "folder_path", "export_path", "export_warning", "can_reprocess", "can_retry_decisions", "can_export", "metadata",
     ])
     let isPresentationState = has([
         "recording_start_disabled_reason", "recording_status_text", "recording_tone", "preparation_phase", "preparation_status_text",
@@ -267,7 +267,7 @@ private func isNullableField(
         if has(["stage", "completed_units", "total_units", "session_id"]) { return true }
     }
     if key == "error", isSessionSummary { return true }
-    if key == "export_path", isSessionSummary { return true }
+    if key == "export_path" || key == "export_warning", isSessionSummary { return true }
     if key == "path" || key == "device_id", has(["domain", "code", "message", "path", "device_id"]) { return true }
     if ["preparation_status_text", "recording_start_disabled_reason", "recovery_status_text", "processing_status_text", "silence_warning_text", "audio_gap_text"].contains(key),
        isPresentationState { return true }
