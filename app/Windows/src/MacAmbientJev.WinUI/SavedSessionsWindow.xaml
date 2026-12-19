@@ -24,7 +24,9 @@
         </StackPanel>
         <ScrollViewer Grid.Row="1" MaxHeight="96" VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="3">
-                <InfoBar Message="{Binding SelectionDisabledReason}" Severity="Informational" IsOpen="{Binding SelectionDisabledReason, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding SelectionDisabledReason, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
+                <InfoBar Message="{Binding EngineFailureText}" Severity="Error" IsOpen="{Binding EngineFailureText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding EngineFailureText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
+                <InfoBar Message="{Binding ModelPreparationFailureText}" Severity="Error" IsOpen="{Binding ModelPreparationFailureText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ModelPreparationFailureText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
+                <InfoBar Message="{Binding SelectionReasonBarText}" Severity="Informational" IsOpen="{Binding SelectionReasonBarText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding SelectionReasonBarText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                 <InfoBar Message="{Binding CommandError}" Severity="Error" IsOpen="{Binding CommandError, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding CommandError, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                 <InfoBar Message="{Binding LastError.Message}" Severity="Error" IsOpen="{Binding LastError.Message, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding LastError.Message, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                 <InfoBar Message="{Binding StoreFailure}" Severity="Error" IsOpen="{Binding StoreFailure, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding StoreFailure, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />

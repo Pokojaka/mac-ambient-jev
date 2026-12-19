@@ -8,7 +8,10 @@ using MacAmbientJev.Protocol;
 namespace MacAmbientJev.Presentation;
 
 public enum ShellNoticeSeverity { Warning, Error }
-public sealed record ShellNotice(ShellNoticeSeverity Severity, string Message, string? Details);
+public sealed record ShellNotice(ShellNoticeSeverity Severity, string Message, string? Details)
+{
+    internal const string EngineStoppedReason = "文字起こしエンジンが停止しました。アプリを終了して起動し直してください。";
+}
 public enum ShellStatusTone { Neutral, Recording, Warning, Error, Busy }
 public sealed record ShellStatusItem(ShellStatusTone Tone, string Text);
 
@@ -118,6 +121,7 @@ public sealed partial class LiveViewModel
         get
         {
             var state = Snapshot;
+            if (state.Phase == ShellPhase.EngineFailed) return [];
             var presentation = state.Engine?.Presentation;
             var items = new List<ShellStatusItem>();
             if (presentation is { } enginePresentation)
@@ -161,10 +165,13 @@ public sealed partial class LiveViewModel
             var state = Snapshot;
             var transcript = state.Transcript;
             if (transcript.IsImported && state.Engine?.Queue.Any(operation => operation.SessionID == transcript.SessionID) == true)
-                return "読み込んだ音声を処理中";
+                return state.Phase == ShellPhase.EngineFailed
+                    ? (transcript.ShowHistory ? "過去のページを表示中" : null)
+                    : "読み込んだ音声を処理中";
             if (transcript.ShowHistory) return "過去のページを表示中";
             if (transcript.DisplayName is not null)
                 return transcript.Tail is { Rows.Length: > 0 } ? "保存済み文字起こしを表示中" : null;
+            if (state.Phase == ShellPhase.EngineFailed) return null;
             return state.Engine?.Screen switch
             {
                 null or EngineScreen.Idle or EngineScreen.Live or EngineScreen.Complete => null,
@@ -180,6 +187,7 @@ public sealed partial class LiveViewModel
         get
         {
             var state = Context.Store.State;
+            if (state.Phase == ShellPhase.EngineFailed) return ShellNotice.EngineStoppedReason;
             if (state.Engine?.Recording is not null || StartRecording.CanExecute(null)) return null;
             if (_selectedSource is not EngineSource source) return "音声ソースを選択してください";
             if (state.Capabilities is { } capabilities && !capabilities.Sources.Contains(source)) return "この音声ソースは利用できません";
