@@ -514,6 +514,63 @@ private final class DecisionRetryFailureApplicationHarness {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
+    @Test func successfulRetryClearsTheEarlierRetryFailureAndRetiresThePreRetryRevision() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { removeRoot(root) }
+        let inference = try DecisionRetryFailureInference()
+        let harness = DecisionRetryFailureApplicationHarness(root: root, inference: inference)
+        harness.start()
+        _ = try await harness.call("hello")
+        _ = try await harness.call("settings.replace", payload: settingsPayload(try engineTestSettings(decisions: true)))
+        await harness.awaitModels()
+        let audio = root.appending(path: "pending-decisions.wav")
+        try Data("RIFF-not-decoded-by-the-fake-timeline".utf8).write(to: audio)
+        guard case let .sessionImport(imported) = try await harness.call(
+            "session.import", payload: "{\"input_path\":\(jsonString(audio.path))}"
+        ) else {
+            Issue.record("session.import did not return a session")
+            return
+        }
+        _ = try await harness.waitForSession(status: .complete)
+        let retryPayload = "{\"session_id\":\(try jsonString(imported.sessionID))}"
+
+        guard case let .transcriptRead(before) = try await harness.call(
+            "transcript.read",
+            payload: "{\"session_id\":\(try jsonString(imported.sessionID)),\"revision\":null,\"cursor\":null,\"limit\":50}"
+        ) else {
+            Issue.record("transcript.read did not return a page")
+            return
+        }
+        let rowBefore = try #require(before.rows.first)
+        #expect(rowBefore.clauseState == EngineClauseState.priorityPending)
+
+        await inference.tagger.configureRetryFailure()
+        do {
+            _ = try await harness.call("session.retry_decisions", payload: retryPayload)
+            Issue.record("the failing retry must report its failure")
+        } catch is CommandFailure {}
+        await harness.app.core.failureEventTask?.value
+        #expect(try await harness.state().failures.contains { $0.sessionID == imported.sessionID })
+
+        await inference.tagger.configureRetrySuccess()
+        _ = try await harness.call("session.retry_decisions", payload: retryPayload)
+        await harness.app.core.failureEventTask?.value
+
+        #expect(try await harness.state().failures.filter { $0.sessionID == imported.sessionID }.isEmpty)
+        do {
+            _ = try await harness.call(
+                "transcript.row_details",
+                payload: String(decoding: try JSONEncoder().encode(EngineTranscriptRowDetailsPayload(
+                    sessionID: imported.sessionID, revision: before.revision, rowID: rowBefore.rowID
+                )), as: UTF8.self)
+            )
+            Issue.record("a row_details request for the pre-retry revision must be stale")
+        } catch let error as CommandFailure {
+            #expect(error.failure.code == .staleRevision)
+        }
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
     @Test func cancelledRetryDiscardsLatePriorityResponseAndHoldsRequest() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { removeRoot(root) }

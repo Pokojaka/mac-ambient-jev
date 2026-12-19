@@ -670,8 +670,12 @@ extension EngineApplicationCore: EngineSettingsHandling {
             modelPreparationFailure = nil
             presentation.preparationPhase = .idle
             presentation.preparationStatusText = nil
-            configureInference()
-            prepareModels()
+            // Shutdown can finish while the old models unload; it has already stopped preparation, so a new
+            // inference configuration would outlive it.
+            if !isShuttingDown {
+                configureInference()
+                prepareModels()
+            }
         }
         stateDidChange()
         return result

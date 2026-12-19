@@ -33,6 +33,74 @@ private actor ImportGate {
     }
 }
 
+private actor UnloadGate {
+    private var armed = false
+    private var entered = false
+    private var released = false
+    private var enteredWaiter: CheckedContinuation<Void, Never>?
+    private var releaseWaiter: CheckedContinuation<Void, Never>?
+
+    func arm() { armed = true }
+
+    func suspend() async {
+        guard armed else { return }
+        armed = false
+        entered = true
+        enteredWaiter?.resume()
+        enteredWaiter = nil
+        guard !released else { return }
+        await withCheckedContinuation { releaseWaiter = $0 }
+    }
+
+    func waitUntilEntered() async {
+        guard !entered else { return }
+        await withCheckedContinuation { enteredWaiter = $0 }
+    }
+
+    func release() {
+        released = true
+        releaseWaiter?.resume()
+        releaseWaiter = nil
+    }
+}
+
+private struct GatedUnloadASR: ASREngine {
+    let provenance = RunProvenance(engine: "gated-unload-asr", model: nil, version: "1", configuration: [:])
+    let gate: UnloadGate
+    func prepare() async throws {}
+    func transcribe(_ input: ASRAudioInput) async throws -> ASRResult {
+        ASRResult(text: "テスト", detectedLanguage: "ja")
+    }
+    func unload() async { await gate.suspend() }
+}
+
+private final class GatedUnloadInferenceProvider: EngineInferenceProviding, @unchecked Sendable {
+    let gate: UnloadGate
+    let calls = CallCounter()
+    let usageCounter = DecisionUsageCounter()
+    init(gate: UnloadGate) { self.gate = gate }
+
+    func prepare(settings: EngineSettings, onProgress: @escaping @Sendable (EngineModelProgress) -> Void) async throws {
+        onProgress(EngineModelProgress(stage: .loading, completed: 1, total: 1))
+    }
+
+    func decisionUsage() async throws -> DecisionUsageSnapshot { await usageCounter.snapshot() }
+
+    func inspectClauseTagger() async throws -> ClauseTaggerModelIdentity {
+        throw EngineAdapterError(code: .modelMissing, message: "missing", recoveryAction: .prepareModels, details: [])
+    }
+
+    func makeInference(settings: EngineSettings) throws -> EngineInference {
+        calls.increment("makeInference")
+        return EngineInference(
+            engines: SessionProcessingEngines(asr: GatedUnloadASR(gate: gate), sessionVAD: FakeFinalVAD()),
+            contentPriority: .disabled,
+            timelineBuilder: FakeTimelineBuilder(),
+            makeLiveVADSession: { _, _, _, runID in FakeLiveVAD(segmentationRunID: runID) }
+        )
+    }
+}
+
 private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
 
 @MainActor
@@ -474,5 +542,42 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         let recordingDone = try #require(queues[recordingQueued...].firstIndex { !$0.contains(recordingID) })
         #expect(importDone <= recordingDone)
         #expect(try await h.shutdown() == .shutdownRequested)
+    }
+
+    @Test func settingsReplaceDoesNotConfigureInferenceWhenShutdownFinishesWhileTheOldModelsUnload() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gate = UnloadGate()
+        let provider = GatedUnloadInferenceProvider(gate: gate)
+        let h = ApplicationHarness(root: root, provider: provider)
+        h.start()
+        try await h.hello()
+        try await h.replaceSettings(engineTestSettings(), expectedRevision: nil)
+        await h.awaitModels()
+        await h.app.core.awaitIdleRelease()
+
+        let core = h.app.core
+        let currentRevision = try #require(core.settingsResult?.revision)
+        let changed = try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default,
+            threads: 3, lowHeat: false, decisionsEnabled: false, automaticExport: false, exportDestinationPath: nil
+        )
+        let context = EngineRequestContext(requestID: try EngineID(900), events: EngineEventEmitter(transport: h.transport))
+        await gate.arm()
+        let replace = Task { @MainActor in
+            try await core.replace(
+                EngineSettingsReplacePayload(expectedRevision: currentRevision, settings: changed), context: context
+            )
+        }
+        await gate.waitUntilEntered()
+
+        try await core.shutdown(reason: .requested)
+        await gate.release()
+        _ = try await replace.value
+
+        #expect(provider.calls.count("makeInference") == 1)
+        #expect(core.inference == nil)
+        #expect(!core.isPreparingModels)
+        h.transport.close()
     }
 }
