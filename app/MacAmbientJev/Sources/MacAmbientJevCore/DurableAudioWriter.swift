@@ -25,6 +25,22 @@ public enum DurableAudioWriterError: LocalizedError, Equatable {
         }
     }
 
+    /// Whether a file-system failure means the volume is full: ENOSPC, EDQUOT (not on Windows),
+    /// `NSFileWriteOutOfSpaceError`, or Win32 39 / 112, on the error or its underlying error.
+    public static func isOutOfSpace(_ error: any Error) -> Bool {
+        let nsError = error as NSError
+        var posixSpaceErrors = [Int(ENOSPC)]
+        #if !os(Windows)
+        posixSpaceErrors.append(Int(EDQUOT))
+        #endif
+        let causes = [nsError, nsError.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }
+        return causes.contains {
+            ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteOutOfSpaceError)
+                || ($0.domain == NSPOSIXErrorDomain && posixSpaceErrors.contains($0.code))
+                || ($0.domain == "NSWin32ErrorDomain" && [39, 112].contains($0.code))
+        }
+    }
+
     /// Maps a file-system failure while writing `filename` to its user-facing cause.
     static func writing<T>(_ filename: String, _ body: () throws -> T) throws -> T {
         do {
@@ -34,17 +50,7 @@ public enum DurableAudioWriterError: LocalizedError, Equatable {
         } catch let error as CocoaError where (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.code == Int(ELOOP) {
             throw error
         } catch {
-            let nsError = error as NSError
-            var posixSpaceErrors = [Int(ENOSPC)]
-            #if !os(Windows)
-            posixSpaceErrors.append(Int(EDQUOT))
-            #endif
-            let causes = [nsError, nsError.userInfo[NSUnderlyingErrorKey] as? NSError].compactMap { $0 }
-            let outOfSpace = causes.contains {
-                ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteOutOfSpaceError)
-                    || ($0.domain == NSPOSIXErrorDomain && posixSpaceErrors.contains($0.code))
-                    || ($0.domain == "NSWin32ErrorDomain" && [39, 112].contains($0.code))
-            }
+            let outOfSpace = isOutOfSpace(error)
             throw outOfSpace ? DurableAudioWriterError.outOfSpace(filename)
                 : DurableAudioWriterError.writeFailed(filename)
         }

@@ -174,6 +174,7 @@ final class EngineApplicationCore {
     var startTask: Task<Void, Never>?
     var stopTask: Task<Void, Never>?
     var finishOutcomes: [UUID: RecordingFinishOutcome] = [:]
+    var reportedCaptureFailures: Set<UUID> = []
     var activeRecording: (source: EngineSource, device: EngineDevice)?
 
     // Processing and recovery

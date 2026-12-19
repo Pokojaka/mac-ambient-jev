@@ -120,7 +120,7 @@ public final class WindowsCaptureSource {
     private let qpc100ns: @Sendable () throws -> UInt64
     private let automaticPolling: Bool
     private let onWarning: @MainActor @Sendable (String) -> Void
-    private let onFailure: @MainActor @Sendable (String) -> Void
+    private let onFailure: @MainActor @Sendable (CaptureFailure) -> Void
     private let onDropouts: @MainActor @Sendable (UInt64) -> Void
     private let onSilenceChanged: @MainActor @Sendable (Bool) -> Void
     private let onDeviceWaitingChanged: @MainActor @Sendable (Bool) -> Void
@@ -170,7 +170,7 @@ public final class WindowsCaptureSource {
         qpc100ns: @escaping @Sendable () throws -> UInt64,
         automaticPolling: Bool,
         onWarning: @escaping @MainActor @Sendable (String) -> Void,
-        onFailure: @escaping @MainActor @Sendable (String) -> Void,
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void,
         onDropouts: @escaping @MainActor @Sendable (UInt64) -> Void,
         onSilenceChanged: @escaping @MainActor @Sendable (Bool) -> Void,
         onDeviceWaitingChanged: @escaping @MainActor @Sendable (Bool) -> Void,
@@ -412,6 +412,11 @@ public final class WindowsCaptureSource {
                     scheduleTerminalFailure(message)
                     throw WindowsCaptureAdapterError.health(message)
                 }
+                if failure == .workerStall, !activeIngress.isReady {
+                    throw source == .systemAudio
+                        ? AudioCaptureEngineError.noSystemAudioCaptured
+                        : AudioCaptureEngineError.noAudioCaptured
+                }
                 throw WindowsCaptureAdapterError.health(Self.describeIngressFailure(failure, ingress: activeIngress))
             }
             let status = CaptureStartStatus.evaluate(
@@ -489,7 +494,7 @@ public final class WindowsCaptureSource {
                 diskSpace: diskSpace,
                 directory: directory,
                 startedAt: monitorStartedAt,
-                onFailure: { [weak self] message in self?.scheduleTerminalFailure(message) },
+                onFailure: { [weak self] failure in self?.scheduleTerminalFailure(failure) },
                 onWarning: { [onWarning] message in onWarning(message) },
                 onDropouts: { [weak self] count in self?.reportDropouts(count) },
                 onSilenceChanged: { [onSilenceChanged] silent in onSilenceChanged(silent) }
@@ -567,39 +572,24 @@ public final class WindowsCaptureSource {
         }
         reportGapDiagnostics(currentSegment)
         if let failure = activeIngress.failure {
-            let message = Self.describeIngressFailure(failure, ingress: activeIngress)
-            if isDeviceLoss(failure, ingress: activeIngress), case .running = state {
-                try await beginDeviceLoss(currentSegment)
-            } else {
-                scheduleTerminalFailure(message)
-            }
+            try await handleActiveIngressFailure(failure, ingress: activeIngress, segment: currentSegment)
             return
         }
 
         do {
             _ = try await currentSegment.drain.drainAvailable()
         } catch {
-            scheduleTerminalFailure("Audio capture drain failed: \(error.localizedDescription)")
+            scheduleTerminalFailure(Self.drainCaptureFailure(error))
             return
         }
         guard !stopRequested, !isStopping else { return }
         reportGapDiagnostics(currentSegment)
         if let failure = activeIngress.failure {
-            let message = Self.describeIngressFailure(failure, ingress: activeIngress)
-            if isDeviceLoss(failure, ingress: activeIngress), case .running = state {
-                try await beginDeviceLoss(currentSegment)
-            } else {
-                scheduleTerminalFailure(message)
-            }
+            try await handleActiveIngressFailure(failure, ingress: activeIngress, segment: currentSegment)
             return
         }
         if let failure = activeIngress.poll(now: clock.now()) {
-            let message = Self.describeIngressFailure(failure, ingress: activeIngress)
-            if isDeviceLoss(failure, ingress: activeIngress), case .running = state {
-                try await beginDeviceLoss(currentSegment)
-            } else {
-                scheduleTerminalFailure(message)
-            }
+            try await handleActiveIngressFailure(failure, ingress: activeIngress, segment: currentSegment)
             return
         }
         if let monitor = currentSegment.healthMonitor,
@@ -610,6 +600,21 @@ public final class WindowsCaptureSource {
            ) {
             return
         }
+    }
+
+    /// A first-buffer deadline stall belongs to `waitForFirstBuffer`, which reports it as the typed
+    /// no-audio error; scheduling a terminal failure here would pre-empt it with a "stopped delivering" one.
+    private func handleActiveIngressFailure(
+        _ failure: WindowsCaptureIngressFailure,
+        ingress: WindowsCaptureIngress,
+        segment: Segment
+    ) async throws {
+        if isDeviceLoss(failure, ingress: ingress), case .running = state {
+            try await beginDeviceLoss(segment)
+            return
+        }
+        if case .starting = state, failure == .workerStall, !ingress.isReady { return }
+        scheduleTerminalFailure(ingressCaptureFailure(failure, ingress: ingress))
     }
 
     private func beginDeviceLoss(_ lostSegment: Segment) async throws {
@@ -639,6 +644,7 @@ public final class WindowsCaptureSource {
         makeWaitingHealthMonitor(startedAt: now)
 
         let errors = await finishCurrentSegment(lostSegment)
+        for error in errors { appendError(error) }
         guard let lastEndEpochQPC100ns else {
             let missingEnd = "Windows capture device loss produced no valid final QPC timestamp"
             scheduleTerminalFailure((errors + [missingEnd]).joined(separator: "; "))
@@ -694,9 +700,8 @@ public final class WindowsCaptureSource {
                    timelyReadiness: timelyReadiness,
                    deadlinePassed: deadlinePassed
                ) {
-                let message = Self.describeIngressFailure(failure, ingress: candidateIngress)
                 let errors = discardCurrentCandidate(candidateSegment)
-                scheduleTerminalFailure(([message] + errors).joined(separator: "; "))
+                scheduleTerminalFailure(ingressCaptureFailure(failure, ingress: candidateIngress, cleanupErrors: errors))
                 return
             }
             if timelyReadiness {
@@ -735,7 +740,9 @@ public final class WindowsCaptureSource {
                     lastReopenError = message
                     let errors = discardCurrentCandidate(candidateSegment)
                     guard errors.isEmpty else {
-                        scheduleTerminalFailure(([message] + errors).joined(separator: "; "))
+                        scheduleTerminalFailure(
+                            ingressCaptureFailure(failure, ingress: candidateIngress, cleanupErrors: errors)
+                        )
                         return
                     }
                     try scheduleReconnectRetry(after: clock.now())
@@ -747,7 +754,9 @@ public final class WindowsCaptureSource {
                             return
                         }
                     } else {
-                        scheduleTerminalFailure(([message] + errors).joined(separator: "; "))
+                        scheduleTerminalFailure(
+                            ingressCaptureFailure(failure, ingress: candidateIngress, cleanupErrors: errors)
+                        )
                         return
                     }
                 }
@@ -1229,7 +1238,7 @@ public final class WindowsCaptureSource {
             diskSpace: diskSpace,
             directory: directory,
             startedAt: startedAt,
-            onFailure: { [weak self] message in self?.scheduleTerminalFailure(message) },
+            onFailure: { [weak self] failure in self?.scheduleTerminalFailure(failure) },
             onWarning: { [onWarning] message in onWarning(message) },
             onDropouts: { _ in },
             onSilenceChanged: { _ in }
@@ -1309,7 +1318,7 @@ public final class WindowsCaptureSource {
                 checkpoint = try await latestDrain.finish()
             } catch {
                 healthyPrefixOnly = true
-                appendError("Audio writer finish failed: \(Self.message(for: error))")
+                appendError(AudioCaptureEngineError.recordingWriterFailure(error, savedPrefix: true).localizedDescription)
                 checkpoint = await latestDrain.durableCheckpoint()
             }
         }
@@ -1370,37 +1379,80 @@ public final class WindowsCaptureSource {
         waitingGapFinalized = true
     }
 
-    private func scheduleTerminalFailure(_ message: String) {
+    /// An internal failure without a user-actionable cause: the raw text stays in `detail`.
+    private func scheduleTerminalFailure(_ rawMessage: String) {
+        scheduleTerminalFailure(CaptureFailure(
+            message: "録音中にエラーが発生したため録音を停止しました", detail: rawMessage
+        ))
+    }
+
+    private func scheduleTerminalFailure(_ failure: CaptureFailure) {
         guard !isStopping else { return }
-        appendError(message)
+        appendError(failure.message)
         if !terminalFailureNotified {
             terminalFailureNotified = true
-            onFailure(message)
+            onFailure(failure)
         }
         _ = beginCleanup()
+    }
+
+    private func ingressCaptureFailure(
+        _ failure: WindowsCaptureIngressFailure,
+        ingress: WindowsCaptureIngress,
+        cleanupErrors: [String] = []
+    ) -> CaptureFailure {
+        let message: String
+        switch failure {
+        case .workerStall, .activeOutputStall:
+            message = source == .microphone
+                ? "マイクから音声が届かなくなりました。録音を停止しました"
+                : "システム音声が届かなくなりました。録音を停止しました"
+        case .none, .invalidPacket, .unknownOutput, .suspended, .native:
+            message = "録音デバイスの音声を処理できなくなったため録音を停止しました。デバイスの接続状態と他のアプリの使用状況を確認してください"
+        }
+        return CaptureFailure(
+            message: message,
+            detail: ([Self.describeIngressFailure(failure, ingress: ingress)] + cleanupErrors).joined(separator: "; ")
+        )
+    }
+
+    private static func drainCaptureFailure(_ error: any Error) -> CaptureFailure {
+        let detail = "Audio capture drain failed: \(error.localizedDescription)"
+        if case .outOfSpace? = error as? DurableAudioWriterError {
+            return .diskSpace(detail: detail)
+        }
+        return CaptureFailure(
+            message: AudioCaptureEngineError.recordingWriterFailure(error, savedPrefix: false).localizedDescription,
+            detail: detail
+        )
     }
 
     private func finishFailedStart(_ error: any Error) async throws -> Never {
         let originalMessage = Self.message(for: error)
         if let cleanupTask {
             let result = await cleanupTask.value
-            throw WindowsCaptureAdapterError.combined(uniqueCaptureFailureMessages([originalMessage] + result.errors))
+            try Self.rethrowWithCleanupErrors(error, original: originalMessage, cleanupErrors: result.errors)
         }
         let needsCleanup = openingDevice != nil || currentSegment != nil || powerAcquired || latestDrain != nil
         if needsCleanup {
             appendError(originalMessage)
             let result = await beginCleanup().value
-            let combined = uniqueCaptureFailureMessages([originalMessage] + result.errors)
-            if case WindowsCaptureAdapterError.microphoneAccessDenied = error, combined == [originalMessage] {
-                throw error
-            }
-            throw WindowsCaptureAdapterError.combined(combined)
+            try Self.rethrowWithCleanupErrors(error, original: originalMessage, cleanupErrors: result.errors)
         }
 
         state = .stopped
         let result = WindowsCaptureStopResult(checkpoint: nil, healthyPrefixOnly: false, errors: [])
         lastStopResult = result
         throw error
+    }
+
+    /// The original error stands alone unless cleanup added a different one.
+    private static func rethrowWithCleanupErrors(
+        _ error: any Error, original: String, cleanupErrors: [String]
+    ) throws -> Never {
+        let messages = uniqueCaptureFailureMessages([original] + cleanupErrors)
+        if messages == [original] { throw error }
+        throw WindowsCaptureAdapterError.combined(messages)
     }
 
     private var isStopping: Bool {

@@ -33,7 +33,7 @@ public struct EngineAdapterError: Error, LocalizedError, Sendable, Equatable {
 
 public struct EngineCaptureCallbacks: Sendable {
     /// Capture failure is fatal: the engine pauses processing, reports the failure, stops capture, and signals its controller.
-    public let onFailure: @MainActor @Sendable (String) -> Void
+    public let onFailure: @MainActor @Sendable (CaptureFailure) -> Void
     public let onWarning: @MainActor @Sendable (String) -> Void
     public let onDropouts: @MainActor @Sendable (UInt64) -> Void
     public let onSilenceChanged: @MainActor @Sendable (Bool) -> Void
@@ -41,7 +41,7 @@ public struct EngineCaptureCallbacks: Sendable {
     public let onDeviceLost: @MainActor @Sendable (String?) -> Void
 
     public init(
-        onFailure: @escaping @MainActor @Sendable (String) -> Void,
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void,
         onWarning: @escaping @MainActor @Sendable (String) -> Void,
         onDropouts: @escaping @MainActor @Sendable (UInt64) -> Void,
         onSilenceChanged: @escaping @MainActor @Sendable (Bool) -> Void,

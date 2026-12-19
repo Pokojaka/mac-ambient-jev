@@ -1,5 +1,6 @@
 import Foundation
 import MacAmbientJevEngineProtocol
+import MacAmbientJevPipeline
 
 /// Builders for the wire failures the application raises. Every text field is nonempty by construction.
 enum EngineFailures {
@@ -75,6 +76,13 @@ enum EngineFailures {
             return commandError(
                 adapter.code, adapter.message, stage: stage, sessionID: sessionID,
                 recoveryAction: adapter.recoveryAction, details: adapter.details
+            )
+        }
+        if let export = error as? SessionExportError, case let .outOfSpace(osError) = export {
+            return commandError(
+                .diskSpace, export.localizedDescription, stage: stage, sessionID: sessionID,
+                recoveryAction: .freeDiskSpace,
+                details: [detail(domain: "export", code: "out_of_space", message: osError)]
             )
         }
         return commandError(

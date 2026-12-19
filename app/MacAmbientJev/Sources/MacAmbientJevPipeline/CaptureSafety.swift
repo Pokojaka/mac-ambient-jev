@@ -115,7 +115,7 @@ public final class CaptureHealthMonitor {
     private let clock: any CaptureClock
     private let diskSpace: any CaptureDiskSpaceProviding
     private let directory: URL
-    private let onFailure: @MainActor @Sendable (String) -> Void
+    private let onFailure: @MainActor @Sendable (CaptureFailure) -> Void
     private let onWarning: @MainActor @Sendable (String) -> Void
     private let onDropouts: @MainActor @Sendable (UInt64) -> Void
     private let onSilenceChanged: @MainActor @Sendable (Bool) -> Void
@@ -127,7 +127,7 @@ public final class CaptureHealthMonitor {
         source: CaptureSource,
         clock: any CaptureClock, diskSpace: any CaptureDiskSpaceProviding, directory: URL,
         startedAt: TimeInterval,
-        onFailure: @escaping @MainActor @Sendable (String) -> Void,
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void,
         onWarning: @escaping @MainActor @Sendable (String) -> Void,
         onDropouts: @escaping @MainActor @Sendable (UInt64) -> Void,
         onSilenceChanged: @escaping @MainActor @Sendable (Bool) -> Void
@@ -151,8 +151,8 @@ public final class CaptureHealthMonitor {
         if lastBufferMillis != 0,
            CaptureHealth.hasStalled(startedAt: startedAt, lastBufferMillis: lastBufferMillis, now: now) {
             switch source {
-            case .microphone: onFailure("マイクから音声が届かなくなりました。録音を停止しました")
-            case .systemAudio: onFailure("システム音声が届かなくなりました。録音を停止しました")
+            case .microphone: onFailure(CaptureFailure(message: "マイクから音声が届かなくなりました。録音を停止しました"))
+            case .systemAudio: onFailure(CaptureFailure(message: "システム音声が届かなくなりました。録音を停止しました"))
             }
             return false
         }
@@ -172,7 +172,7 @@ public final class CaptureHealthMonitor {
                     return true
                 }
                 if CaptureDiskPolicy.mustStop(availableBytes: free) {
-                    onFailure("空き容量が不足しています。録音を停止して保存しました")
+                    onFailure(.diskSpace())
                     return false
                 }
             } catch {

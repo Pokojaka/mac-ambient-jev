@@ -1,6 +1,33 @@
 import Foundation
 import MacAmbientJevCore
 
+/// A capture failure that ends the recording. `message` is true before the recording is saved;
+/// `detail` keeps the raw cause for diagnostics.
+public struct CaptureFailure: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        case diskSpace
+        case other
+    }
+
+    public let kind: Kind
+    public let message: String
+    public let detail: String?
+
+    public init(kind: Kind = .other, message: String, detail: String? = nil) {
+        self.kind = kind
+        self.message = message
+        self.detail = detail
+    }
+
+    public static func diskSpace(detail: String? = nil) -> CaptureFailure {
+        CaptureFailure(
+            kind: .diskSpace,
+            message: "空き容量が不足しています。ディスクの空き容量を増やしてください",
+            detail: detail
+        )
+    }
+}
+
 public enum AudioCaptureEngineError: LocalizedError {
     case alreadyRecording
     case notRecording
