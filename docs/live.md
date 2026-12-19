@@ -117,10 +117,10 @@ model prepare・音声読取・文字起こしの最初の失敗は `asr.failed`
 
 `scripts/measure_live_latency.sh` は既存音声を原速で durable timeline へ供給し、ライブ VAD と ASR の更新を計測します。マイク録音や GUI の起動は行いません。取得済みの Haas ASR と FluidVAD のモデルが必要です。
 
-入力音声と明示 root の絶対パスを設定して実行する。`--match-default-input` は検証時に指定しない。
+入力音声・明示 root・メモリ計測の出力先（`--memory-output`）の絶対パスを設定して実行する。`--match-default-input` は検証時に指定しない。
 
 ```bash
-bash scripts/measure_live_latency.sh --sessions-root "$SESSIONS_ROOT" "$AUDIO_FILE"
+bash scripts/measure_live_latency.sh --sessions-root "$SESSIONS_ROOT" --memory-output "$MEMORY_JSONL" "$AUDIO_FILE"
 ```
 
 指標は「segment 内の最後の speech range 終了時刻 → 最初の非空の表示データ更新」です。14 秒分割位置や最初の単語を起点にしません。マイク機器の入力遅延、SwiftUI の描画完了時間は測りません。また、この CLI はアプリの熱制御付きライブキューとは異なり、VAD から ASR を直接呼びます。

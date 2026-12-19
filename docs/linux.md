@@ -29,7 +29,7 @@ FAIL は SKIP より優先する。標準出力は `overall`、`exit_code`、`ch
 
 ## 全量評価と ASR / CER
 
-`--full` の必須引数は `--full-audio`、`--full-asr-reference`、`--work-root`、`--threads` です。参照文は UTF-8 で、通常の文字は必須、`(F x)`（フィラー）/`(D x)`（言い直し断片）の非入れ子 ASCII 範囲だけを任意とします。`--threads` は正の整数で、ASR の ONNX intra-op thread 数です。
+`--full` の必須引数は `--full-audio`、`--full-asr-reference`、`--work-root`、`--threads` です。参照文は UTF-8 で、通常の文字は必須、`(F x)`（フィラー）/`(D x)`（言い直し断片）の非入れ子 ASCII 範囲だけを任意とします。`--threads` は ASR と VAD のすべての ONNX session の intra-op thread 数で、正の整数でなければなりません。preflight は `--threads` の欠落だけを検出し、正でない値は `MacAmbientJevTranscribeFile` の引数検査で失敗します。
 
 ```bash
 bash scripts/verify_linux_audio.sh --full \
