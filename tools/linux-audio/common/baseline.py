@@ -42,7 +42,7 @@ class BaselineRecord:
     metrics: dict[str, float]
 
     def validate(self) -> None:
-        if self.schema_version != SCHEMA_VERSION:
+        if type(self.schema_version) is not int or self.schema_version != SCHEMA_VERSION:
             raise ValueError("unsupported schema_version")
         validate_engine(self.engine)
 

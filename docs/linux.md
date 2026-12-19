@@ -218,7 +218,7 @@ CLI の unit tests は引数・path・import decode に加え、モデル不要�
 
 ## VOICEVOX の評価 corpus
 
-固定台本は `tools/corpora/voicevox-ja-core-v1.json` にある。`tools/linux-audio/common/voicevox_cli.py` は VOICEVOX の `/audio_query` が返す JSON を synthesis に渡し、WAV と query を保存します。API endpoint はリポジトリ内のパスではありません。
+固定台本は `tools/corpora/voicevox-ja-core-v1.json` にある。`tools/linux-audio/common/voicevox_cli.py` は VOICEVOX の `/audio_query` が返す JSON を synthesis に渡し、WAV と query を保存します。合成が失敗しても、出力先に既にある WAV は削除せず残します。API endpoint はリポジトリ内のパスではありません。
 
 ```bash
 python3 -m common.voicevox_cli \
@@ -231,7 +231,7 @@ python3 -m common.voicevox_cli \
 
 ## CSJ の評価素材と外部音声
 
-`tools/linux-audio/prepare_fixture.py` は schema version 1 の manifest を受け取る。必要な `resources` は role `audio` と `csj-transcript` が一つずつで、各 resource に `url`、`filename`、固定した `sha256` を指定する。
+`tools/linux-audio/prepare_fixture.py` は schema version 1 の manifest を受け取る。必要な `resources` は role `audio` と `csj-transcript` が一つずつで、各 resource に `url`、`filename`、固定した `sha256` を指定する。`schema_version` は整数の 1、`sha256` は小文字 64 桁の 16 進、manifest の `id` と `filename` は区切り文字（`/`、`\`、`:`）を含まず `.` / `..` でもない単一のパス要素でなければならず、違反は ValueError です。cache の resource ファイルは通常ファイル、cache / output の `id` directory は実 directory でなければならず、シンボリックリンクは拒否します。
 
 ```bash
 python3 tools/linux-audio/prepare_fixture.py "$CORPUS_MANIFEST" \

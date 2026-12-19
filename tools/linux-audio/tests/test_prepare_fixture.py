@@ -131,3 +131,50 @@ def test_prepare_fixture_requires_transcript(tmp_path):
             cache_root=tmp_path / "cache",
             output_root=tmp_path / "out",
         )
+
+
+def test_prepare_fixture_rejects_manifest_id_traversal(tmp_path):
+    audio = tmp_path / "audio.wav"
+    make_wav(audio)
+    transcript = tmp_path / "transcript.txt"
+    transcript.write_text("0001 00000.000-00001.000 L:\nあ & ア\n", encoding="utf-8")
+    manifest = write_manifest(
+        tmp_path,
+        [resource(audio, "audio"), resource(transcript, "csj-transcript")],
+    )
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["id"] = "../escape"
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="manifest id"):
+        prepare_fixture(
+            manifest,
+            cache_root=tmp_path / "cache",
+            output_root=tmp_path / "out",
+        )
+    assert not (tmp_path / "escape").exists()
+
+
+def test_prepare_fixture_rejects_symlinked_output_directory(tmp_path):
+    audio = tmp_path / "audio.wav"
+    make_wav(audio)
+    transcript = tmp_path / "transcript.txt"
+    transcript.write_text("0001 00000.000-00001.000 L:\nあ & ア\n", encoding="utf-8")
+    manifest = write_manifest(
+        tmp_path,
+        [resource(audio, "audio"), resource(transcript, "csj-transcript")],
+    )
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    output_root = tmp_path / "out"
+    output_root.mkdir()
+    (output_root / data["id"]).symlink_to(elsewhere, target_is_directory=True)
+
+    with pytest.raises(ValueError, match="real directory"):
+        prepare_fixture(
+            manifest,
+            cache_root=tmp_path / "cache",
+            output_root=output_root,
+        )
+    assert list(elsewhere.iterdir()) == []

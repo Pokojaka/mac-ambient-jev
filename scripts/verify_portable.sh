@@ -85,6 +85,7 @@ python3 -B scripts/test_fetch_silero_vad.py
 python3 -B scripts/test_fetch_clause_tagger.py
 python3 -B scripts/test_fetch_haas_asr_model.py
 python3 -B scripts/test_pinned_download.py
+python3 -B scripts/test_tool_scripts.py
 python3 -B scripts/test_generate_silero_reference.py
 python3 -B scripts/check_portable_core.py
 

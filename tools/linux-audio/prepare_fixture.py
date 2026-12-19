@@ -4,7 +4,7 @@ import argparse
 import pathlib
 
 from common.audio import normalize_to_wav
-from common.corpus import load_manifest, prepare_resource
+from common.corpus import load_manifest, prepare_resource, require_real_directory
 from common.csj import csj_reference_text, parse_csj_transcript
 from common.files import write_json_atomic
 
@@ -35,15 +35,19 @@ def prepare_fixture(
     if missing:
         raise ValueError(f"missing resource roles: {sorted(missing)}")
 
+    resource_cache = cache_root / manifest["id"]
+    fixture_dir = output_root / manifest["id"]
+    require_real_directory(resource_cache, "resource cache directory")
+    require_real_directory(fixture_dir, "fixture output directory")
+
     roles = {
         role: prepare_resource(
             resource,
-            cache_root=cache_root / manifest["id"],
+            cache_root=resource_cache,
         )
         for role, resource in resources_by_role.items()
     }
 
-    fixture_dir = output_root / manifest["id"]
     fixture_dir.mkdir(parents=True, exist_ok=True)
 
     utterances = parse_csj_transcript(

@@ -157,3 +157,10 @@ def test_record_with_missing_metric_is_invalid(tmp_path):
 
     with pytest.raises(ValueError, match="metrics must be exactly"):
         dataclasses.replace(baseline, metrics=metrics).validate()
+
+
+@pytest.mark.parametrize("version", [2.0, True])
+def test_record_rejects_non_int_schema_version(tmp_path, version):
+    record = dataclasses.replace(asr_record(tmp_path), schema_version=version)
+    with pytest.raises(ValueError, match="schema_version"):
+        record.validate()

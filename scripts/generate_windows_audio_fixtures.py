@@ -166,7 +166,12 @@ def _existing_compressed_fixture_bytes(directory: Path) -> int:
 
 
 def generate(audio_format: str, requested_output: Path) -> Path:
-    output = requested_output.expanduser().resolve()
+    requested = requested_output.expanduser()
+    if requested.is_symlink():
+        raise FixtureGenerationError(
+            f"出力先がシンボリックリンクです。リンクを辿らず中止します: {requested}"
+        )
+    output = requested.resolve()
     if os.path.lexists(output):
         raise FixtureGenerationError(
             f"出力先は既に存在します。検証後に手動で削除してから再生成してください: {output}"

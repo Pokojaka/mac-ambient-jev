@@ -122,7 +122,6 @@ def synthesize(
         temporary.replace(output)
     except BaseException:
         temporary.unlink(missing_ok=True)
-        output.unlink(missing_ok=True)
         raise
     return audio_query
 
