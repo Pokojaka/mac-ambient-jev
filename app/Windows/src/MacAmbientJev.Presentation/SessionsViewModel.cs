@@ -9,6 +9,7 @@ public interface IPathPicker { Task<string?> PickAudioFileAsync(); Task<string?>
 public sealed class SessionsViewModel : ScreenViewModel
 {
     private const string ModelPreparationFailureReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。";
+    private const string ExportUnavailableMessage = "この録音を書き出せません。";
     private readonly IFolderRevealer _folderRevealer;
 
     public SessionsViewModel(ShellUiContext context, IFolderRevealer folderRevealer) : base(context)
@@ -36,20 +37,19 @@ public sealed class SessionsViewModel : ScreenViewModel
     public string? SelectionReasonBarText => EngineFailureText is not null ? null : SelectionDisabledReason;
     public string? ActionDisabledReason =>
         SelectionDisabledReason ?? ModelPreparationFailureText ?? (Reprocess.CanExecute(null) || RetryDecisions.CanExecute(null) ? null : Inspection?.StatusText);
-    public string? ExportDisabledReason
+    public string? ExportDisabledReason => ExportDisabledReasonFor(Snapshot);
+
+    private string? ExportDisabledReasonFor(ShellState state)
     {
-        get
-        {
-            var state = Snapshot; var inspection = state.SessionInspection;
-            return state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
-                state.ConfirmedSettings is null ? "設定を保存してから書き出してください。" :
-                state.Phase != ShellPhase.Running ? "エンジンの起動後に書き出してください。" :
-                state.IsPending(EngineCommandName.SettingsGet) || state.IsPending(EngineCommandName.SettingsReplace) ? "設定の読み込みまたは保存中は書き出せません。" :
-                Export.Execution is { IsCompleted: false } || ChangeExportDestination.Execution is { IsCompleted: false } ? "書き出し中です。" :
-                !ShellStore.CanUseSavedSelection(state) ? "録音中または処理中は録音を書き出せません。" :
-                state.SelectedFolderID is not { } folderID || inspection is null || inspection.FolderID != folderID ? "書き出す録音を選択してください。" :
-                inspection.SessionID is null || !inspection.CanExport ? inspection.StatusText : null;
-        }
+        var inspection = state.SessionInspection;
+        return state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
+            state.ConfirmedSettings is null ? "設定を保存してから書き出してください。" :
+            state.Phase != ShellPhase.Running ? "エンジンの起動後に書き出してください。" :
+            state.IsPending(EngineCommandName.SettingsGet) || state.IsPending(EngineCommandName.SettingsReplace) ? "設定の読み込みまたは保存中は書き出せません。" :
+            Export.Execution is { IsCompleted: false } || ChangeExportDestination.Execution is { IsCompleted: false } ? "書き出し中です。" :
+            !ShellStore.CanUseSavedSelection(state) ? "録音中または処理中は録音を書き出せません。" :
+            state.SelectedFolderID is not { } folderID || inspection is null || inspection.FolderID != folderID ? "書き出す録音を選択してください。" :
+            inspection.SessionID is null || !inspection.CanExport ? inspection.StatusText : null;
     }
     public string? ActionReasonBarText => EngineFailureText is not null || ModelPreparationFailureText is not null ? null : WithoutRepeatedStatus(ActionDisabledReason);
     public string? ExportReasonBarText => EngineFailureText is not null ? null : WithoutRepeatedStatus(ExportDisabledReason);
@@ -97,23 +97,29 @@ public sealed class SessionsViewModel : ScreenViewModel
             (reprocess ? inspection.CanReprocess : inspection.CanRetryDecisions);
     }
 
-    private bool CanExport(object? parameter) => parameter is IPathPicker && ExportDisabledReason is null;
+    private bool CanExport(object? parameter) => parameter is IPathPicker && ExportDisabledReasonFor(Context.Store.State) is null;
 
     private async Task ExportAsync(object? parameter)
     {
         var picker = (IPathPicker)parameter!;
         var state = Context.Store.State;
-        var folderID = state.SelectedFolderID!;
-        var path = state.ConfirmedSettings!.Settings.ExportDestinationPath;
+        if (state.SelectedFolderID is not { } folderID || state.ConfirmedSettings is not { } confirmed)
+        { await Context.Store.ReportCommandErrorAsync(ExportUnavailableMessage); return; }
+        var path = confirmed.Settings.ExportDestinationPath;
         if (path is not null) { await Context.Store.ExportSessionAsync(folderID, path); return; }
         await PickDestinationAndExportAsync(picker, folderID);
     }
 
     private bool CanChangeExportDestination(object? parameter) =>
-        parameter is IPathPicker && ExportDisabledReason is null && Context.Store.State.ConfirmedSettings!.Settings.ExportDestinationPath is not null;
+        parameter is IPathPicker && ExportDisabledReasonFor(Context.Store.State) is null &&
+        Context.Store.State.ConfirmedSettings?.Settings.ExportDestinationPath is not null;
 
-    private Task ChangeExportDestinationAsync(object? parameter) =>
-        PickDestinationAndExportAsync((IPathPicker)parameter!, Context.Store.State.SelectedFolderID!);
+    private async Task ChangeExportDestinationAsync(object? parameter)
+    {
+        if (Context.Store.State.SelectedFolderID is not { } folderID)
+        { await Context.Store.ReportCommandErrorAsync(ExportUnavailableMessage); return; }
+        await PickDestinationAndExportAsync((IPathPicker)parameter!, folderID);
+    }
 
     private async Task PickDestinationAndExportAsync(IPathPicker picker, string folderID)
     {
