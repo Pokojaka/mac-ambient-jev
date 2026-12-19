@@ -276,7 +276,11 @@ final class EngineOutputChannel: @unchecked Sendable {
             throw EngineTransportError.encoding(String(describing: error))
         }
         let event = EngineEvent.rows(reload)
-        let data = try encodeLocked(event, requestID: requestID)
+        let (data, next) = try encode(event, requestID: requestID)
+        guard replaceableFitsLocked(extraBytes: data.count + 32) else {
+            throw EngineTransportError.replaceableOverflow
+        }
+        sequence = next
         commitLocked(Record(data: data, kind: .rows(session: session, revision: newestRevision, isReload: true)))
     }
 

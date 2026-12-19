@@ -174,6 +174,15 @@ extension EngineApplicationCore: SessionProcessingEffects {
                 }
                 if sessionID == watchedSessionID { watchedSessionIsComplete = true }
             }
+        case nil where item.kind == .decisionRetry:
+            // A successful retry finishes without a result so it cannot trigger auto-export. It replaced the
+            // session's decisions, so earlier failures and every cached revision are outdated.
+            clearFailures(sessionID: sessionID)
+            transcriptEpoch += 1
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.transcriptDidPublish(sessionID: sessionID)
+            }
         case .failed?:
             guard let result else {
                 preconditionFailure("Failed processing result is missing")

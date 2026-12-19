@@ -204,6 +204,29 @@ public sealed class EngineProcessClientTests
     }
 
     [Fact]
+    public async Task OutputInboxKeepsLatestRowsInvalidationPerSession()
+    {
+        await using var session = new ClientSession(false, true, false, false, EngineClientLimits.Production);
+        var hello = await session.ReadRequestAsync(1, EngineCommandName.Hello);
+        var barrierTask = session.Client.SendAsync(new EngineCommand.StateGet(new EngineEmptyPayload()));
+        var barrierRequest = await session.ReadRequestAsync(2, EngineCommandName.StateGet);
+        await session.EmitAcceptedAsync(hello);
+        await session.EmitCompletedAsync(hello, Fixtures.HelloResult);
+        await session.EmitAsync(Fixtures.Rows(10, "session-active"), null);
+        await session.EmitAsync(Fixtures.Rows(5, "session-bg"), null);
+        await session.EmitAsync(Fixtures.Rows(11, "session-active"), null);
+        await session.EmitAcceptedAsync(barrierRequest);
+        await session.EmitCompletedAsync(barrierRequest, Fixtures.StateGetResult);
+        session.Child.ReleaseStdoutReads();
+        await barrierTask.WaitAsync(Guard, TestContext.Current.CancellationToken);
+        var rows = session.Client.DrainEvents().Select(output => output.Event).OfType<EngineEvent.Rows>().ToArray();
+        Assert.Equal(2, rows.Length);
+        Assert.Equal(5UL, rows.Single(row => row.Payload.SessionID == "session-bg").Payload.Revision.Value);
+        Assert.Equal(11UL, rows.Single(row => row.Payload.SessionID == "session-active").Payload.Revision.Value);
+        await session.CloseAndCompleteAsync(3);
+    }
+
+    [Fact]
     public async Task PendingCapacityIncludesOneStopAndOneShutdownLane()
     {
         await using var session = new ClientSession(false, false, false, false, EngineClientLimits.Production);
@@ -532,6 +555,8 @@ public sealed class EngineProcessClientTests
         internal static EngineEvent Progress(ulong units) =>
             new EngineEvent.Progress(Event<EngineEvent.Progress>().Payload with { CompletedUnits = units, TotalUnits = null });
         internal static EngineEvent Rows(ulong revision) => new EngineEvent.Rows(Event<EngineEvent.Rows>().Payload with { Revision = new EngineID(revision) });
+        internal static EngineEvent Rows(ulong revision, string sessionID) =>
+            new EngineEvent.Rows(Event<EngineEvent.Rows>().Payload with { Revision = new EngineID(revision), SessionID = sessionID });
         internal static EngineEvent.Error Error(EngineID? requestID) => new EngineEvent.Error(Event<EngineEvent.Error>().Payload with { RequestID = requestID });
         internal static EngineResult.Hello HelloResult => Result<EngineResult.Hello>(EngineCommandName.Hello);
         internal static EngineResult.StateGet StateGetResult => Result<EngineResult.StateGet>(EngineCommandName.StateGet);

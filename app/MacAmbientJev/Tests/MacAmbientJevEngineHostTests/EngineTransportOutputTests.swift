@@ -181,6 +181,35 @@ private final class BlockingSink: EngineByteSink, @unchecked Sendable {
         }
     }
 
+    @Test func rowChangesForAnotherSessionOverflowWhenEveryReplaceableSlotHoldsAReload() async throws {
+        let executor = TransportTestExecutor()
+        try await withTaskExecutorPreference(executor) {
+            let sink = ScriptedSink()
+            let transport = makeUnstartedTransport(sink, limits: testLimits(maxRecords: 10, reservedRecords: 4))
+            defer { transport.close() }
+            for index in 1...6 {
+                let reload = try EngineRowsPayload(
+                    sessionID: "s\(index)", revision: EngineID(1), kind: .reloadRequired,
+                    rows: [], removedRowIDs: [], nextCursor: nil
+                )
+                try transport.sendReplaceable(.rows(reload), requestID: nil)
+            }
+            // A session that already holds a queued reload coalesces into it; a session without one has no slot.
+            try transport.sendReplaceable(try rowsEvent(session: "s1", revision: 2, rowIDs: ["r"]), requestID: nil)
+            #expect(throws: EngineTransportError.replaceableOverflow) {
+                try transport.sendReplaceable(try rowsEvent(session: "s7", revision: 1, rowIDs: ["r"]), requestID: nil)
+            }
+            transport.start()
+            await transport.drain()
+            let rows = try sink.outputs().compactMap { output -> EngineRowsPayload? in
+                if case let .rows(payload) = output.event { payload } else { nil }
+            }
+            #expect(rows.count == 6)
+            #expect(rows.allSatisfy { $0.kind == .reloadRequired })
+            #expect(!rows.contains { $0.sessionID == "s7" })
+        }
+    }
+
     @Test func terminalRepliesAreNeverCoalescedOrDroppedAndKeepOrder() async throws {
         let executor = TransportTestExecutor()
         try await withTaskExecutorPreference(executor) {

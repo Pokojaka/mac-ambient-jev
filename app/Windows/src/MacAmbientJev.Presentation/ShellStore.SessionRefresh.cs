@@ -177,7 +177,6 @@ public sealed partial class ShellStore
     private async Task RefreshSessionsAsync()
     {
         var rebuilt = new ShellPageWindow<EngineSessionListResult>();
-        EngineSessionListResult? firstPage = null;
         var target = 0;
         long version = 0;
         string? cursor = null;
@@ -199,10 +198,9 @@ public sealed partial class ShellStore
             {
                 if (result is not EngineResult.SessionList list) throw new InvalidOperationException("session.list returned an unexpected result type.");
                 rebuilt = rebuilt.Apply(list.Result, first ? ShellPageMove.Reload : ShellPageMove.Next);
-                if (first) firstPage = list.Result;
+                if (first) ResolveImportedDisplayName(list.Result);
                 if (rebuilt.Position < target && list.Result.NextCursor is not null) return;
                 if (_sessionsListVersion == version) _working = _working with { Sessions = rebuilt };
-                ResolveImportedDisplayName(firstPage!);
             }, HandleRequestFailure, clearCommandErrorOnAdmission: false).ConfigureAwait(false);
             if (!completed) return;
             cursor = rebuilt.Current!.NextCursor;

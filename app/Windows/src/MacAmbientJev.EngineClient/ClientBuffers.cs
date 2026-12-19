@@ -138,7 +138,7 @@ internal sealed class OutputInbox
     private readonly LinkedList<EngineOutput> _items = new();
     private LinkedListNode<EngineOutput>? _stateNode;
     private LinkedListNode<EngineOutput>? _progressNode;
-    private LinkedListNode<EngineOutput>? _rowsNode;
+    private readonly Dictionary<string, LinkedListNode<EngineOutput>> _rowsNodes = new();
 
     internal bool HasItems => _items.Count != 0;
 
@@ -166,7 +166,7 @@ internal sealed class OutputInbox
         {
             EngineEvent.State => _stateNode,
             EngineEvent.Progress => _progressNode,
-            EngineEvent.Rows => _rowsNode,
+            EngineEvent.Rows latest => _rowsNodes.GetValueOrDefault(latest.Payload.SessionID),
             _ => null
         };
         if (previous is not null)
@@ -183,8 +183,8 @@ internal sealed class OutputInbox
             case EngineEvent.Progress:
                 _progressNode = node;
                 break;
-            case EngineEvent.Rows:
-                _rowsNode = node;
+            case EngineEvent.Rows latest:
+                _rowsNodes[latest.Payload.SessionID] = node;
                 break;
         }
     }
@@ -196,7 +196,7 @@ internal sealed class OutputInbox
         _items.Clear();
         _stateNode = null;
         _progressNode = null;
-        _rowsNode = null;
+        _rowsNodes.Clear();
         return snapshot;
     }
 }

@@ -29,7 +29,7 @@ public sealed partial class ShellStore
             if (clearCommandError) _working = _working with { CommandError = null };
             return;
         }
-        if (_working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return; }
+        if (sessionID is not null && _working.Phase != ShellPhase.Running) { _working = _working with { CommandError = "エンジンが動作していません。" }; return; }
         _selectionGeneration = checked(_selectionGeneration + 1);
         _historyEpoch = checked(_historyEpoch + 1);
         _working = _working with { Transcript = new ShellTranscriptState
@@ -127,9 +127,11 @@ public sealed partial class ShellStore
             if (result is not EngineResult.SessionList list) throw new InvalidOperationException("session.list returned an unexpected result type.");
             _sessionsListVersion++;
             _working = _working with { Sessions = _working.Sessions.Apply(list.Result, move), CommandError = null };
-            ResolveImportedDisplayName(list.Result);
-            if (move == ShellPageMove.Reload && _working.SelectedFolderID is not null)
-                RefreshSelectedInspection();
+            if (move == ShellPageMove.Reload)
+            {
+                ResolveImportedDisplayName(list.Result);
+                if (_working.SelectedFolderID is not null) RefreshSelectedInspection();
+            }
         }, HandleRequestFailure);
     }
 

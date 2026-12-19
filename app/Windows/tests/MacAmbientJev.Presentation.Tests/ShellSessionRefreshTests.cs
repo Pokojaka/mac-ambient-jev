@@ -723,4 +723,80 @@ public sealed partial class ShellStoreTests
             if (ReferenceEquals(worker, field.GetValue(store))) return;
         }
     }
+
+    [Fact]
+    public async Task NextPageListAfterFailedImportRefreshKeepsStoreRunning()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+
+        // Load page 1 with a next_cursor so page 2 is navigable.
+        var page1 = new EngineSessionListResult([Readable("f1", "s1", false, false, "保存済み")], "cursor-p2", null);
+        var page2 = new EngineSessionListResult([Readable("f2", "s2", false, false, "保存済み")], null, "cursor-p1");
+        var list1 = store.ListSessionsAsync(ShellPageMove.Reload);
+        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionList(page1));
+        Assert.True(await list1);
+
+        // Import audio: _importDisplayNameSessionID = "imported-session", _sessionsDirty = true.
+        var import = store.ImportAudioAsync(@"C:\audio\new.wav");
+        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionImport(new EngineSessionPayload("imported-session")));
+        Assert.True(await import);
+
+        // Background automatic session.list fails transiently -> _sessionsDirty is now false while _importDisplayNameSessionID remains set.
+        var autoListReq = await engine.NextRequestAsync();
+        Assert.Equal(EngineCommandName.SessionList, autoListReq.Command.Name);
+        autoListReq.Reject(Failure(EngineErrorCode.Busy, "一時エラー", EngineRecoveryAction.Retry));
+        await ChangedTo(store, state => !state.IsPending(EngineCommandName.SessionList));
+
+        // User now navigates to page 2 (which does not contain the newly imported session).
+        var list2 = store.ListSessionsAsync(ShellPageMove.Next);
+        var page2Req = await engine.NextRequestAsync();
+        Assert.Equal("cursor-p2", Assert.IsType<EngineCommand.SessionList>(page2Req.Command).Payload.Cursor);
+        page2Req.Complete(new EngineResult.SessionList(page2));
+        await list2;
+
+        Assert.Equal(ShellPhase.Running, store.State.Phase);
+        Assert.Null(store.State.StoreFailure);
+    }
+
+    [Fact]
+    public async Task ImportedDisplayNameResolvesFromFirstRefreshPageWhenLaterPageFails()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        await store.SetSessionsVisibleAsync(true);
+
+        var initialList = await engine.NextRequestAsync();
+        var page1Initial = new EngineSessionListResult([Readable("f1", "s1", false, false, "保存済み")], "cursor-p2", null);
+        initialList.Complete(new EngineResult.SessionList(page1Initial));
+        await ChangedTo(store, state => state.Sessions.Position == 0);
+
+        // Navigate to page 2 (target position = 1).
+        var page2 = new EngineSessionListResult([Readable("f2", "s2", false, false, "保存済み")], null, "cursor-p1");
+        var goPage2 = store.ListSessionsAsync(ShellPageMove.Next);
+        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionList(page2));
+        Assert.True(await goPage2);
+        Assert.Equal(1, store.State.Sessions.Position);
+
+        // Import audio while on page 2.
+        var import = store.ImportAudioAsync(@"C:\audio\imported.wav");
+        (await engine.NextRequestAsync()).Complete(new EngineResult.SessionImport(new EngineSessionPayload("imported-session")));
+        Assert.True(await import);
+
+        // Automatic refresh fetches page 1 (which HAS the imported session!)
+        var refreshPage1Req = await engine.NextRequestAsync();
+        Assert.Null(Assert.IsType<EngineCommand.SessionList>(refreshPage1Req.Command).Payload.Cursor);
+        var importedSummary = Readable("f-imp", "imported-session", false, false, "処理中") with { DisplayName = "インポート録音" };
+        refreshPage1Req.Complete(new EngineResult.SessionList(new EngineSessionListResult([importedSummary], "cursor-p2-new", null)));
+
+        // Then automatic refresh tries to walk to page 2, which transiently fails.
+        var refreshPage2Req = await engine.NextRequestAsync();
+        Assert.Equal("cursor-p2-new", Assert.IsType<EngineCommand.SessionList>(refreshPage2Req.Command).Payload.Cursor);
+        refreshPage2Req.Reject(Failure(EngineErrorCode.Busy, "ページ2失敗", EngineRecoveryAction.Retry));
+        await ChangedTo(store, state => !state.IsPending(EngineCommandName.SessionList));
+
+        Assert.Equal("インポート録音", store.State.Transcript.DisplayName);
+    }
 }

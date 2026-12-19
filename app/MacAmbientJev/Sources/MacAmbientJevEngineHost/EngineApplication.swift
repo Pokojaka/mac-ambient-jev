@@ -174,6 +174,7 @@ final class EngineApplicationCore {
     var startTask: Task<Void, Never>?
     var stopTask: Task<Void, Never>?
     var finishOutcomes: [UUID: RecordingFinishOutcome] = [:]
+    var reportedCaptureFailures: Set<UUID> = []
     var activeRecording: (source: EngineSource, device: EngineDevice)?
 
     // Processing and recovery
@@ -669,8 +670,12 @@ extension EngineApplicationCore: EngineSettingsHandling {
             modelPreparationFailure = nil
             presentation.preparationPhase = .idle
             presentation.preparationStatusText = nil
-            configureInference()
-            prepareModels()
+            // Shutdown can finish while the old models unload; it has already stopped preparation, so a new
+            // inference configuration would outlive it.
+            if !isShuttingDown {
+                configureInference()
+                prepareModels()
+            }
         }
         stateDidChange()
         return result

@@ -169,16 +169,49 @@ public struct SessionFileProcessingService: Sendable {
     public static func resolveResumeSession(sessionID: UUID, root: URL, outputURL: URL) throws -> URL {
         let sessionURL = try SessionDirectoryLocator(fileManager: .default)
             .resolve(sessionsRoot: root, sessionID: sessionID)
-        let sessionPath = sessionURL.resolvingSymlinksInPath().pathComponents.map { $0.lowercased() }
-        let outputPath = outputURL.deletingLastPathComponent().resolvingSymlinksInPath()
-            .appending(path: outputURL.lastPathComponent).resolvingSymlinksInPath()
-            .pathComponents.map { $0.lowercased() }
+        let sessionPath = try resolvedPathComponents(sessionURL)
+        let outputPath = try resolvedPathComponents(outputURL)
         guard !outputPath.starts(with: sessionPath) else {
             throw SessionFileProcessingError.invalidOutput(
                 "resume output \(outputURL.path) must be outside session directory \(sessionURL.path)"
             )
         }
         return sessionURL
+    }
+
+    /// Resolves symlinks through the deepest existing ancestor and appends the components that do not exist
+    /// yet, so a not-yet-created path cannot hide a symlink. A dangling symlink is followed to its target.
+    private static func resolvedPathComponents(_ url: URL) throws -> [String] {
+        let fileManager = FileManager.default
+        var pending = url.standardizedFileURL
+        for _ in 0..<40 {
+            var ancestor = pending
+            var missing: [String] = []
+            while (try? fileManager.attributesOfItem(atPath: ancestor.path)) == nil {
+                let parent = ancestor.deletingLastPathComponent()
+                guard parent.path != ancestor.path else { break }
+                missing.append(ancestor.lastPathComponent)
+                ancestor = parent
+            }
+            let resolved = ancestor.resolvingSymlinksInPath().standardizedFileURL
+            let isDanglingLink = (try? fileManager.attributesOfItem(atPath: resolved.path))?[.type] as? FileAttributeType
+                == .typeSymbolicLink
+            var next = resolved
+            if isDanglingLink {
+                let destination = try fileManager.destinationOfSymbolicLink(atPath: resolved.path)
+                next = URL(
+                    fileURLWithPath: destination,
+                    relativeTo: resolved.deletingLastPathComponent()
+                ).standardizedFileURL
+            }
+            for component in missing.reversed() { next.appendPathComponent(component) }
+            next = next.standardizedFileURL
+            if !isDanglingLink {
+                return next.pathComponents.map { $0.lowercased() }
+            }
+            pending = next
+        }
+        throw SessionFileProcessingError.invalidOutput("too many symbolic links resolving \(url.path)")
     }
 
     public func importFile(
@@ -462,7 +495,7 @@ public struct SessionFileProcessingService: Sendable {
         do {
             let layout = SessionLayout(sessionURL: sessionURL)
             let manifest = try layout.loadManifest()
-            guard let timeline = try layout.audioSource(for: manifest)?.timeline else {
+            guard let timeline = try layout.processingSource(for: manifest).timeline else {
                 throw SessionFileProcessingError.processingFailed(
                     "export validation for session \(sessionURL.path) requires a saved audio timeline"
                 )
