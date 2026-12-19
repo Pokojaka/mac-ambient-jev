@@ -278,7 +278,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
         try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: 1)
         let probedExisting = try await inspect(harness, folderID: listed.folderID)
         #expect(probedExisting.exportPath == exported.destinationPath)
-        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == .exported(bundle))
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == .exported(
+            SessionExportResult(folder: bundle, warning: nil)
+        ))
 
         try FileManager.default.removeItem(at: bundle.appending(path: "audio.flac"))
         harness.app.core.savedSessionOperations.resetExportDestination()
@@ -519,8 +521,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let completeDestination = root.appending(path: "complete-export", directoryHint: .isDirectory)
         let session = try await core.readableSession(sessionID)
         let completeBundle = try SessionExporter().export(session: session, to: completeDestination)
-        #expect(FileManager.default.fileExists(atPath: completeBundle.appending(path: "transcript.txt").path))
-        #expect(FileManager.default.fileExists(atPath: completeBundle.appending(path: "audio.flac").path))
+        #expect(FileManager.default.fileExists(atPath: completeBundle.folder.appending(path: "transcript.txt").path))
+        #expect(FileManager.default.fileExists(atPath: completeBundle.folder.appending(path: "audio.flac").path))
 
         try await harness.replaceSettings(
             try engineTestSettings(exportPath: completeDestination.path), expectedRevision: 3
@@ -528,7 +530,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(core.savedSessionOperations.exports[sessionID] == nil)
         let completeProbe = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
         #expect(completeProbe.error == nil)
-        #expect(completeProbe.exportPath == completeBundle.path)
+        #expect(completeProbe.exportPath == completeBundle.folder.path)
         #expect(core.savedSessionOperations.exports[sessionID] == .exported(completeBundle))
 
         let emptyDestination = root.appending(path: "empty-export", directoryHint: .isDirectory)
@@ -548,7 +550,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(core.savedSessionOperations.exports[sessionID] == nil)
         let reprobedComplete = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
         #expect(reprobedComplete.error == nil)
-        #expect(reprobedComplete.exportPath == completeBundle.path)
+        #expect(reprobedComplete.exportPath == completeBundle.folder.path)
         #expect(core.savedSessionOperations.exports[sessionID] == .exported(completeBundle))
 
         try await harness.replaceSettings(try engineTestSettings(), expectedRevision: 6)

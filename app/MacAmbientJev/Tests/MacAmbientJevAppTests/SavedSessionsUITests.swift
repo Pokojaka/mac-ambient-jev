@@ -50,7 +50,7 @@ private func exportableSession(status: SavedSessionProcessingStatus) -> SavedSes
     _ = try AudioImporter().importFile(source, into: url)
     state.refreshSavedSessions()
     state.savedSessionOperations.recordExistingExport(
-        .exported(root.appending(path: "export")), sessionID: id
+        .exported(SessionExportResult(folder: root.appending(path: "export"), warning: nil)), sessionID: id
     )
 
     await state.reprocess(sessionID: id)
@@ -69,6 +69,43 @@ func exportIsUnavailableUntilProcessingCompletes(status: SavedSessionProcessingS
 @Test(arguments: [SavedSessionProcessingStatus.complete, .classificationPending])
 func exportIsAvailableForCompleteSessions(status: SavedSessionProcessingStatus) {
     #expect(exportableSession(status: status).exportUnavailableReason == nil)
+}
+
+@MainActor
+private func helpView(
+    _ session: SavedSession,
+    isMaintainingStorage: Bool,
+    isModelHeld: Bool,
+    modelPreparation: ModelPreparationStatus
+) -> SavedSessionsView {
+    let heldIDs: Set<UUID> = isModelHeld ? [session.sessionID] : []
+    return SavedSessionsView(
+        sessions: [.readable(session)], selectedSessionURL: session.sessionURL,
+        isRecordingOrImporting: false, isMaintainingStorage: isMaintainingStorage,
+        queuedSessionIDs: heldIDs, modelHeldSessionIDs: heldIDs,
+        modelWaitingText: modelPreparation.waitingText, sessionExports: [:], hasExportDestination: true,
+        onRefresh: {}, onSelect: { _ in }, onReprocess: { _ in }, onExport: { _ in },
+        onRevealExport: { _ in }, onRevealSessionFolder: { _ in }
+    )
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func modelHeldSessionHelpExplainsModelPreparation(failed: Bool) {
+    let session = exportableSession(status: .notProcessed)
+    var modelPreparation = ModelPreparationStatus.initial
+    if failed { modelPreparation.models[.asr] = .failed("テスト") }
+    let view = helpView(session, isMaintainingStorage: false, isModelHeld: true, modelPreparation: modelPreparation)
+    let expected = failed ? "モデルを準備できませんでした: テスト。設定の「モデルを取得」で再試行できます" : "モデルの取得後に文字起こしします"
+    #expect(view.reprocessHelp(.readable(session)) == expected)
+    #expect(view.exportHelp(session) == expected)
+}
+
+@MainActor
+@Test func maintenanceReprocessHelpExplainsStorageCleanup() {
+    let session = exportableSession(status: .complete)
+    let view = helpView(session, isMaintainingStorage: true, isModelHeld: false, modelPreparation: .initial)
+    #expect(view.reprocessHelp(.readable(session)) == "起動時の保存データの整理中は再処理できません")
 }
 
 @MainActor

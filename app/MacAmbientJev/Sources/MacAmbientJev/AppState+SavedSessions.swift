@@ -162,14 +162,14 @@ extension AppState {
     }
 
     func revealExport(sessionID: UUID) async {
-        guard case .exported(let folder) = sessionExports[sessionID] else { return }
+        guard case .exported(let result) = sessionExports[sessionID] else { return }
         do {
             try await exportDestination.withAccess { _ in
-                NSWorkspace.shared.activateFileViewerSelecting([folder])
+                NSWorkspace.shared.activateFileViewerSelecting([result.folder])
             }
         } catch {
             savedSessionOperations.recordExportRevealFailure(
-                sessionID: sessionID, folder: folder, message: error.localizedDescription
+                sessionID: sessionID, result: result, message: error.localizedDescription
             )
         }
     }
@@ -210,7 +210,7 @@ extension AppState {
             attempt = started
         }
         do {
-            let folder = try await exportDestination.withAccess { directory in
+            let result = try await exportDestination.withAccess { directory in
                 try await Task.detached {
                     try SessionExporter().export(
                         session: session,
@@ -218,8 +218,9 @@ extension AppState {
                     )
                 }.value
             }
-            guard savedSessionOperations.completeExport(attempt, folder: folder) else { return }
-            processingStatusText = "「\(folder.lastPathComponent)」に書き出しました"
+            guard savedSessionOperations.completeExport(attempt, result: result) else { return }
+            processingStatusText = result.warning?.localizedDescription
+                ?? "「\(result.folder.lastPathComponent)」に書き出しました"
         } catch {
             let message = error.localizedDescription
             guard savedSessionOperations.failExport(attempt, message: message) else { return }
@@ -245,7 +246,7 @@ extension AppState {
                     ? folder
                     : nil
             }
-            state = existing.map(SessionExportState.exported)
+            state = existing.map { .exported(SessionExportResult(folder: $0, warning: nil)) }
         } catch {
             state = .failed("書き出し先を確認できません: \(error.localizedDescription)")
         }

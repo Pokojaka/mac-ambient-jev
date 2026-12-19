@@ -173,7 +173,7 @@ func storageDiskUsageHarness() async throws {
     for row in try SavedSessionCatalog(fileManager: .default).list(sessionsRoot: paths.sessionsRoot) {
         guard case .readable(let session) = row else { throw StorageHarnessError.catalogUnreadable }
         let exported = try SessionExporter().export(session: session, to: exportRoot)
-        exportSizes[session.sessionID] = try storageHarnessBytes(exported)
+        exportSizes[session.sessionID] = try storageHarnessBytes(exported.folder)
     }
     let report: [String: Any] = [
         "duration_seconds": seconds,

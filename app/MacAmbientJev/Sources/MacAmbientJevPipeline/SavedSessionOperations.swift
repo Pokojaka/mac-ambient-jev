@@ -3,7 +3,7 @@ import MacAmbientJevCore
 
 public enum SessionExportState: Sendable, Equatable {
     case exporting
-    case exported(URL)
+    case exported(SessionExportResult)
     case failed(String)
 }
 
@@ -89,8 +89,8 @@ public struct SavedSessionOperations: Sendable {
     }
 
     @discardableResult
-    public mutating func completeExport(_ attempt: SessionExportAttempt, folder: URL) -> Bool {
-        finishExport(attempt, state: .exported(folder))
+    public mutating func completeExport(_ attempt: SessionExportAttempt, result: SessionExportResult) -> Bool {
+        finishExport(attempt, state: .exported(result))
     }
 
     @discardableResult
@@ -105,8 +105,8 @@ public struct SavedSessionOperations: Sendable {
         return true
     }
 
-    public mutating func recordExportRevealFailure(sessionID: UUID, folder: URL, message: String) {
-        guard exports[sessionID] == .exported(folder) else {
+    public mutating func recordExportRevealFailure(sessionID: UUID, result: SessionExportResult, message: String) {
+        guard exports[sessionID] == .exported(result) else {
             return
         }
         exports[sessionID] = .failed(message)

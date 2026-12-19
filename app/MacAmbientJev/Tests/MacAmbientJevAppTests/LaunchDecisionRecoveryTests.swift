@@ -147,4 +147,5 @@ func launchRecoveryFinishesAnUnpublishedDecisionRun() async throws {
     #expect(retry.sessionID == saved.sessionID)
     #expect(retry.kind == .decisionRetry)
     #expect(launched.processingStatusText == "未完了の文字起こしを復旧しています（1件）")
+    #expect(launched.transcriptViewModel.statusText == UserFacingStatus.idle.text)
 }

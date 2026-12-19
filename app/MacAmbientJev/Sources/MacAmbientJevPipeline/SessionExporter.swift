@@ -57,6 +57,16 @@ public enum SessionExportError: Error, LocalizedError, Equatable {
     }
 }
 
+public struct SessionExportResult: Sendable, Equatable {
+    public let folder: URL
+    public let warning: SessionExportError?
+
+    public init(folder: URL, warning: SessionExportError?) {
+        self.folder = folder
+        self.warning = warning
+    }
+}
+
 /// Writes the GUI export bundle: a UTF-8 `transcript.txt` and the session's audio.
 /// Every filesystem step runs through `SessionFileAccess`, anchored at the export directory.
 public struct SessionExporter: Sendable {
@@ -85,7 +95,7 @@ public struct SessionExporter: Sendable {
     /// Replacing an earlier export moves it aside first and restores it if publication fails,
     /// so a failed export never deletes the old bundle.
     @discardableResult
-    public func export(session: SavedSession, to directory: URL) throws -> URL {
+    public func export(session: SavedSession, to directory: URL) throws -> SessionExportResult {
         if case .corrupted(let reason) = session.processingStatus {
             throw SessionExportError.transcriptCorrupted(reason)
         }
@@ -155,12 +165,16 @@ public struct SessionExporter: Sendable {
             }
             throw error
         }
+        let folder = directory.appending(path: folderName, directoryHint: .isDirectory)
         do {
             try operations.remove(previous, root)
         } catch {
-            throw SessionExportError.previousExportNotRemoved(path: previous.path, cleanupFailure: error.localizedDescription)
+            return SessionExportResult(
+                folder: folder,
+                warning: .previousExportNotRemoved(path: previous.path, cleanupFailure: error.localizedDescription)
+            )
         }
-        return directory.appending(path: folderName, directoryHint: .isDirectory)
+        return SessionExportResult(folder: folder, warning: nil)
     }
 
     /// A crash between moving the old bundle aside and publishing the new one leaves only the

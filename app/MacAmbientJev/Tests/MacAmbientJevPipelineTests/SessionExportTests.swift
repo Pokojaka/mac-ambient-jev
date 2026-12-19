@@ -51,7 +51,7 @@ func savedTranscriptLoaderKeepsRawFillerTextForPresentationAndExport() async thr
     let exportedText = "[00:00] \(cleaned)\n[01:05] 今日の議題です\n"
     #expect(try TranscriptTextRenderer.render(segments) == exportedText)
 
-    let folder = try SessionExporter().export(session: assessedSession, to: fixture.exportRoot)
+    let folder = try SessionExporter().export(session: assessedSession, to: fixture.exportRoot).folder
     #expect(try String(contentsOf: folder.appending(path: "transcript.txt"), encoding: .utf8) == exportedText)
     #expect(try asrEventLines(at: layout.eventsURL) == asrEventsBefore)
 }
@@ -77,7 +77,7 @@ func exporterWritesReadableTranscriptAndFlacAudio() async throws {
     let samples: [Float] = (0..<32_000).map { sin(Float($0) * 0.05) * 0.5 }
     let session = try await fixture.writeLiveSession(samples: samples)
 
-    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     #expect(folder.lastPathComponent == session.sessionURL.lastPathComponent)
 
     let transcript = try String(contentsOf: folder.appending(path: "transcript.txt"), encoding: .utf8)
@@ -160,7 +160,7 @@ func exportOfACorruptRecordingFailsAndKeepsThePriorExport() async throws {
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
     let layout = SessionLayout(sessionURL: session.sessionURL)
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
 
     let flac = try Data(contentsOf: layout.recordingFLACURL)
@@ -179,7 +179,7 @@ func exportOfAnIncompleteGenerationFailsAndKeepsThePriorExport() async throws {
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
     let layout = SessionLayout(sessionURL: session.sessionURL)
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
 
     // A failed reprocess left one recognized segment and no further segments or completion events.
@@ -217,7 +217,7 @@ func exportUsesTheStoredFormEvenWhenTheCatalogRowPredatesCompaction() async thro
     let layout = SessionLayout(sessionURL: session.sessionURL)
     _ = try RecordingAudioCompactor(interrupt: nil).compact(layout: layout)
 
-    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
 
     #expect(try Data(contentsOf: folder.appending(path: "audio.flac")) == Data(contentsOf: layout.recordingFLACURL))
 }
@@ -227,12 +227,12 @@ func reexportReplacesTheSameFolder() async throws {
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let first = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let first = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     #expect(first.lastPathComponent == session.sessionURL.lastPathComponent)
     try Data("stale".utf8).write(to: first.appending(path: "stale.txt"))
     try Data("edited".utf8).write(to: first.appending(path: "transcript.txt"))
 
-    let second = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let second = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     #expect(second.lastPathComponent == session.sessionURL.lastPathComponent)
 
     #expect(second.standardizedFileURL == first.standardizedFileURL)
@@ -250,7 +250,7 @@ func exporterCopiesImportedOriginalByteForByte() async throws {
         originalFilename: "定例会議.wav", originalBytes: original
     )
 
-    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
 
     #expect(folder.lastPathComponent == session.sessionURL.lastPathComponent)
     #expect(try Data(contentsOf: folder.appending(path: "audio.wav")) == original)
@@ -273,7 +273,7 @@ func maximumLengthSessionFolderExportsWithFixedStagingName() async throws {
         originalBytes: original
     )
 
-    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
 
     #expect(folder.lastPathComponent == session.sessionURL.lastPathComponent)
     #expect(folder.lastPathComponent.utf8.count == 255)
@@ -789,7 +789,7 @@ func windowsAccessDeniedDuringReplacementExplainsFolderProtectionAndRestoresPrev
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
     let destination = prior
     let staging = fixture.exportRoot.appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
@@ -814,7 +814,7 @@ func windowsAccessDeniedMovingExistingExportAsideExplainsOpenFilesFirst() async 
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
     let previous = fixture.exportRoot.appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
     let originalError = windowsAccessDeniedError(for: previous).localizedDescription
@@ -881,7 +881,7 @@ func failedPublicationRestoresThePreviousBundle() async throws {
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
 
     let exporter = SessionExporter(operations: operations(failRename: { source, _ in
@@ -900,7 +900,7 @@ func unrestorablePreviousBundleIsReportedWhereItWasLeft() async throws {
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
 
     let exporter = SessionExporter(operations: operations(failRename: { source, destination in
@@ -939,20 +939,20 @@ func failedPublicationReportsBothTheFailureAndTheStagingCleanupFailure() async t
 }
 
 @Test
-func removingTheReplacedBundleFailsLoudlyAfterPublishing() async throws {
+func publishedReplacementReturnsWarningWhenPreviousBundleCannotBeRemoved() async throws {
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     try Data("edited".utf8).write(to: prior.appending(path: "transcript.txt"))
     let previous = fixture.exportRoot.resolvingSymlinksInPath().appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
 
     let exporter = SessionExporter(operations: operations(failRemove: { url in
         url.lastPathComponent.hasSuffix(".previous") ? "cleanup refused" : nil
     }))
-    #expect(throws: SessionExportError.previousExportNotRemoved(path: previous.path, cleanupFailure: "cleanup refused")) {
-        try exporter.export(session: session, to: fixture.exportRoot)
-    }
+    let published = try exporter.export(session: session, to: fixture.exportRoot)
+    #expect(published.folder == prior)
+    #expect(published.warning == .previousExportNotRemoved(path: previous.path, cleanupFailure: "cleanup refused"))
 
     #expect(try String(contentsOf: prior.appending(path: "transcript.txt"), encoding: .utf8)
         .hasPrefix("[00:00] こんにちは"))
@@ -985,7 +985,7 @@ func exportRestoresABundleLeftAsideByAnInterruptedReplacement() async throws {
     try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
     try Data("older".utf8).write(to: aside.appending(path: "transcript.txt"))
 
-    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
 
     #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.exportRoot.path) == [folder.lastPathComponent])
     #expect(try String(contentsOf: folder.appending(path: "transcript.txt"), encoding: .utf8)
@@ -997,7 +997,7 @@ func exportDropsAStaleAsideBundleWhenTheDestinationExists() async throws {
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot)
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let aside = fixture.exportRoot.appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
     try Data("older".utf8).write(to: aside.appending(path: "transcript.txt"))
