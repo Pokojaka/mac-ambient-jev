@@ -78,6 +78,7 @@ internal enum JapaneseNumeralDisplayConverter {
     }
 
     /// Marks each character that starts right after a join; index `characters.count` is the end.
+    /// A join inside one character, where removal merged a combining mark into its new base, separates nothing and is skipped.
     private static func joinPositions(_ offsets: [Int], in characters: [Character]) -> [Bool] {
         var positions = Array(repeating: false, count: characters.count + 1)
         var characterStarts: [Int: Int] = [:]
@@ -88,10 +89,10 @@ internal enum JapaneseNumeralDisplayConverter {
         }
         characterStarts[utf16Offset] = characters.count
         for offset in offsets {
-            guard let index = characterStarts[offset] else {
-                preconditionFailure("A removal join at UTF-16 offset \(offset) is not a character boundary")
+            guard (0...utf16Offset).contains(offset) else {
+                preconditionFailure("A removal join at UTF-16 offset \(offset) is outside the text")
             }
-            positions[index] = true
+            if let index = characterStarts[offset] { positions[index] = true }
         }
         return positions
     }

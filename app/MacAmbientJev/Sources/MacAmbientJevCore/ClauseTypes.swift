@@ -188,13 +188,16 @@ public struct ContentPriorityDecision: Codable, Sendable, Equatable {
             throw ClauseValidationError.invalidProbability
         }
         let selected = priority == .primary ? primary : low
-        let maximum = max(primary, low)
-        guard selected == maximum, confidence == 2 * maximum - 1 else {
+        guard selected == max(primary, low), confidence == Self.confidence(primary: primary, low: low) else {
             throw ClauseValidationError.invalidProbability
         }
         self.priority = priority
         self.confidence = confidence
         self.probabilities = probabilities
+    }
+    /// `2 * max(primary, low) - 1`, floored at 0: probabilities that sum to just under 1 within the tagger's tolerance can put the maximum just below 0.5.
+    public static func confidence(primary: Double, low: Double) -> Double {
+        max(0, 2 * max(primary, low) - 1)
     }
     enum CodingKeys: String, CodingKey { case priority, confidence, probabilities }
     public init(from decoder: Decoder) throws {

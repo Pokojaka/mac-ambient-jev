@@ -110,7 +110,7 @@ public enum ModelFetcher {
             }
             if offset > 0 {
                 let misaligned = response.statusCode == 206
-                    && !(contentRangeStart(response.contentRange).map { $0 == offset } ?? true)
+                    && !contentRangeMatches(response.contentRange, start: offset, total: file.byteCount)
                 if response.statusCode == 200 || response.statusCode == 416 || misaligned {
                     try discard(partial, directory: directory, file: file.name)
                 }
@@ -192,10 +192,9 @@ public enum ModelFetcher {
         catch { throw ModelDownloadError.diskWrite(file: file, reason: error.localizedDescription) }
     }
 
-    /// `bytes 100-199/200` gives 100.
-    private static func contentRangeStart(_ header: String?) -> Int64? {
-        guard let header, header.hasPrefix("bytes ") else { return nil }
-        return header.dropFirst(6).split(separator: "-").first.flatMap { Int64($0) }
+    /// Whether `header` is exactly `bytes <start>-<total - 1>/<total>`, the answer to an open-ended range request.
+    private static func contentRangeMatches(_ header: String?, start: Int64, total: Int64) -> Bool {
+        header == "bytes \(start)-\(total - 1)/\(total)"
     }
 
     /// Reports at most once per 1 % or per 100 ms, never backwards, and always when forced.

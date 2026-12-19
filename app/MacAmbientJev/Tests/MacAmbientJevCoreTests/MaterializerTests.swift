@@ -496,3 +496,25 @@ func segmentRejectsAClauseSliceInsideACharacter() throws {
         )
     }
 }
+
+@Test
+func fillerRemovalMergingACombiningMarkIntoItsPredecessorKeepsTheRow() throws {
+    let source = try SegmentTextReference(segmentationRunID: "seg", segmentID: "s1", asrRunID: "asr", asrEventSeq: 2)
+    let assessment = try ClauseBoundaryAssessment(
+        source: source, candidates: [], probabilities: [:], nextHead: nil,
+        continuationProbability: nil, fillerRanges: [try TextUTF16Range(start: 1, end: 2)],
+        request: try DecisionRequestRecord(requestID: "req-1", inputTokens: 1),
+        sourceDecision: .assessed
+    )
+    let events: [TranscriptEvent] = [
+        .segmentCreated(seq: 1, segmentationRunID: "seg", segmentID: "s1", startFrame: 0, endFrame: 16_000),
+        .asrCompleted(seq: 2, runID: "asr", segmentationRunID: "seg", segmentID: "s1",
+                      text: "a\n\u{301}一", detectedLanguage: "ja"),
+        .clause(seq: 3, runID: "b1", kind: .clauseBoundaryAssessed(assessment)),
+    ]
+    let rows = try TranscriptMaterializer(sampleRate: 16_000).materialize(
+        events: events,
+        activeRuns: ActiveRuns(segmentation: "seg", asr: "asr", clauseBoundary: "b1")
+    )
+    #expect(rows.map(\.displayText) == ["a\u{301}1"])
+}

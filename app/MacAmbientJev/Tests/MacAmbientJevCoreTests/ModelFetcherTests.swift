@@ -91,6 +91,37 @@ func rangeAnsweredWith200Or416DeletesPartial() async throws {
     }
 }
 
+private struct FixedRangeTransport: ModelDownloadTransport {
+    let contentRange: String?
+
+    func open(_ request: ModelDownloadRequest) async throws -> ModelDownloadResponse {
+        let body = Data(content.dropFirst(Int(request.startOffset ?? 0)))
+        let stream = AsyncThrowingStream<Data, Error> { c in
+            c.yield(body)
+            c.finish()
+        }
+        return ModelDownloadResponse(statusCode: 206, contentRange: contentRange, chunks: stream)
+    }
+}
+
+@Test(arguments: [nil, "invalid", "bytes */1000", "bytes 350", "bytes 350-999", "bytes 0-999/1000", "bytes 350-998/1000", "bytes 350-999/999"])
+func resumeRejectsMissingOrMisalignedContentRangeOn206AndDeletesPartial(header: String?) async throws {
+    let dir = tempDirectory(); defer { try? FileManager.default.removeItem(at: dir) }
+    await #expect(throws: ModelDownloadError.self) { try await run(dir, Fake(cutAt: 350, seen: .init())) }
+    await #expect(throws: ModelDownloadError.httpStatus(file: file.name, status: 206)) {
+        try await ModelFetcher.fetch(into: dir, entry: entry, transport: FixedRangeTransport(contentRange: header)) { _ in }
+    }
+    #expect(!FileManager.default.fileExists(atPath: partialURL(dir).path))
+}
+
+@Test
+func resumeAcceptsExactContentRangeOn206() async throws {
+    let dir = tempDirectory(); defer { try? FileManager.default.removeItem(at: dir) }
+    await #expect(throws: ModelDownloadError.self) { try await run(dir, Fake(cutAt: 350, seen: .init())) }
+    try await ModelFetcher.fetch(into: dir, entry: entry, transport: FixedRangeTransport(contentRange: "bytes 350-999/1000")) { _ in }
+    try ModelVerifier.verify(directory: dir, entry: entry)
+}
+
 @Test
 func transientServerErrorsKeepThePartial() async throws {
     for status in [429, 502, 503] {
