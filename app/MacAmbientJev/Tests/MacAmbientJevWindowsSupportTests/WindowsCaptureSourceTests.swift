@@ -6,6 +6,9 @@ import MacAmbientJevPipeline
 
 @MainActor
 struct WindowsCaptureSourceTests {
+    private static let ingressStopMessage =
+        "録音デバイスの音声を処理できなくなったため録音を停止しました。デバイスの接続状態と他のアプリの使用状況を確認してください"
+
     @Test func fileBackedMultichannelCaptureCommitsCanonicalFramesAndDownmix() async throws {
         for (sampleRate, channels, sourceFrames, channelValues) in [
             (44_100.0, 3, 44_101, [Float(0.2), 0.4, 0.6]),
@@ -107,9 +110,7 @@ struct WindowsCaptureSourceTests {
         try await device.step()
         await waitForWindowsCaptureTestCondition { harness.source.lastStopResult != nil }
         let result = await harness.source.stop()
-        #expect(result.errors.contains {
-            $0.contains("Windows capture received an invalid audio packet")
-        })
+        #expect(result.errors.contains(Self.ingressStopMessage))
         #expect(result.checkpoint?.committedFrames == 171)
     }
 
@@ -314,7 +315,7 @@ struct WindowsCaptureSourceTests {
 
         #expect(checkpoint.committedFrames == 171)
         #expect(!result.healthyPrefixOnly)
-        #expect(result.errors.contains { $0.contains("unknown output state") })
+        #expect(result.errors.contains(Self.ingressStopMessage))
         #expect(probe.stopJoinCalls.load(ordering: .relaxed) == 1)
     }
 
@@ -522,10 +523,90 @@ struct WindowsCaptureSourceTests {
         #expect(probe.writerAppendFailures.load(ordering: .relaxed) == 1)
         #expect(checkpoint == committed)
         #expect(checkpoint.committedFrames == 160)
-        #expect(result.errors.contains { $0.contains("Audio writer finish failed") })
-        #expect(result.errors.contains { $0.contains("Audio capture drain failed") })
+        #expect(result.errors.contains("録音の保存に失敗しました: scripted audio writer finish failure"))
+        #expect(result.errors.contains("録音の保存に失敗しました: scripted audio writer append failure"))
         #expect(probe.writerFinishOrder > 0)
         #expect(probe.powerReleaseOrder > probe.writerFinishOrder)
+    }
+
+    @Test func nativeOpenFailureIsThrownWithoutCombinedWrapping() async throws {
+        let root = try makeWindowsCaptureTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try makeWindowsCaptureTestSource(
+            root: root, source: .microphone, sampleRate: 48_000, channels: 1,
+            events: [], probe: ScriptedCaptureProbe()
+        )
+        let native = WindowsCaptureAdapterError.native(operation: "mja_capture_open", code: -401)
+        harness.factory.openError = native
+
+        do {
+            try await harness.source.start()
+            Issue.record("a native open failure unexpectedly succeeded")
+        } catch {
+            #expect(error as? WindowsCaptureAdapterError == native)
+        }
+    }
+
+    @Test func missingFirstBufferIsThrownAsItsTypedJapaneseError() async throws {
+        let root = try makeWindowsCaptureTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let probe = ScriptedCaptureProbe()
+        let harness = try makeWindowsCaptureTestSource(
+            root: root, source: .microphone, sampleRate: 48_000, channels: 1,
+            events: [.heartbeat(watermarkQPC100ns: 10_000_000, outputState: 0, error: 0)], probe: probe
+        )
+        let startTask = Task { try await harness.source.start() }
+        await waitForWindowsCaptureTestCondition { probe.startCalls.load(ordering: .relaxed) == 1 }
+        harness.clock.setMillis(4_000)
+
+        do {
+            try await startTask.value
+            Issue.record("a start without audio unexpectedly succeeded")
+        } catch {
+            guard case AudioCaptureEngineError.noAudioCaptured = error else {
+                Issue.record("expected the typed no-audio error, got \(error)")
+                return
+            }
+            #expect(error.localizedDescription == "マイクから音声が届きませんでした。入力デバイスとマイク権限を確認してください")
+        }
+    }
+
+    @Test func drainOutOfSpaceReportsTheDiskSpaceFailureWithoutEnglishPrefixes() async throws {
+        let root = try makeWindowsCaptureTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = root.appending(path: "drain-out-of-space.f32le")
+        try writeScriptedFloatFixture([Float](repeating: 0.3, count: 512), to: fixture)
+        let events = scriptedPacketFragments(
+            file: fixture, sourceFrames: 512, devicePosition: 0, qpc100ns: 10_000_000
+        )
+        let probe = ScriptedCaptureProbe()
+        let base = try makeWindowsCaptureTestSource(
+            root: root, source: .microphone, sampleRate: 48_000, channels: 1,
+            events: events, probe: probe, chunkDurationSeconds: 0.01
+        )
+        let recorder = CaptureFailureRecorder()
+        let failingWriter = ScriptedFailingFinishAudioWriter(
+            base: base.writer, probe: probe, appendFailures: 1,
+            appendError: DurableAudioWriterError.outOfSpace("chunk-000000.f32")
+        )
+        let decorated = try makeWindowsCaptureTestSource(
+            root: root, source: .microphone, sampleRate: 48_000, channels: 1,
+            events: events, probe: probe, writer: failingWriter, durableWriter: base.writer,
+            chunkDurationSeconds: 0.01, onFailure: { recorder.record($0) }
+        )
+
+        try await decorated.source.start()
+        await waitForWindowsCaptureTestCondition { decorated.source.lastStopResult != nil }
+        let result = await decorated.source.stop()
+
+        let diskMessage = "空き容量が不足しています。ディスクの空き容量を増やしてください"
+        #expect(recorder.failures.count == 1)
+        #expect(recorder.failures.first?.kind == .diskSpace)
+        #expect(recorder.failures.first?.message == diskMessage)
+        #expect(recorder.failures.first?.detail == "Audio capture drain failed: \(diskMessage)")
+        #expect(result.errors.contains(diskMessage))
+        #expect(!result.errors.contains { $0.contains("Audio capture drain failed") })
+        #expect(!result.errors.contains { $0.contains("Multiple capture errors") })
     }
 
     @Test func cancellingWaitForFirstBufferJoinsDeviceAndReleasesPower() async throws {

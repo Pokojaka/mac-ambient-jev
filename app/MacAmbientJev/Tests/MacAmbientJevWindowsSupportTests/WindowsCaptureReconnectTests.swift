@@ -702,9 +702,10 @@ struct WindowsCaptureReconnectTests {
 
         #expect(device.isFenced)
         #expect(harness.probe.failures.count == 1)
-        #expect(harness.probe.failures[0].contains("worker stopped reporting a healthy heartbeat"))
+        #expect(harness.probe.failures[0].message == "マイクから音声が届かなくなりました。録音を停止しました")
+        #expect(harness.probe.failures[0].detail?.contains("worker stopped reporting a healthy heartbeat") == true)
         #expect(harness.probe.deviceLostCount == 0)
-        #expect(result.errors.contains { $0.contains("worker stopped reporting a healthy heartbeat") })
+        #expect(result.errors.contains("マイクから音声が届かなくなりました。録音を停止しました"))
         #expect(harness.probe.waitingFlags.isEmpty)
         #expect(harness.probe.powerReleaseCount == 1)
     }
@@ -1086,11 +1087,11 @@ struct WindowsCaptureReconnectTests {
         #expect(candidate.isFenced)
         #expect(candidate.stopJoinCount == 1)
         #expect(harness.probe.failures.count == 1)
-        #expect(harness.probe.failures[0].contains(
-            "Windows capture start reported device loss after delivering audio"
-        ))
-        #expect(harness.probe.failures[0].contains("mja_capture_start"))
-        #expect(harness.probe.failures[0].contains("-401"))
+        #expect(harness.probe.failures[0].message == "録音中にエラーが発生したため録音を停止しました")
+        let startFailureDetail = try #require(harness.probe.failures[0].detail)
+        #expect(startFailureDetail.contains("Windows capture start reported device loss after delivering audio"))
+        #expect(startFailureDetail.contains("mja_capture_start"))
+        #expect(startFailureDetail.contains("-401"))
         #expect(harness.probe.deviceLostCount == 0)
         #expect(harness.probe.callbackEvents == ["waiting:true", "waiting:false"])
         #expect(checkpoint.gapEvents == [
@@ -1104,9 +1105,7 @@ struct WindowsCaptureReconnectTests {
         #expect(audio[512..<16_512].allSatisfy { abs($0) < 0.0001 })
         #expect(audio.suffix(512).allSatisfy { abs($0 + 0.5) < 0.0001 })
         #expect(harness.probe.dropoutCounts.last == 1)
-        #expect(result.errors.contains {
-            $0.contains("Windows capture start reported device loss after delivering audio")
-        })
+        #expect(result.errors.contains("録音中にエラーが発生したため録音を停止しました"))
     }
 
     @Test func delayedFirstReconnectPacketAccountsForFullGapExactlyOnce() async throws {
@@ -1745,7 +1744,7 @@ struct WindowsCaptureReconnectTests {
 
             #expect(harness.probe.failures.count == 1)
             #expect(harness.probe.deviceLostCount == 0)
-            #expect(result.errors.contains { $0.contains("scripted generic reopen failure") })
+            #expect(harness.probe.failures[0].detail?.contains("scripted generic reopen failure") == true)
             #expect(harness.probe.powerReleaseCount == 1)
         }
 
@@ -1900,7 +1899,7 @@ private final class ReconnectProbe: @unchecked Sendable {
         var waitingFlags: [Bool] = []
         var silenceFlags: [Bool] = []
         var warnings: [String] = []
-        var failures: [String] = []
+        var failures: [CaptureFailure] = []
         var dropoutCounts: [UInt64] = []
         var deviceLostCount = 0
         var deviceLostDetails: [String?] = []
@@ -1914,7 +1913,7 @@ private final class ReconnectProbe: @unchecked Sendable {
     var waitingFlags: [Bool] { state.withLock { $0.waitingFlags } }
     var silenceFlags: [Bool] { state.withLock { $0.silenceFlags } }
     var warnings: [String] { state.withLock { $0.warnings } }
-    var failures: [String] { state.withLock { $0.failures } }
+    var failures: [CaptureFailure] { state.withLock { $0.failures } }
     var dropoutCounts: [UInt64] { state.withLock { $0.dropoutCounts } }
     var deviceLostCount: Int { state.withLock { $0.deviceLostCount } }
     var deviceLostDetails: [String?] { state.withLock { $0.deviceLostDetails } }
@@ -1930,7 +1929,7 @@ private final class ReconnectProbe: @unchecked Sendable {
     }
     func recordSilence(_ value: Bool) { state.withLock { $0.silenceFlags.append(value) } }
     func recordWarning(_ value: String) { state.withLock { $0.warnings.append(value) } }
-    func recordFailure(_ value: String) { state.withLock { $0.failures.append(value) } }
+    func recordFailure(_ value: CaptureFailure) { state.withLock { $0.failures.append(value) } }
     func recordDropouts(_ value: UInt64) { state.withLock { $0.dropoutCounts.append(value) } }
     func recordDeviceLost(_ detail: String?) {
         state.withLock {

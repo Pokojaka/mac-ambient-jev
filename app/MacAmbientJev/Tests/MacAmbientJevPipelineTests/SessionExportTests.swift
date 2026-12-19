@@ -809,6 +809,48 @@ func windowsAccessDeniedDuringReplacementExplainsFolderProtectionAndRestoresPrev
     #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.exportRoot.path) == [prior.lastPathComponent])
 }
 
+@Test(arguments: [112, 39])
+func win32DiskFullDuringPublicationReportsExportDiskSpaceAndRemovesStaging(code: Int) async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let destination = fixture.exportRoot.appending(path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory)
+    let staging = fixture.exportRoot.appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
+    let osError = windowsRenameError(for: staging.appending(path: "audio.flac"), code: code).localizedDescription
+    let exporter = SessionExporter(operations: operations(throwRename: { source, _ in
+        source.lastPathComponent.hasSuffix(".partial")
+            ? windowsRenameError(for: staging.appending(path: "audio.flac"), code: code) : nil
+    }))
+
+    #expect(throws: SessionExportError.outOfSpace(osError: osError)) {
+        try exporter.export(session: session, to: fixture.exportRoot)
+    }
+
+    #expect(SessionExportError.outOfSpace(osError: osError).localizedDescription
+        == "書き出し先の空き容量が不足しています。ディスクの空き容量を増やすか、別の書き出し先を選んでください")
+    #expect(!FileManager.default.fileExists(atPath: staging.path))
+    #expect(!FileManager.default.fileExists(atPath: destination.path))
+}
+
+@Test
+func posixNoSpaceDuringReplacementReportsExportDiskSpaceAndKeepsPreviousBundle() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
+    let priorBytes = try fileBytes(in: prior)
+    let noSpace = CocoaError(.fileWriteOutOfSpace)
+    let exporter = SessionExporter(operations: operations(throwRename: { source, _ in
+        source.lastPathComponent.hasSuffix(".partial") ? noSpace : nil
+    }))
+
+    #expect(throws: SessionExportError.outOfSpace(osError: noSpace.localizedDescription)) {
+        try exporter.export(session: session, to: fixture.exportRoot)
+    }
+
+    #expect(try fileBytes(in: prior) == priorBytes)
+}
+
 @Test
 func windowsAccessDeniedMovingExistingExportAsideExplainsOpenFilesFirst() async throws {
     let fixture = try ExportFixture()

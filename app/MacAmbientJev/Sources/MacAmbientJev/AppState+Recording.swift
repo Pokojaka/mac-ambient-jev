@@ -86,7 +86,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
 
     func startCapture(
         sessionID: UUID,
-        onFailure: @escaping @MainActor @Sendable (String) -> Void
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void
     ) async throws {
         if captureSource == .microphone {
             guard let automaticMicInputVolume = micInputVolumeAutomaticForStart else {
@@ -104,7 +104,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         try await captureEngine.start(
             sessionID: sessionID,
             source: captureSource,
-            onFailure: onFailure,
+            onFailure: { onFailure(CaptureFailure(message: $0)) },
             onWarning: { [weak self] message in
                 guard let self, self.recordingSessionID == sessionID else { return }
                 if let previous = self.captureWarningText {
@@ -135,8 +135,8 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         liveTranscription.begin(sessionID: sessionID)
     }
 
-    func captureDidFailDuringStart(sessionID: UUID, message: String) {
-        captureDidFail(sessionID: sessionID, message: message)
+    func captureDidFailDuringStart(sessionID: UUID, failure: CaptureFailure) {
+        captureDidFail(sessionID: sessionID, message: failure.message)
     }
 
     func recordingDidStart(sessionID: UUID) {

@@ -399,7 +399,7 @@ public final class AudioCaptureEngine {
                 awaitingFirstBuffer = false
                 let monitor = CaptureHealthMonitor(
                     source: source, clock: clock, diskSpace: diskSpace, directory: paths.sessionsRoot,
-                    startedAt: startedAt, onFailure: reportFailure,
+                    startedAt: startedAt, onFailure: { reportFailure($0.message) },
                     onWarning: onWarning, onDropouts: onDropouts,
                     onSilenceChanged: onSilenceChanged
                 )

@@ -107,6 +107,66 @@ import MacAmbientJevWindowsSupport
         }
     }
 
+    @Test func nativeOpenFailureFailsStartWithJapaneseGuidanceAndKeepsTheNativeCodeInDetails() async throws {
+        let (root, sessionID, sessionURL) = try makeSession()
+        defer { removeSessionRoot(root) }
+
+        let native = WindowsCaptureAdapterError.native(operation: "mja_capture_open", code: -401)
+        let engine = WindowsEngineCapture(
+            factory: WindowsEngineCaptureOpenFailureFactory(error: native),
+            clock: WindowsEngineCaptureTestClock(),
+            qpc100ns: { 10_000_000 },
+            automaticPolling: false
+        )
+        do {
+            _ = try await engine.startCapture(
+                sessionID: sessionID, sessionURL: sessionURL, source: .microphone, device: .default,
+                callbacks: Self.ignoringCallbacks
+            )
+            Issue.record("Expected a native open failure to fail the start")
+        } catch let error as EngineAdapterError {
+            #expect(error == WindowsEngineCapture.startFailedError(native))
+            #expect(error.code == .captureFailure)
+            #expect(error.recoveryAction == .selectDevice)
+            #expect(!error.message.contains("Multiple capture errors"))
+            #expect(!error.message.contains("mja_capture_open"))
+            #expect(error.details.map(\.message) == [native.localizedDescription])
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test func missingFirstBufferFailsStartWithTheTypedNoAudioError() async throws {
+        let (root, sessionID, sessionURL) = try makeSession()
+        defer { removeSessionRoot(root) }
+
+        let engine = WindowsEngineCapture(
+            factory: WindowsEngineCaptureSilentFactory(),
+            clock: WindowsEngineCaptureSteppingClock(),
+            qpc100ns: { 10_000_000 },
+            automaticPolling: false
+        )
+        do {
+            _ = try await engine.startCapture(
+                sessionID: sessionID, sessionURL: sessionURL, source: .microphone, device: .default,
+                callbacks: Self.ignoringCallbacks
+            )
+            Issue.record("Expected a start without audio to fail")
+        } catch AudioCaptureEngineError.noAudioCaptured {
+        } catch {
+            Issue.record("Expected the typed no-audio error, got \(error)")
+        }
+    }
+
+    private static let ignoringCallbacks = EngineCaptureCallbacks(
+        onFailure: { _ in },
+        onWarning: { _ in },
+        onDropouts: { _ in },
+        onSilenceChanged: { _ in },
+        onDeviceWaitingChanged: { _ in },
+        onDeviceLost: { _ in }
+    )
+
     @Test(arguments: [nil, .overflow, .missingCallback, .invalidBuffer, .stopTail] as [AudioGapReason?])
     func didOverflowReflectsAnyCheckpointGap(reason: AudioGapReason?) throws {
         let gaps = reason.map { [gap($0, frames: 11)] } ?? []
@@ -355,5 +415,57 @@ private final class WindowsEngineCaptureDeniedFactory: WindowsCaptureSourceFacto
 
     func devices(source _: CaptureSource) throws -> [WindowsCaptureEndpoint] {
         [WindowsCaptureEndpoint(id: "engine-test-endpoint", name: "Engine test endpoint", isDefault: true)]
+    }
+}
+
+@MainActor
+private final class WindowsEngineCaptureOpenFailureFactory: WindowsCaptureSourceFactory {
+    let error: any Error
+
+    init(error: any Error) {
+        self.error = error
+    }
+
+    func open(source _: CaptureSource, device _: WindowsCaptureDeviceSelection) throws -> any WindowsCaptureDevice {
+        throw error
+    }
+
+    func devices(source _: CaptureSource) throws -> [WindowsCaptureEndpoint] {
+        [WindowsCaptureEndpoint(id: "engine-test-endpoint", name: "Engine test endpoint", isDefault: true)]
+    }
+}
+
+/// A device that starts but never delivers a packet.
+@MainActor
+private final class WindowsEngineCaptureSilentDevice: WindowsCaptureDevice {
+    let endpointID = "engine-test-endpoint"
+    let sampleRate = 16_000.0
+    let channels = 1
+
+    func start(ingress _: WindowsCaptureIngress) throws {}
+    func stopJoin() throws {}
+}
+
+@MainActor
+private final class WindowsEngineCaptureSilentFactory: WindowsCaptureSourceFactory {
+    func open(source _: CaptureSource, device _: WindowsCaptureDeviceSelection) throws -> any WindowsCaptureDevice {
+        WindowsEngineCaptureSilentDevice()
+    }
+
+    func devices(source _: CaptureSource) throws -> [WindowsCaptureEndpoint] {
+        [WindowsCaptureEndpoint(id: "engine-test-endpoint", name: "Engine test endpoint", isDefault: true)]
+    }
+}
+
+/// Every reading advances one second, so the first-buffer deadline passes after a few polls.
+private final class WindowsEngineCaptureSteppingClock: CaptureClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var seconds = 100.0
+
+    func now() -> TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        seconds += 1
+        return seconds
     }
 }

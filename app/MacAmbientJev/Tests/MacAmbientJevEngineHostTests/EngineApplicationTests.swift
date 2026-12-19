@@ -366,7 +366,7 @@ import MacAmbientJevTestSupport
 
         let message = "test capture fault"
         let onFailure = try #require(first.capture.callbacks?.onFailure)
-        onFailure(message)
+        onFailure(CaptureFailure(message: message))
 
         let exit = await first.exit()
         #expect(exit == .captureFailed(message))
@@ -397,6 +397,45 @@ import MacAmbientJevTestSupport
         #expect(page.rows.map(\.text) == ["日本語のテストです。"])
         #expect(try await second.state().recovery == .completed)
         #expect(try await second.shutdown() == .shutdownRequested)
+    }
+
+    @Test func diskSpaceStopWhoseSaveFailsReportsOneDiskSpaceFatalAndNeverClaimsASave() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let h = try await prepared(root)
+        guard case let .recordingStart(started) = try await h.call(
+            "recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
+        ) else {
+            Issue.record("recording.start did not return a session")
+            return
+        }
+        let session = try #require(h.capture.session)
+        try await session.appendSpeech(seconds: 2)
+        session.stopError = DurableAudioWriterError.outOfSpace("chunk-000001.f32")
+
+        let onFailure = try #require(h.capture.callbacks?.onFailure)
+        onFailure(.diskSpace(detail: "Audio capture drain failed: raw"))
+
+        let diskMessage = "空き容量が不足しています。ディスクの空き容量を増やしてください"
+        let exit = await h.exit()
+        #expect(exit == .captureFailed(diskMessage))
+        let fatals = try h.outputs.compactMap { output -> EngineFailure? in
+            guard case let .error(failure) = output.event, failure.severity == .fatal else { return nil }
+            return failure
+        }
+        #expect(fatals.count == 1)
+        let fatal = try #require(fatals.first)
+        #expect(fatal.code == .diskSpace)
+        #expect(fatal.recoveryAction == .freeDiskSpace)
+        #expect(fatal.message == diskMessage)
+        #expect(fatal.sessionID == started.sessionID)
+        #expect(fatal.details.map(\.message) == ["Audio capture drain failed: raw"])
+        let statusTexts = try h.outputs.compactMap { output -> String? in
+            guard case let .state(state) = output.event else { return nil }
+            return state.presentation.recordingStatusText
+        }
+        #expect(statusTexts.contains(diskMessage))
+        #expect(!statusTexts.contains { $0.contains("保存しました") })
     }
 
     @Test func aForcedKillMidRecordingIsRecoveredAtStartup() async throws {

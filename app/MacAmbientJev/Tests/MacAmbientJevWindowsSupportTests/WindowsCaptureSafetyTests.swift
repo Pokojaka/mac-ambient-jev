@@ -155,7 +155,7 @@ func recordingDiskFailuresWarnAtThirtySecondCadence() {
         diskSpace: provider,
         directory: FileManager.default.temporaryDirectory,
         startedAt: 10,
-        onFailure: { failures.append($0) },
+        onFailure: { failures.append($0.message) },
         onWarning: { warnings.append($0) },
         onDropouts: { _ in },
         onSilenceChanged: { _ in }
@@ -190,7 +190,7 @@ func recordingDiskStopFloorBoundary() {
         diskSpace: makeDiskProvider(probe),
         directory: FileManager.default.temporaryDirectory,
         startedAt: 10,
-        onFailure: { failures.append($0) },
+        onFailure: { failures.append($0.message) },
         onWarning: { warnings.append($0) },
         onDropouts: { _ in },
         onSilenceChanged: { _ in }
@@ -219,7 +219,7 @@ func silenceNoticeDoesNotMisclassifyAdvancingZeroBuffersAsStalled() {
         diskSpace: makeDiskProvider(probe),
         directory: FileManager.default.temporaryDirectory,
         startedAt: 10,
-        onFailure: { failures.append($0) },
+        onFailure: { failures.append($0.message) },
         onWarning: { _ in },
         onDropouts: { _ in },
         onSilenceChanged: { silenceStates.append($0) }

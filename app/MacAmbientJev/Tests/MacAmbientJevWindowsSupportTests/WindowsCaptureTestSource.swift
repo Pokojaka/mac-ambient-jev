@@ -324,6 +324,8 @@ final class ScriptedFileCaptureFactory: WindowsCaptureSourceFactory {
     private let events: [ScriptedFileCaptureEvent]
     private let probe: ScriptedCaptureProbe
     private(set) var openedDevice: ScriptedFileCaptureDevice?
+    /// When set, `open` throws it instead of returning a device.
+    var openError: (any Error)?
 
     init(
         sampleRate: Double,
@@ -339,6 +341,7 @@ final class ScriptedFileCaptureFactory: WindowsCaptureSourceFactory {
 
     func open(source: CaptureSource, device: WindowsCaptureDeviceSelection) throws -> any WindowsCaptureDevice {
         _ = probe.openCalls.add(1, ordering: .relaxed)
+        if let openError { throw openError }
         if case .failure(.open)? = events.first { throw ScriptedCaptureFailure.open }
         let device = ScriptedFileCaptureDevice(
             sampleRate: sampleRate,
@@ -450,7 +453,8 @@ func makeWindowsCaptureTestSource(
     clock: ScriptedCaptureClock = ScriptedCaptureClock(),
     writer: (any AudioCaptureWriting)? = nil,
     durableWriter: DurableAudioWriter? = nil,
-    chunkDurationSeconds: Double = 0.01
+    chunkDurationSeconds: Double = 0.01,
+    onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void = { _ in }
 ) throws -> (
     source: WindowsCaptureSource,
     factory: ScriptedFileCaptureFactory,
@@ -486,7 +490,7 @@ func makeWindowsCaptureTestSource(
         qpc100ns: { 10_000_000 },
         automaticPolling: true,
         onWarning: { _ in },
-        onFailure: { _ in },
+        onFailure: onFailure,
         onDropouts: { probe.recordDropouts($0) },
         onSilenceChanged: { _ in },
         onDeviceWaitingChanged: { _ in },
@@ -529,12 +533,17 @@ actor ScriptedFailingFinishAudioWriter: AudioCaptureWriting {
     private let base: DurableAudioWriter
     private let probe: ScriptedCaptureProbe
     private var appendFailuresRemaining: Int
+    private let appendError: any Error
     private var committed: AudioCheckpoint
     private var queuedGapWrites: [Task<Void, Error>] = []
 
-    init(base: DurableAudioWriter, probe: ScriptedCaptureProbe, appendFailures: Int = 0) {
+    init(
+        base: DurableAudioWriter, probe: ScriptedCaptureProbe, appendFailures: Int = 0,
+        appendError: any Error = ScriptedCaptureFailure.writerAppend
+    ) {
         self.base = base
         self.probe = probe
+        self.appendError = appendError
         appendFailuresRemaining = appendFailures
         committed = AudioCheckpoint(
             committedFrames: 0,
@@ -552,7 +561,7 @@ actor ScriptedFailingFinishAudioWriter: AudioCaptureWriting {
         if appendFailuresRemaining > 0 {
             appendFailuresRemaining -= 1
             _ = probe.writerAppendFailures.add(1, ordering: .relaxed)
-            throw ScriptedCaptureFailure.writerAppend
+            throw appendError
         }
         try await base.append(samples: samples)
         committed = await base.committedSnapshot()
@@ -577,5 +586,15 @@ actor ScriptedFailingFinishAudioWriter: AudioCaptureWriting {
     private func finishQueuedGapWrites() async throws {
         for task in queuedGapWrites { try await task.value }
         queuedGapWrites.removeAll(keepingCapacity: true)
+    }
+}
+
+/// Collects the failures a capture source reports to its owner.
+@MainActor
+final class CaptureFailureRecorder {
+    private(set) var failures: [CaptureFailure] = []
+
+    func record(_ failure: CaptureFailure) {
+        failures.append(failure)
     }
 }

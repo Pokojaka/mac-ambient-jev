@@ -459,7 +459,7 @@ private final class GatedInferenceProvider: EngineInferenceProviding, @unchecked
         let sessionID = try #require(UUID(uuidString: recording.sessionID))
         try await fixture.capture.session?.appendSpeech(seconds: 2)
         let onFailure = try #require(fixture.capture.callbacks?.onFailure)
-        onFailure("test capture fault")
+        onFailure(CaptureFailure(message: "test capture fault"))
         await fixture.gate.waitUntilEntered()
         await fixture.app.core.stopTask?.value
 
