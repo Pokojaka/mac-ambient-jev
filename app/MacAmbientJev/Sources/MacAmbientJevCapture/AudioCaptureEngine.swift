@@ -141,7 +141,7 @@ public final class AudioCaptureEngine {
     private var callbackQueue: DispatchQueue?
     private var ring: AudioBlockRing?
     private var drain: AudioCaptureDrain?
-    private var drainTask: Task<String?, Never>?
+    private var drainTask: Task<(any Error)?, Never>?
     private var overflowAtStart: UInt64 = 0
     private var sleepAssertionHeld = false
     private var healthTask: Task<Void, Never>?
@@ -361,14 +361,13 @@ public final class AudioCaptureEngine {
             awaitingFirstBuffer = false
             throw SystemAudioTapError.releasing(tapBackend, after: error)
         }
-        let task = Task.detached(priority: .utility) { () -> String? in
+        let task = Task.detached(priority: .utility) { () -> (any Error)? in
             while !Task.isCancelled {
                 do {
                     _ = try await drain.drainAvailable()
                 } catch {
-                    let cause = error.localizedDescription
-                    await reportFailure(AudioCaptureEngineError.writerFailure(cause).localizedDescription)
-                    return cause
+                    await reportFailure(AudioCaptureEngineError.recordingWriterFailure(error, savedPrefix: false).localizedDescription)
+                    return error
                 }
                 do { try await Task.sleep(for: .milliseconds(20)) }
                 catch { return nil }
@@ -552,7 +551,7 @@ public final class AudioCaptureEngine {
         receiver: AudioCaptureReceiver?, callbackQueue: DispatchQueue?,
         tap: (any SystemAudioTapProviding)?, sink: TimestampedMonoSink,
         ring: AudioBlockRing, drain: AudioCaptureDrain,
-        drainTask: Task<String?, Never>?, sessionID: UUID,
+        drainTask: Task<(any Error)?, Never>?, sessionID: UUID,
         timeline: ProcessingTimeline
     ) {
         self.session = session
@@ -720,7 +719,7 @@ public final class AudioCaptureEngine {
         ring: AudioBlockRing, drain: AudioCaptureDrain, sink: TimestampedMonoSink,
         systemAudioReleaseFailure: String?
     ) async throws -> AudioCaptureStopResult {
-        var writerFailureCause: String?
+        var writerFailureCause: (any Error)?
         if let drainTask {
             drainTask.cancel()
             writerFailureCause = await drainTask.value
@@ -729,13 +728,13 @@ public final class AudioCaptureEngine {
         do {
             checkpoint = try await drain.finish()
         } catch {
-            writerFailureCause = writerFailureCause ?? error.localizedDescription
+            writerFailureCause = writerFailureCause ?? error
             checkpoint = await drain.durableCheckpoint()
         }
         let gaps = await drain.gapStatistics()
         guard try checkpoint.info.hasCapturedAudio else {
             if let writerFailureCause {
-                throw AudioCaptureEngineError.writerFailure(writerFailureCause)
+                throw AudioCaptureEngineError.recordingWriterFailure(writerFailureCause, savedPrefix: false)
             }
             if sink.invalidBufferCount.load(ordering: .relaxed) > 0 {
                 throw AudioCaptureEngineError.invalidInputFormat
@@ -754,7 +753,7 @@ public final class AudioCaptureEngine {
             totalGapFrames: gaps.frames,
             sleepAssertionHeld: sleepAssertionHeld,
             writerFailure: writerFailureCause.map {
-                AudioCaptureEngineError.writerFailure($0).localizedDescription
+                AudioCaptureEngineError.recordingWriterFailure($0, savedPrefix: true).localizedDescription
             },
             systemAudioReleaseFailure: systemAudioReleaseFailure
         )

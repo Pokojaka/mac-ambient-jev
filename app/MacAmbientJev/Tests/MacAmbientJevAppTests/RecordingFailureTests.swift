@@ -207,22 +207,27 @@ func durableWriteFailureProcessesHealthyPrefix() async throws {
     let writer = try DurableAudioWriter(directory: directory, chunkDurationSeconds: 1, sessionURL: sessionURL)
     try await writer.append(samples: Array(repeating: 0.25, count: 16_000))
     let checkpoint = await writer.committedSnapshot()
-    let message = AudioCaptureEngineError.writerFailure(
-        DurableAudioWriterError.outOfSpace("chunk-000001.f32le").localizedDescription
-    ).localizedDescription
+    let cause = DurableAudioWriterError.outOfSpace("chunk-000001.f32le")
+    let message = AudioCaptureEngineError.recordingWriterFailure(cause, savedPrefix: false).localizedDescription
+    let stopMessage = AudioCaptureEngineError.recordingWriterFailure(cause, savedPrefix: true).localizedDescription
     engine.stopResult = AudioCaptureStopResult(
         checkpoint: checkpoint, didOverflow: false, dropoutCount: 0, gapCount: 0,
         totalGapFrames: 0, sleepAssertionHeld: true,
-        writerFailure: message, systemAudioReleaseFailure: nil
+        writerFailure: stopMessage, systemAudioReleaseFailure: nil
     )
 
     engine.signalFailure(message)
     #expect(state.recordingPhase == .stopping)
     #expect(state.statusText == message)
+    #expect(!state.statusText.contains("保存できた音声は残っています"))
     let stopping = try #require(state.failureStopTask)
     await stopping.value
     #expect(state.statusTone == .error)
-    #expect(state.statusText == "録音の保存に失敗しました: 空き容量が不足したため chunk-000001.f32le を書き込めませんでした")
+    #expect(state.statusText.contains("空き容量"))
+    #expect(state.statusText.contains("空き容量を増やしてください"))
+    #expect(state.statusText.contains("保存できた音声は残っています"))
+    #expect(!state.statusText.contains("chunk-"))
+    #expect(!state.statusText.contains(".pcm"))
     #expect(engine.stopped == 1)
     let queued = try #require(state.processingQueue.summaries.first(where: {
         $0.sessionID == sessionID && $0.holdReason == .pending

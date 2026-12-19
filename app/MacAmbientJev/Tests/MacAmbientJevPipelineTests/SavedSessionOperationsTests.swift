@@ -47,6 +47,10 @@ func exportRejectsDuplicateStartAndRecordsCompletion() {
     var operations = SavedSessionOperations()
     let session = makeSavedSession()
     let folder = URL(fileURLWithPath: "/exports/session")
+    let result = SessionExportResult(
+        folder: folder,
+        warning: .previousExportNotRemoved(path: "/exports/.previous", cleanupFailure: "cleanup refused")
+    )
 
     guard case .ready(let attempt) = operations.beginExport(
         session, isMaintainingStorage: false
@@ -57,8 +61,8 @@ func exportRejectsDuplicateStartAndRecordsCompletion() {
     let duplicateStart = operations.beginExport(session, isMaintainingStorage: false)
     #expect(duplicateStart == .alreadyExporting)
 
-    operations.completeExport(attempt, folder: folder)
-    #expect(operations.exports[session.sessionID] == .exported(folder))
+    operations.completeExport(attempt, result: result)
+    #expect(operations.exports[session.sessionID] == .exported(result))
 }
 
 @Test
@@ -87,12 +91,13 @@ func existingExportProbeDoesNotOverwriteCurrentState() {
     var operations = SavedSessionOperations()
     let session = makeSavedSession()
     let folder = URL(fileURLWithPath: "/exports/session")
+    let result = SessionExportResult(folder: folder, warning: nil)
 
     guard case .ready = operations.beginExport(session, isMaintainingStorage: false) else {
         Issue.record("expected export to start")
         return
     }
-    operations.recordExistingExport(.exported(folder), sessionID: session.sessionID)
+    operations.recordExistingExport(.exported(result), sessionID: session.sessionID)
     #expect(operations.exports[session.sessionID] == .exporting)
 }
 
@@ -121,7 +126,9 @@ func resettingExportDestinationRejectsStaleExportResults() {
         session, isMaintainingStorage: false
     ) else { Issue.record("expected export to start"); return }
     operations.resetExportDestination()
-    let didComplete = operations.completeExport(attempt, folder: URL(fileURLWithPath: "/exports/session"))
+    let didComplete = operations.completeExport(
+        attempt, result: SessionExportResult(folder: URL(fileURLWithPath: "/exports/session"), warning: nil)
+    )
     #expect(!didComplete)
     #expect(operations.exports.isEmpty)
     let didFail = operations.failExport(attempt, message: "export failed")

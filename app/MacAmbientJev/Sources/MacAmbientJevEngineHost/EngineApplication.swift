@@ -50,7 +50,9 @@ func blockingTranscriptGenerationLookup(for session: SavedSession) async throws 
 
 func blockingSessionBundleExport(session: SavedSession, to directory: URL) async throws -> URL {
     try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
-        try SessionExporter().export(session: session, to: directory)
+        let result = try SessionExporter().export(session: session, to: directory)
+        if let warning = result.warning { throw warning }
+        return result.folder
     }.value
 }
 

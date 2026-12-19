@@ -268,11 +268,11 @@ import MacAmbientJevTestSupport
         try await second.hello()
         await second.app.waitForStartupRecovery()
         let sessionID = try #require(UUID(uuidString: started.sessionID))
-        guard case .exported(let folder)? = second.app.core.savedSessionOperations.exports[sessionID] else {
+        guard case .exported(let result)? = second.app.core.savedSessionOperations.exports[sessionID] else {
             Issue.record("startup auto-export did not use the compacted recording source")
             return
         }
-        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "audio.flac").path))
+        #expect(FileManager.default.fileExists(atPath: result.folder.appending(path: "audio.flac").path))
         #expect(try await second.shutdown() == .shutdownRequested)
     }
 

@@ -349,9 +349,11 @@ private struct SavedSessionsWindow: View {
         SavedSessionsView(
             sessions: appState.savedSessions,
             selectedSessionURL: appState.selectedSavedSessionURL,
-            isUnavailableForReprocess: appState.recordingPhase != .idle || appState.processingQueue.isMaintainingStorage,
-            isSelectionUnavailable: appState.recordingPhase != .idle,
+            isRecordingOrImporting: appState.recordingPhase != .idle,
+            isMaintainingStorage: appState.processingQueue.isMaintainingStorage,
             queuedSessionIDs: appState.queuedProcessingSessionIDs,
+            modelHeldSessionIDs: Set(appState.processingQueue.modelHeld.map(\.sessionID)),
+            modelWaitingText: appState.modelPreparation.waitingText,
             sessionExports: appState.sessionExports,
             hasExportDestination: appState.exportDirectoryPath != nil,
             onRefresh: appState.refreshSavedSessions,

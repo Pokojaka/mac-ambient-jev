@@ -11,6 +11,8 @@ import MacAmbientJevRuntime
 import UniformTypeIdentifiers
 
 extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
+    static let maintenanceReprocessMessage = "起動時の保存データの整理中は再処理できません"
+
     var recoveryStatusSnapshot: SessionRecoveryStatusSnapshot {
         SessionRecoveryStatusSnapshot(
             processing: processingStatusText,
@@ -34,7 +36,6 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
             }
         case .recovering(let count):
             processingStatusText = "未完了の文字起こしを復旧しています（\(count)件）"
-            transcriptViewModel.setStatus("未完了の文字起こしを復旧しています")
         case .reportedFailures(let scanFailures, let maintenanceFailures, let hasRecoveries):
             let failureReport = SessionRecoveryFailureReport(
                 scanFailures: scanFailures,
@@ -63,7 +64,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         }
         let queueSnapshot = processingQueue
         guard !queueSnapshot.isMaintainingStorage else {
-            reportReprocessingError("起動時の保存データの整理中は再処理できません")
+            reportReprocessingError(Self.maintenanceReprocessMessage)
             return
         }
         if queuedProcessingSessionIDs.contains(sessionID) {

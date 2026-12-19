@@ -147,8 +147,8 @@ extension EngineApplicationCore: EngineSessionHandling {
 
             var exportState = savedSessionOperations.exports[sessionID]
             var exportPath: String?
-            if case .exported(let folder)? = exportState {
-                exportPath = folder.path
+            if case .exported(let result)? = exportState {
+                exportPath = result.folder.path
             } else if exportState == nil,
                       let destinationPath = settings?.exportDestinationPath,
                       let audioSource = session.audioSource {
@@ -159,7 +159,9 @@ extension EngineApplicationCore: EngineSessionHandling {
                 do {
                     if try SessionFileAccess.isDirectoryIfPresent(folder, relativeTo: destination) == true,
                        SessionExportLayout.isCompleteExport(folder: folder, audioSource: audioSource) {
-                        savedSessionOperations.recordExistingExport(.exported(folder), sessionID: sessionID)
+                        savedSessionOperations.recordExistingExport(
+                            .exported(SessionExportResult(folder: folder, warning: nil)), sessionID: sessionID
+                        )
                         exportPath = folder.path
                     }
                 } catch {
@@ -585,7 +587,9 @@ extension EngineApplicationCore: EngineSessionHandling {
         }
         do {
             let folder = try await exportSessionBundle(session, directory)
-            savedSessionOperations.completeExport(attempt, folder: folder)
+            savedSessionOperations.completeExport(
+                attempt, result: SessionExportResult(folder: folder, warning: nil)
+            )
             return folder
         } catch {
             savedSessionOperations.failExport(attempt, message: error.localizedDescription)

@@ -18,8 +18,8 @@ public enum DurableAudioWriterError: LocalizedError, Equatable {
             "保存済み音声の断片 \(filename) が壊れています"
         case .checkpointFrameCountMismatch:
             "保存済み音声の長さが索引と一致しません"
-        case .outOfSpace(let filename):
-            "空き容量が不足したため \(filename) を書き込めませんでした"
+        case .outOfSpace:
+            "空き容量が不足しています。ディスクの空き容量を増やしてください"
         case .writeFailed(let filename):
             "\(filename) を書き込めませんでした"
         }

@@ -15,6 +15,14 @@ public enum AudioCaptureEngineError: LocalizedError {
     case captureFailure(String)
     case micInputVolumeNotConfigured
 
+    public static func recordingWriterFailure(_ cause: any Error, savedPrefix: Bool) -> Self {
+        let description = cause.localizedDescription
+        if savedPrefix, case .outOfSpace? = cause as? DurableAudioWriterError {
+            return .writerFailure("\(description)。それまでに保存できた音声は残っています")
+        }
+        return .writerFailure(description)
+    }
+
     public var errorDescription: String? {
         switch self {
         case .alreadyRecording:

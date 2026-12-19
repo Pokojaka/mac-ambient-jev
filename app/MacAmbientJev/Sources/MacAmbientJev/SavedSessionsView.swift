@@ -5,9 +5,11 @@ import SwiftUI
 struct SavedSessionsView: View {
     let sessions: [SavedSessionSummary]
     let selectedSessionURL: URL?
-    let isUnavailableForReprocess: Bool
-    let isSelectionUnavailable: Bool
+    let isRecordingOrImporting: Bool
+    let isMaintainingStorage: Bool
     let queuedSessionIDs: Set<UUID>
+    let modelHeldSessionIDs: Set<UUID>
+    let modelWaitingText: String
     let sessionExports: [UUID: SessionExportState]
     let hasExportDestination: Bool
     let onRefresh: () -> Void
@@ -25,7 +27,7 @@ struct SavedSessionsView: View {
                         .tag(session.sessionURL)
                 }
             }
-            .disabled(isSelectionUnavailable)
+            .disabled(isRecordingOrImporting)
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
             .navigationTitle("保存済み録音")
             .toolbar {
@@ -60,7 +62,7 @@ struct SavedSessionsView: View {
         Binding(
             get: { selectedSessionURL },
             set: { value in
-                guard !isSelectionUnavailable, let value else { return }
+                guard !isRecordingOrImporting, let value else { return }
                 onSelect(value)
             }
         )
@@ -104,13 +106,13 @@ struct SavedSessionsView: View {
             }
             .accessibilityLabel(reprocessAccessibilityLabel(summary))
             .controlSize(.small)
-            .disabled(isUnavailableForReprocess || !summary.canReprocess || isQueued(summary))
+            .disabled(isRecordingOrImporting || isMaintainingStorage || !summary.canReprocess || isQueued(summary))
             .help(reprocessHelp(summary))
         }
         .padding(.vertical, AppSpacing.xs)
         .contentShape(Rectangle())
         .onTapGesture {
-            guard !isSelectionUnavailable else { return }
+            guard !isRecordingOrImporting else { return }
             onSelect(summary.sessionURL)
         }
     }
@@ -217,18 +219,24 @@ struct SavedSessionsView: View {
             }
         }
         switch state {
-        case .exported(let folder):
-            Text("書き出し済み: \(folder.lastPathComponent)")
+        case .exported(let result):
+            Text("書き出し済み: \(result.folder.lastPathComponent)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
+            if let warning = result.warning {
+                Label(warning.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.caption)
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         case .exporting, nil:
-            if let reason = session.exportUnavailableReason {
+            if modelHoldText(session.sessionID) == nil, let reason = session.exportUnavailableReason {
                 Text(reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -245,7 +253,12 @@ struct SavedSessionsView: View {
         .help("アプリ内に保存しているこの録音のフォルダを開く")
     }
 
-    private func exportHelp(_ session: SavedSession) -> String {
+    private func modelHoldText(_ sessionID: UUID) -> String? {
+        modelHeldSessionIDs.contains(sessionID) ? modelWaitingText : nil
+    }
+
+    func exportHelp(_ session: SavedSession) -> String {
+        if let reason = modelHoldText(session.sessionID) { return reason }
         if let reason = session.exportUnavailableReason { return reason }
         if queuedSessionIDs.contains(session.sessionID) { return "処理が終わってから書き出せます" }
         if !hasExportDestination { return "書き出し先フォルダを選んでから、文字起こしと音声を書き出します" }
@@ -280,6 +293,7 @@ struct SavedSessionsView: View {
         case .unreadable(let reason): return "音声を読めません: \(reason)"
         case .available: break
         }
+        if let reason = modelHoldText(session.sessionID) { return reason }
         return switch session.processingStatus {
         case .notProcessed: "未処理"
         case .running: "処理中"
@@ -303,8 +317,10 @@ struct SavedSessionsView: View {
         return queuedSessionIDs.contains(session.sessionID)
     }
 
-    private func reprocessHelp(_ summary: SavedSessionSummary) -> String {
-        if isUnavailableForReprocess { return "録音または読み込みが終わってから再処理できます" }
+    func reprocessHelp(_ summary: SavedSessionSummary) -> String {
+        if isRecordingOrImporting { return "録音または読み込みが終わってから再処理できます" }
+        if isMaintainingStorage { return AppState.maintenanceReprocessMessage }
+        if case .readable(let session) = summary, let reason = modelHoldText(session.sessionID) { return reason }
         if isQueued(summary) { return "このセッションの処理が終わってから再処理できます" }
         switch summary {
         case .unreadable(_, _, let reason):

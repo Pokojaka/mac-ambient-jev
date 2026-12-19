@@ -20,9 +20,11 @@ func longUnreadableReasonDoesNotStretchTheSavedSessionsWindow() {
     let view = SavedSessionsView(
         sessions: sessions,
         selectedSessionURL: sessionURL,
-        isUnavailableForReprocess: false,
-        isSelectionUnavailable: false,
+        isRecordingOrImporting: false,
+        isMaintainingStorage: false,
         queuedSessionIDs: [],
+        modelHeldSessionIDs: [],
+        modelWaitingText: ModelPreparationStatus.waitingForModelsText,
         sessionExports: [:],
         hasExportDestination: false,
         onRefresh: {},
