@@ -200,6 +200,38 @@ struct ClauseTaggerDecisionLogicTests {
     }
 
     @Test
+    func boundaryProbabilitiesMustBeFiniteInRangeAndSumToOne() throws {
+        let document = try ClauseTaggerRequestReplaySupport.load()
+        let tokenizer = try ClauseTaggerRequestReplaySupport.tokenizer(document: document)
+        let source = try SegmentTextReference(segmentationRunID: "seg", segmentID: "s1", asrRunID: "asr", asrEventSeq: 1)
+        let nextSource = try SegmentTextReference(segmentationRunID: "seg", segmentID: "s2", asrRunID: "asr", asrEventSeq: 2)
+        let next = try NextSegmentHead(source: nextSource, text: "明後日は晴れです")
+        let requests = [
+            try ClauseBoundaryRequest(source: source, text: "テスト、次の文。", next: nil),
+            try ClauseBoundaryRequest(source: source, text: "テスト", next: next)
+        ]
+        for request in requests {
+            for row in [[Double.nan, 0.6], [0.4, 0.4], [1.1, -0.1], [0.25, 0.75, 0.0]] {
+                #expect {
+                    _ = try ClauseTaggerDecisionLogic.assessBoundaries(
+                        request,
+                        tokenizer: tokenizer,
+                        predict: { inputIDs in
+                            ClauseTaggerPrediction(
+                                boundaryProbabilities: Array(repeating: row, count: inputIDs.count),
+                                spanProbabilities: Array(repeating: [1, 0, 0, 0], count: inputIDs.count),
+                                priorityProbabilities: [0.5, 0.5]
+                            )
+                        }
+                    )
+                } throws: { error in
+                    if case ClauseTaggerModelError.invalidOutput = error { true } else { false }
+                }
+            }
+        }
+    }
+
+    @Test
     func inferenceFailurePropagatesAndAbortsBatch() throws {
         let document = try ClauseTaggerRequestReplaySupport.load()
         let tokenizer = try ClauseTaggerRequestReplaySupport.tokenizer(document: document)

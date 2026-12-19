@@ -204,8 +204,8 @@ final class CoreAudioMicInputVolume: MicInputVolumeControlling {
             do throws(MicInputVolumeFailure) {
                 try listen(device: device, elements: elements)
             } catch {
-                try removeListeners()
                 binding = nil
+                try removeListeners()
                 throw error
             }
         }
