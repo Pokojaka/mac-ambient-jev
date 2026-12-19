@@ -424,6 +424,12 @@ public final class SessionProcessingCoordinator {
                 SessionRecoveryPlan($0.action).decisionRetryRequest(sessionID: $0.manifest.sessionID)
             }
             for request in requests {
+                let sessionID = request.sessionID
+                guard recoveryEffects.recordingSessionID != sessionID,
+                      !queue.containsProcessing(sessionID),
+                      !requiredEffects.hasLiveProcessingWorker(sessionID: sessionID) else {
+                    continue
+                }
                 enqueue(request)
             }
             if requests.isEmpty {

@@ -526,12 +526,8 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
     let publishedSegments = [try SegmentTextReference(
         segmentationRunID: "seg", segmentID: "s02", asrRunID: "asr", asrEventSeq: 8
     )]
-    let repeatedSegments = [try SegmentTextReference(
-        segmentationRunID: "seg", segmentID: "s03", asrRunID: "asr", asrEventSeq: 9
-    )]
     let recoveryClauses = [try ClauseReference(boundaryRunID: "boundary", clauseID: "clause_0001")]
     let publishedClauses = [try ClauseReference(boundaryRunID: "boundary", clauseID: "clause_0002")]
-    let repeatedClauses = [try ClauseReference(boundaryRunID: "boundary", clauseID: "clause_0003")]
     let candidates = [
         recoveryCandidate(processID, action: .process),
         recoveryCandidate(recoveryID, action: .recoverDecisionRun(
@@ -539,32 +535,23 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
         )),
         recoveryCandidate(publishedID, action: .retryContentPriority(
             boundarySegments: publishedSegments, clauses: publishedClauses
-        )),
-        recoveryCandidate(publishedID, action: .retryContentPriority(
-            boundarySegments: repeatedSegments, clauses: repeatedClauses
         ))
     ]
     let effects = RecoveryCoordinatorEffects(
         pausesProcessing: true,
-        recordingSessionID: recoveryID,
+        recordingSessionID: nil,
         recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
     )
     let executor = RecoveryTestExecutor(processingIDs: [], retryIDs: [])
     let coordinator = makeRecoveryCoordinator(effects: effects, executor: executor)
-    coordinator.enqueue(.process(sessionID: recoveryID, metadataPolicy: .reject))
 
     await coordinator.retryDeferredDecisions(
         effects: effects,
         scan: { SessionRecoveryScan(candidates: candidates, maintenance: [], failures: []) }
     )
 
-    #expect(effects.processingQueue.pending.count == 4)
-    #expect(effects.processingQueue.pending.map(\.sessionID) == [recoveryID, recoveryID, publishedID, publishedID])
-    if effects.processingQueue.pending.count == 4 {
-        #expect(effects.processingQueue.pending[1].kind == .decisionRetry)
-        #expect(effects.processingQueue.pending[2].kind == .decisionRetry)
-        #expect(effects.processingQueue.pending[3].kind == .decisionRetry)
-    }
+    #expect(effects.processingQueue.pending.map(\.sessionID) == [recoveryID, publishedID])
+    #expect(effects.processingQueue.pending.map(\.kind) == [.decisionRetry, .decisionRetry])
     #expect(effects.recoveryEvents.isEmpty)
     #expect(!coordinator.isDraining)
 
@@ -575,7 +562,7 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
         occupiedSessionIDs: []
     )
     #expect(sharedRecoveryRequests.count == 2)
-    if sharedRecoveryRequests.count == 2, effects.processingQueue.pending.count == 4 {
+    if sharedRecoveryRequests.count == 2 {
         if case .process(_, let sessionID, let metadataPolicy) = sharedRecoveryRequests[0] {
             #expect(sessionID == processID)
             #expect(metadataPolicy == .reject)
@@ -588,9 +575,65 @@ func manualRetryPreservesBothDecisionActionsAndDoesNotFilterAttempts() async thr
             boundarySegments: recoverySegments,
             clauses: recoveryClauses
         )
-        #expect(effects.processingQueue.pending[1].sessionID == sharedRecoveryRequests[1].sessionID)
-        #expect(effects.processingQueue.pending[1].kind == .decisionRetry)
+        #expect(effects.processingQueue.pending[0].sessionID == sharedRecoveryRequests[1].sessionID)
     }
+}
+
+@MainActor
+@Test
+func manualRetryDoesNotEnqueueTwiceForSessionAlreadyQueuedOrRepeatedInScan() async throws {
+    let sessionID = UUID()
+    let segments = [try SegmentTextReference(
+        segmentationRunID: "seg", segmentID: "s01", asrRunID: "asr", asrEventSeq: 1
+    )]
+    let candidate = recoveryCandidate(sessionID, action: .retryContentPriority(
+        boundarySegments: segments, clauses: []
+    ))
+    let effects = RecoveryCoordinatorEffects(
+        pausesProcessing: true,
+        recordingSessionID: nil,
+        recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
+    )
+    let coordinator = makeRecoveryCoordinator(
+        effects: effects,
+        executor: RecoveryTestExecutor(processingIDs: [], retryIDs: [])
+    )
+    let scan: @MainActor () throws -> SessionRecoveryScan = {
+        SessionRecoveryScan(candidates: [candidate, candidate], maintenance: [], failures: [])
+    }
+
+    await coordinator.retryDeferredDecisions(effects: effects, scan: scan)
+    await coordinator.retryDeferredDecisions(effects: effects, scan: scan)
+
+    #expect(effects.processingQueue.pending.map(\.sessionID) == [sessionID])
+}
+
+@MainActor
+@Test
+func manualRetrySkipsSessionBeingRecorded() async throws {
+    let sessionID = UUID()
+    let candidate = recoveryCandidate(sessionID, action: .retryContentPriority(
+        boundarySegments: [try SegmentTextReference(
+            segmentationRunID: "seg", segmentID: "s01", asrRunID: "asr", asrEventSeq: 1
+        )],
+        clauses: []
+    ))
+    let effects = RecoveryCoordinatorEffects(
+        pausesProcessing: true,
+        recordingSessionID: sessionID,
+        recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
+    )
+    let coordinator = makeRecoveryCoordinator(
+        effects: effects,
+        executor: RecoveryTestExecutor(processingIDs: [], retryIDs: [])
+    )
+
+    await coordinator.retryDeferredDecisions(
+        effects: effects,
+        scan: { SessionRecoveryScan(candidates: [candidate], maintenance: [], failures: []) }
+    )
+
+    #expect(effects.processingQueue?.pending.isEmpty ?? true)
 }
 
 @MainActor
