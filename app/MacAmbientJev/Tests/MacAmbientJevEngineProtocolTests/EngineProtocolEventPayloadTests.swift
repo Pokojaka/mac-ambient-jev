@@ -110,6 +110,28 @@ struct EngineProtocolEventPayloadTests {
         #expect(throws: (any Error).self) { try EngineTranscriptPage(sessionID: "s", revision: engineID(1), rows: [], nextCursor: "", previousCursor: nil) }
     }
 
+    @Test func exportWarningIsNonemptyAndRequiresAnExportPath() throws {
+        let metadata = EngineSessionMetadata.readable(
+            createdAt: 1_700_000_000, source: .microphone, audio: .available, hasTranscript: true
+        )
+        let summary = try makeSummary(
+            folderID: "folder", sessionID: "session", status: .complete, error: nil,
+            exportPath: "/exports/folder", exportWarning: "削除できませんでした", canReprocess: true,
+            canRetryDecisions: false, canExport: true, metadata: metadata
+        )
+        #expect(try roundTrip(summary) == summary)
+        #expect(throws: (any Error).self) {
+            try makeSummary(folderID: "folder", sessionID: "session", status: .complete, error: nil,
+                            exportPath: nil, exportWarning: "削除できませんでした", canReprocess: true,
+                            canRetryDecisions: false, canExport: true, metadata: metadata)
+        }
+        #expect(throws: (any Error).self) {
+            try makeSummary(folderID: "folder", sessionID: "session", status: .complete, error: nil,
+                            exportPath: "/exports/folder", exportWarning: "", canReprocess: true,
+                            canRetryDecisions: false, canExport: true, metadata: metadata)
+        }
+    }
+
     @Test func unreadableSummariesEnforceMetadataIdentityAndActionInvariants() throws {
         let failure = try sampleFailure()
         let unreadableMetadata = EngineSessionMetadata.unreadable(reason: "manifest is unreadable")
@@ -232,6 +254,7 @@ private func makeSummary(
     status: EngineSessionStatus,
     error: EngineFailure?,
     exportPath: String?,
+    exportWarning: String? = nil,
     canReprocess: Bool,
     canRetryDecisions: Bool,
     canExport: Bool,
@@ -246,6 +269,7 @@ private func makeSummary(
         statusText: status.rawValue,
         folderPath: "/sessions/\(folderID)",
         exportPath: exportPath,
+        exportWarning: exportWarning,
         canReprocess: canReprocess,
         canRetryDecisions: canRetryDecisions,
         canExport: canExport,

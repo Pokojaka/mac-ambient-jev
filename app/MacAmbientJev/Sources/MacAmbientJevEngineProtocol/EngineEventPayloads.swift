@@ -823,6 +823,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
     public let statusText: String
     public let folderPath: String
     @EngineNullable public private(set) var exportPath: String?
+    @EngineNullable public private(set) var exportWarning: String?
     public let canReprocess: Bool
     public let canRetryDecisions: Bool
     public let canExport: Bool
@@ -837,6 +838,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         case statusText = "status_text"
         case folderPath = "folder_path"
         case exportPath = "export_path"
+        case exportWarning = "export_warning"
         case canReprocess = "can_reprocess"
         case canRetryDecisions = "can_retry_decisions"
         case canExport = "can_export"
@@ -852,6 +854,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         statusText: String,
         folderPath: String,
         exportPath: String?,
+        exportWarning: String?,
         canReprocess: Bool,
         canRetryDecisions: Bool,
         canExport: Bool,
@@ -863,6 +866,10 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         try enginePayloadRequireNonempty(statusText, "status_text")
         try enginePayloadRequireNonempty(folderPath, "folder_path")
         if let exportPath { try enginePayloadRequireNonempty(exportPath, "export_path") }
+        if let exportWarning {
+            try enginePayloadRequireNonempty(exportWarning, "export_warning")
+            try enginePayloadRequire(exportPath != nil, "export_warning requires export_path")
+        }
         try metadata.validate()
         if status == .unreadable {
             try enginePayloadRequire(error != nil, "unreadable session requires error")
@@ -885,6 +892,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         self.statusText = statusText
         self.folderPath = folderPath
         _exportPath = EngineNullable(wrappedValue: exportPath)
+        _exportWarning = EngineNullable(wrappedValue: exportWarning)
         self.canReprocess = canReprocess
         self.canRetryDecisions = canRetryDecisions
         self.canExport = canExport
@@ -902,6 +910,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
             statusText: container.decode(String.self, forKey: .statusText),
             folderPath: container.decode(String.self, forKey: .folderPath),
             exportPath: container.decode(EngineNullable<String>.self, forKey: .exportPath).wrappedValue,
+            exportWarning: container.decode(EngineNullable<String>.self, forKey: .exportWarning).wrappedValue,
             canReprocess: container.decode(Bool.self, forKey: .canReprocess),
             canRetryDecisions: container.decode(Bool.self, forKey: .canRetryDecisions),
             canExport: container.decode(Bool.self, forKey: .canExport),
@@ -931,6 +940,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         try container.encode(statusText, forKey: .statusText)
         try container.encode(folderPath, forKey: .folderPath)
         try container.encode(_exportPath, forKey: .exportPath)
+        try container.encode(_exportWarning, forKey: .exportWarning)
         try container.encode(canReprocess, forKey: .canReprocess)
         try container.encode(canRetryDecisions, forKey: .canRetryDecisions)
         try container.encode(canExport, forKey: .canExport)

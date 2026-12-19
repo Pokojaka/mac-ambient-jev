@@ -135,6 +135,7 @@ final class FakeEngineHandlers:
             statusText: "文字起こしあり",
             folderPath: "/sessions/\(payload.folderID)",
             exportPath: nil,
+            exportWarning: nil,
             canReprocess: true,
             canRetryDecisions: false,
             canExport: true,

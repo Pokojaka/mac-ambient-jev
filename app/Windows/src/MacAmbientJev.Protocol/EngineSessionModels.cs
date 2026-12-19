@@ -109,6 +109,7 @@ public sealed record EngineSessionSummary(
     [property: WireMember("status_text")] string StatusText,
     [property: WireMember("folder_path")] string FolderPath,
     [property: WireMember("export_path", IsNullable = true)] string? ExportPath,
+    [property: WireMember("export_warning", IsNullable = true)] string? ExportWarning,
     [property: WireMember("can_reprocess")] bool CanReprocess,
     [property: WireMember("can_retry_decisions")] bool CanRetryDecisions,
     [property: WireMember("can_export")] bool CanExport,
@@ -122,6 +123,8 @@ public sealed record EngineSessionSummary(
         WireCheck.Nonempty(StatusText, path + ".status_text");
         WireCheck.Nonempty(FolderPath, path + ".folder_path");
         WireCheck.OptionalNonempty(ExportPath, path + ".export_path");
+        WireCheck.OptionalNonempty(ExportWarning, path + ".export_warning");
+        WireCheck.Require(ExportWarning is null || ExportPath is not null, path + ".export_warning", "export_warning requires export_path.");
 
         if (Metadata is not null)
         {

@@ -85,6 +85,7 @@
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
+                        <InfoBar Title="{Binding ExportWarningTitle}" Message="{Binding ExportWarningText}" Severity="Warning" IsOpen="{Binding ExportWarningText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ExportWarningText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                         <InfoBar Message="{Binding ExportReasonBarText}" Severity="Informational" IsOpen="{Binding ExportReasonBarText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ExportReasonBarText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                         <InfoBar Message="{Binding ActionReasonBarText}" Severity="Informational" IsOpen="{Binding ActionReasonBarText, Converter={StaticResource NonEmptyMessageConverter}}" Visibility="{Binding ActionReasonBarText, Converter={StaticResource VisibilityConverter}}" IsClosable="False" />
                     </StackPanel>
