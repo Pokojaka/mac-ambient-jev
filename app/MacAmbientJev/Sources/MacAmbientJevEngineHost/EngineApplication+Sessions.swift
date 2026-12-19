@@ -137,13 +137,11 @@ extension EngineApplicationCore: EngineSessionHandling {
                 && settings != nil
                 && inference != nil
                 && processingCount < Self.queueLimit
-            let canReprocess = processingAdmissible && !busySession && session.audioSource != nil
+            let canProcessSession = processingAdmissible && !busySession && session.audioSource != nil
                 && modelPreparationError(sessionID: sessionID) == nil
-            let canRetryDecisions = processingAdmissible
-                && !busySession
+            let canRetryDecisions = canProcessSession
                 && settings?.decisionsEnabled == true
                 && session.processingStatus == .classificationPending
-                && session.audioSource != nil
                 && session.hasTranscriptRows
 
             var exportState = savedSessionOperations.exports[sessionID]
@@ -221,7 +219,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 folderPath: session.sessionURL.path,
                 exportPath: exportPath,
                 exportWarning: exportWarning,
-                canReprocess: canReprocess,
+                canReprocess: canProcessSession,
                 canRetryDecisions: canRetryDecisions,
                 canExport: canExport,
                 metadata: .readable(

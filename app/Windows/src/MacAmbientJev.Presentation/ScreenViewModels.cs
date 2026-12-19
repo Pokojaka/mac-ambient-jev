@@ -133,7 +133,7 @@ public sealed partial class LiveViewModel : ScreenViewModel
     public EnginePresentationState? Presentation => Snapshot.Engine?.Presentation;
     public ShellTranscriptState Transcript => Snapshot.Transcript;
     public EngineRecordingState? Recording => Snapshot.Engine?.Recording;
-    public bool IsRecordingToggleStop => Recording is not null;
+    public bool IsRecordingToggleStop => Phase != ShellPhase.EngineFailed && Recording is not null;
     public string RecordingToggleLabel => IsRecordingToggleStop ? StopLabel : StartLabel;
     private const string StartLabel = "録音を開始"; private const string StopLabel = "録音を停止";
     public string ImportLabel => "音声ファイルを読み込む";
@@ -142,7 +142,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
         get
         {
             var state = Snapshot;
-            return state.Phase != ShellPhase.Running ? "エンジンの起動後に音声ファイルを読み込めます。" :
+            return state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
+                state.Phase != ShellPhase.Running ? "エンジンの起動後に音声ファイルを読み込めます。" :
                 state.Engine is null ? "エンジンの状態を確認してから音声ファイルを読み込んでください。" :
                 state.Engine.Recording is not null ? "録音中は音声ファイルを読み込めません。" :
                 state.IsPending(EngineCommandName.RecordingStart) || state.IsPending(EngineCommandName.RecordingStop) ? "録音の開始・停止中は音声ファイルを読み込めません。" :

@@ -323,12 +323,13 @@ public final class EngineController {
     private func performRequestedShutdown(_ id: EngineID) async -> EngineExit {
         let failure = await stopEverything(reason: .requested, keeping: id)
         if let failure {
+            let reason = String(describing: failure)
             await finish(id, .error(Self.simpleFailure(
-                .internalError, "シャットダウンに失敗しました", stage: .shutdown, requestID: id,
-                severity: .fatal, recoveryAction: .restart, reason: failure
+                .internalError, (failure as? EngineCommandError)?.message ?? "シャットダウンに失敗しました",
+                stage: .shutdown, requestID: id, severity: .fatal, recoveryAction: .restart, reason: reason
             )))
             await transport.drain()
-            return .shutdownFailed(failure)
+            return .shutdownFailed(reason)
         }
         await finish(id, .completed(.shutdown))
         await transport.drain()
@@ -338,18 +339,18 @@ public final class EngineController {
     private func disconnect(reason: EngineShutdownReason, exit: EngineExit, canWrite: Bool) async -> EngineExit {
         let failure = await stopEverything(reason: reason, keeping: nil)
         if canWrite { await transport.drain() }
-        if let failure { return .shutdownFailed(failure) }
+        if let failure { return .shutdownFailed(String(describing: failure)) }
         return exit
     }
 
     /// Runs the shutdown handler, then gives every request still in flight its `cancelled` terminal reply.
-    /// Returns the handler's failure description, if any.
-    private func stopEverything(reason: EngineShutdownReason, keeping keptID: EngineID?) async -> String? {
-        var failure: String?
+    /// Returns the handler's error, if any.
+    private func stopEverything(reason: EngineShutdownReason, keeping keptID: EngineID?) async -> (any Error)? {
+        var failure: (any Error)?
         do {
             try await handlers.shutdown.shutdown(reason: reason)
         } catch {
-            failure = String(describing: error)
+            failure = error
             EngineLog.write("shutdown handler failed: \(error)")
         }
         for id in inFlight.keys.sorted() where id != keptID {

@@ -883,7 +883,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
-    @Test func newProfilePreparationFailureStaysVisibleAndDisablesReprocess() async throws {
+    @Test func newProfilePreparationFailureStaysVisibleAndDisablesSessionActions() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let h = try await prepared(root, decisions: false)
@@ -916,7 +916,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             recoveryAction: failure.recoveryAction, details: failure.details
         )
         h.inference.failPrepare(with: newFailure)
-        try await h.replaceSettings(try engineTestSettings(decisions: false), expectedRevision: 2)
+        try await h.replaceSettings(try engineTestSettings(decisions: true), expectedRevision: 2)
         await h.awaitModels()
         let newFailedState = try await h.state()
         #expect(newFailedState.presentation.preparationPhase == .failed)
@@ -924,7 +924,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(h.inference.calls.count("prepare") == preparationAttempts + 1)
 
         let summary = try await inspect(h, folderID: other.folder.lastPathComponent)
+        #expect(summary.statusText == "文字起こしあり・判定を再試行")
         #expect(!summary.canReprocess)
+        #expect(!summary.canRetryDecisions)
         #expect(!h.app.core.processingQueue.containsProcessing(try #require(UUID(uuidString: other.id))))
         #expect(try await h.shutdown() == .shutdownRequested)
     }

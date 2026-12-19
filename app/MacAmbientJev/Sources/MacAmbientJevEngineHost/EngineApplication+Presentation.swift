@@ -59,14 +59,24 @@ extension EngineApplicationCore {
             processingIndicator = .partialFailure
         }
 
+        let preparationStopped = presentation.preparationPhase == .failed && automaticPreparationFailed
+        let failedPreparationGuide = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。"
+        let processingStatusText = preparationStopped
+            && presentation.processingStatusText == ModelPreparationStatus.waitingForModelsText
+            ? failedPreparationGuide : presentation.processingStatusText
+        let recoveryStatusText = preparationStopped
+            && presentation.recoveringStatusText != nil
+            && presentation.recoveryStatusText == presentation.recoveringStatusText
+            ? failedPreparationGuide : presentation.recoveryStatusText
+
         return try EnginePresentationState(
             recordingStatusText: presentation.recordingStatusText,
             recordingStartDisabledReason: recordingStartBlocker?.message,
             recordingTone: presentation.recordingTone,
             preparationPhase: presentation.preparationPhase,
             preparationStatusText: presentation.preparationStatusText,
-            recoveryStatusText: presentation.recoveryStatusText,
-            processingStatusText: presentation.processingStatusText,
+            recoveryStatusText: recoveryStatusText,
+            processingStatusText: processingStatusText,
             liveFailureNotices: presentation.liveFailureNotices,
             silenceWarningActive: silenceWarningText != nil,
             silenceWarningText: silenceWarningText,

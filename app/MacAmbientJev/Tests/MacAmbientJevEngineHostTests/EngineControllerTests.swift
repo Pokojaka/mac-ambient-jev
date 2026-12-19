@@ -320,6 +320,26 @@ import MacAmbientJevTestSupport
         #expect(try h.events(for: 2) == ["accepted", "error:internal_error"])
     }
 
+    @Test func typedShutdownFailureKeepsHandlerMessage() async throws {
+        let h = EngineHarness()
+        let message = "実行中の処理を安全に中断できませんでした"
+        h.fake.shutdownError = try EngineCommandError(
+            code: .internalError, message: message, stage: .shutdown, sessionID: nil,
+            severity: .fatal, recoveryAction: .restart, details: [], cleanupErrors: []
+        )
+        h.start()
+        try await hello(h)
+        h.send(2, "shutdown")
+        let exit = await h.exit()
+        let failures = try h.outputs.compactMap { output -> EngineFailure? in
+            guard output.requestID?.value == 2, case let .error(failure) = output.event else { return nil }
+            return failure
+        }
+        let failure = try #require(failures.first)
+        #expect(failure.message == message)
+        #expect(exit.processExitCode == 6)
+    }
+
     @Test func endOfInputIsASafeDisconnectShutdown() async throws {
         let h = EngineHarness()
         h.fake.heldCommands = ["session.reprocess"]

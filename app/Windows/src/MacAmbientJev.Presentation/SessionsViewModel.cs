@@ -8,6 +8,7 @@ public interface IPathPicker { Task<string?> PickAudioFileAsync(); Task<string?>
 
 public sealed class SessionsViewModel : ScreenViewModel
 {
+    private const string ModelPreparationFailureReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。";
     private readonly IFolderRevealer _folderRevealer;
 
     public SessionsViewModel(ShellUiContext context, IFolderRevealer folderRevealer) : base(context)
@@ -29,15 +30,19 @@ public sealed class SessionsViewModel : ScreenViewModel
     public bool HasInspection => Inspection is not null;
     public bool CanSelectSession => ShellStore.CanUseSavedSelection(Context.Store.State);
     public bool IsBusy => Snapshot.IsPending(EngineCommandName.SessionList) || Snapshot.IsPending(EngineCommandName.SessionInspect) || Snapshot.IsPending(EngineCommandName.SessionReprocess) || Snapshot.IsPending(EngineCommandName.SessionRetryDecisions) || Snapshot.IsPending(EngineCommandName.SessionExport);
-    public string? SelectionDisabledReason => CanSelectSession ? null : "録音中または処理中は録音を選択できません。";
+    public string? EngineFailureText => Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason : null;
+    public string? ModelPreparationFailureText => Snapshot is { Phase: ShellPhase.Running, Engine.Presentation.PreparationPhase: EnginePreparationPhase.Failed } ? ModelPreparationFailureReason : null;
+    public string? SelectionDisabledReason => EngineFailureText ?? (Snapshot.Phase == ShellPhase.Connecting ? "エンジンの起動後に録音を選択できます。" : CanSelectSession ? null : "録音中または処理中は録音を選択できません。");
+    public string? SelectionReasonBarText => EngineFailureText is not null ? null : SelectionDisabledReason;
     public string? ActionDisabledReason =>
-        SelectionDisabledReason ?? (Reprocess.CanExecute(null) || RetryDecisions.CanExecute(null) ? null : Inspection?.StatusText);
+        SelectionDisabledReason ?? ModelPreparationFailureText ?? (Reprocess.CanExecute(null) || RetryDecisions.CanExecute(null) ? null : Inspection?.StatusText);
     public string? ExportDisabledReason
     {
         get
         {
             var state = Snapshot; var inspection = state.SessionInspection;
-            return state.ConfirmedSettings is null ? "設定を保存してから書き出してください。" :
+            return state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
+                state.ConfirmedSettings is null ? "設定を保存してから書き出してください。" :
                 state.Phase != ShellPhase.Running ? "エンジンの起動後に書き出してください。" :
                 state.IsPending(EngineCommandName.SettingsGet) || state.IsPending(EngineCommandName.SettingsReplace) ? "設定の読み込みまたは保存中は書き出せません。" :
                 Export.Execution is { IsCompleted: false } || ChangeExportDestination.Execution is { IsCompleted: false } ? "書き出し中です。" :
@@ -46,8 +51,8 @@ public sealed class SessionsViewModel : ScreenViewModel
                 inspection.SessionID is null || !inspection.CanExport ? inspection.StatusText : null;
         }
     }
-    public string? ActionReasonBarText => WithoutRepeatedStatus(ActionDisabledReason);
-    public string? ExportReasonBarText => WithoutRepeatedStatus(ExportDisabledReason);
+    public string? ActionReasonBarText => EngineFailureText is not null || ModelPreparationFailureText is not null ? null : WithoutRepeatedStatus(ActionDisabledReason);
+    public string? ExportReasonBarText => EngineFailureText is not null ? null : WithoutRepeatedStatus(ExportDisabledReason);
     private string? WithoutRepeatedStatus(string? reason) => reason == Inspection?.StatusText ? null : reason;
     public string ExportWarningTitle => "書き出し済み";
     public string? ExportWarningText => Inspection?.ExportWarning;
@@ -86,6 +91,7 @@ public sealed class SessionsViewModel : ScreenViewModel
         if (parameter is not null) return false;
         var state = Context.Store.State;
         var inspection = state.SessionInspection;
+        if (state.Engine?.Presentation.PreparationPhase == EnginePreparationPhase.Failed) return false;
         return ShellStore.CanUseSavedSelection(state) && state.SelectedFolderID is { } folderID &&
             inspection is { SessionID: not null } && inspection.FolderID == folderID &&
             (reprocess ? inspection.CanReprocess : inspection.CanRetryDecisions);

@@ -230,6 +230,39 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         #expect(try await second.shutdown() == .shutdownRequested)
     }
 
+    @Test func failedAutomaticPreparationExplainsHeldStartupRecovery() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try await started(root)
+        await first.awaitModels()
+        let sessionID = try await recordTwoSeconds(first)
+        #expect(try await first.shutdown() == .shutdownRequested)
+
+        let second = ApplicationHarness(root: root)
+        second.inference.holdPrepare()
+        second.inference.failPrepare(with: EngineAdapterError(
+            code: .modelMissing, message: "モデルがありません", recoveryAction: .prepareModels, details: []
+        ))
+        defer { second.inference.releasePrepare() }
+        second.start()
+        try await second.hello()
+        let recoveryText = "未完了の文字起こしを復旧しています（1件）"
+        try await waitForState(second, "startup recovery waits for held models") {
+            $0.queue.map(\.sessionID) == [sessionID]
+                && $0.presentation.preparationPhase == .preparing
+                && $0.presentation.processingStatusText == ModelPreparationStatus.waitingForModelsText
+                && $0.presentation.recoveryStatusText == recoveryText
+        }
+        second.inference.releasePrepare()
+        await second.awaitModels()
+        let failed = try await second.state()
+        let guide = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。"
+        #expect(failed.presentation.preparationPhase == .failed)
+        #expect(failed.presentation.processingStatusText == guide)
+        #expect(failed.presentation.recoveryStatusText == guide)
+        #expect(try await second.shutdown() == .shutdownRequested)
+    }
+
     @Test func anAutomaticFailureStopsAutomaticAttemptsUntilTheUserPreparesAgain() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -9,6 +9,47 @@ namespace MacAmbientJev.Presentation.Tests;
 public sealed partial class ShellStoreTests
 {
     [Fact]
+    public async Task SavedSessionsShowEngineStoppedWithoutLastError()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
+        var current = store.State.Engine!;
+        var recording = current with { Revision = new EngineID(current.Revision.Value + 1), Recording = new EngineRecordingState("active", EngineSource.Microphone, new EngineDevice.Default(), EngineRecordingPhase.Recording) };
+        engine.EmitBatch(new EngineOutput(1, recording.Revision, null, new EngineEvent.State(recording)));
+        await ChangedTo(store, state => state.Engine?.Revision == recording.Revision); await RenderAsync(dispatcher, clock);
+        var failure = new EngineClientFailure("process exited", 7, null, new StderrSnapshot([], 0));
+        engine.SignalFailure(failure); engine.CompleteFailure(failure);
+        await ChangedTo(store, state => state.Phase == ShellPhase.EngineFailed); await RenderAsync(dispatcher, clock);
+        const string reason = "文字起こしエンジンが停止しました。アプリを終了して起動し直してください。";
+        Assert.Null(vm.LastError);
+        Assert.Equal(reason, vm.EngineFailureText); Assert.Equal(reason, vm.SelectionDisabledReason); Assert.Equal(reason, vm.ExportDisabledReason);
+        Assert.Null(vm.SelectionReasonBarText); Assert.Null(vm.ExportReasonBarText); Assert.Null(vm.ActionReasonBarText);
+    }
+
+    [Fact]
+    public async Task SavedSessionsExplainModelPreparationFailureWithoutLastError()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
+        const string folder = "failed-model-folder";
+        engine.AutoResponse = command => command switch
+        {
+            EngineCommand.SessionInspect inspect => new EngineResult.SessionInspect(WithoutTranscript(Readable(inspect.Payload.FolderID, "failed-model-session", false, false, "通常の検査状態"))),
+            _ => throw new NotSupportedException($"Unexpected command: {command.Name}.")
+        };
+        var current = store.State.Engine!;
+        var failed = current with { Revision = new EngineID(current.Revision.Value + 1), Presentation = current.Presentation with { PreparationPhase = EnginePreparationPhase.Failed, PreparationStatusText = "raw model error" } };
+        engine.EmitBatch(new EngineOutput(1, failed.Revision, null, new EngineEvent.State(failed)));
+        await ChangedTo(store, state => state.Engine?.Revision == failed.Revision); await RenderAsync(dispatcher, clock);
+        var session = WithoutTranscript(Readable(folder, "failed-model-session", false, false, "通常の検査状態"));
+        Assert.True(await store.SelectSavedSessionAsync(session)); await RenderAsync(dispatcher, clock);
+        Assert.Null(vm.LastError); Assert.Equal("通常の検査状態", vm.Inspection!.StatusText);
+        Assert.False(vm.Reprocess.CanExecute(null)); Assert.False(vm.RetryDecisions.CanExecute(null));
+        const string reason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。";
+        Assert.Equal(reason, vm.ActionDisabledReason); Assert.Equal(reason, vm.ModelPreparationFailureText); Assert.Null(vm.ActionReasonBarText);
+    }
+
+    [Fact]
     public async Task SelectionInspectsFolderIncludingUnreadable()
     {
         var engine = new SessionInspectClient(NewEngine()); var clock = new ManualClock(); await using var store = await Start(engine, clock);

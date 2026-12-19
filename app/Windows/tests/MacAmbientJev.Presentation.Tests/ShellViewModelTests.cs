@@ -72,6 +72,57 @@ public sealed partial class ShellStoreTests
     }
 
     [Fact]
+    public async Task EngineFailureHidesStaleLiveStatusAndProcessingBadge()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context); var idle = store.State.Engine!;
+        var processing = idle with
+        {
+            Revision = new EngineID(2), Screen = EngineScreen.Processing, Recovery = EngineRecoveryStatus.Running,
+            Queue = [new EngineQueuedOperation("processing-session", EngineStage.Processing)],
+            Presentation = idle.Presentation with
+            {
+                RecordingStatusText = "録音中", RecordingStartDisabledReason = "残りを処理している間は録音を開始できません",
+                PreparationPhase = EnginePreparationPhase.Preparing, PreparationStatusText = "準備中",
+                RecoveryStatusText = "復旧中", ProcessingStatusText = "処理中"
+            }
+        };
+        EmitSessionState(engine, processing);
+        await ChangedTo(store, state => state.Engine?.Revision == processing.Revision); await RenderAsync(dispatcher, clock);
+        Assert.Contains(live.StatusItems, item => item.Text == "録音中"); Assert.Contains(live.StatusItems, item => item.Text == "準備中");
+        Assert.Contains(live.StatusItems, item => item.Text == "復旧中"); Assert.Contains(live.StatusItems, item => item.Text == "処理中");
+        Assert.Equal("残りを処理中", live.BadgeText);
+
+        var failure = new EngineClientFailure("process exited", 7, null, new StderrSnapshot([], 0));
+        engine.SignalFailure(failure); engine.CompleteFailure(failure);
+        var failed = await ChangedTo(store, state => state.Phase == ShellPhase.EngineFailed); await RenderAsync(dispatcher, clock);
+        Assert.Same(processing, failed.Engine); Assert.Empty(live.StatusItems); Assert.Null(live.BadgeText);
+        Assert.Equal("文字起こしエンジンが停止しました。アプリを終了して起動し直してください。", live.StartDisabledReason);
+    }
+
+    [Fact]
+    public async Task EngineFailureResetsRecordingToggleAndExplainsDisabledImport()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context);
+        EmitSessionState(engine, store.State.Engine! with
+        {
+            Revision = new EngineID(2), Screen = EngineScreen.Live,
+            Recording = new EngineRecordingState("live-session", EngineSource.Microphone, new EngineDevice.Default(), EngineRecordingPhase.Recording)
+        });
+        await ChangedTo(store, state => state.Engine?.Recording?.SessionID == "live-session"); await RenderAsync(dispatcher, clock);
+        Assert.True(live.IsRecordingToggleStop); Assert.Equal("録音を停止", live.RecordingToggleLabel);
+
+        var failure = new EngineClientFailure("process exited", 7, null, new StderrSnapshot([], 0));
+        engine.SignalFailure(failure); engine.CompleteFailure(failure);
+        await ChangedTo(store, state => state.Phase == ShellPhase.EngineFailed); await RenderAsync(dispatcher, clock);
+        Assert.Equal("録音を開始", live.RecordingToggleLabel); Assert.False(live.IsRecordingToggleStop);
+        Assert.Equal("文字起こしエンジンが停止しました。アプリを終了して起動し直してください。", live.ImportDisabledReason);
+    }
+
+    [Fact]
     public async Task StartRecordingIsDisabledWhileStoppedRecordingIsProcessing()
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
