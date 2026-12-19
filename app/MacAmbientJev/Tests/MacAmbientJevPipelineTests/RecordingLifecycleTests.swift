@@ -80,21 +80,21 @@ func recordingLifecycleDefersStartingFailureOnlyForMatchingSessionOnce() {
 
     lifecycle.start(sessionID: sessionID)
 
-    let didDeferForeignFailure = lifecycle.deferFailureWhileStarting(sessionID: foreignSessionID, message: "foreign")
+    let didDeferForeignFailure = lifecycle.deferFailureWhileStarting(sessionID: foreignSessionID, failure: CaptureFailure(message: "foreign"))
     #expect(!didDeferForeignFailure)
     let pendingFailureBeforeMatchingDeferral = lifecycle.takePendingFailure(sessionID: sessionID)
     #expect(pendingFailureBeforeMatchingDeferral == nil)
 
-    let didDeferMatchingFailure = lifecycle.deferFailureWhileStarting(sessionID: sessionID, message: "start failed")
+    let didDeferMatchingFailure = lifecycle.deferFailureWhileStarting(sessionID: sessionID, failure: CaptureFailure(message: "start failed"))
     #expect(didDeferMatchingFailure)
     let pendingFailureForForeignSession = lifecycle.takePendingFailure(sessionID: foreignSessionID)
     #expect(pendingFailureForForeignSession == nil)
     let pendingFailureForMatchingSession = lifecycle.takePendingFailure(sessionID: sessionID)
-    #expect(pendingFailureForMatchingSession == "start failed")
+    #expect(pendingFailureForMatchingSession == CaptureFailure(message: "start failed"))
     let pendingFailureAfterConsumption = lifecycle.takePendingFailure(sessionID: sessionID)
     #expect(pendingFailureAfterConsumption == nil)
 
-    let didDeferFailureBeforeFinish = lifecycle.deferFailureWhileStarting(sessionID: sessionID, message: "cleared by finish")
+    let didDeferFailureBeforeFinish = lifecycle.deferFailureWhileStarting(sessionID: sessionID, failure: CaptureFailure(message: "cleared by finish"))
     #expect(didDeferFailureBeforeFinish)
     lifecycle.finish()
     let pendingFailureAfterFinish = lifecycle.takePendingFailure(sessionID: sessionID)

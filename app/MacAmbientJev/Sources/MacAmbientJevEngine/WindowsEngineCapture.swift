@@ -84,8 +84,28 @@ final class WindowsEngineCapture: EngineCaptureProviding {
             try await capture.start()
         } catch WindowsCaptureAdapterError.microphoneAccessDenied {
             throw Self.microphoneAccessDeniedError
+        } catch let error as AudioCaptureEngineError {
+            throw error
+        } catch {
+            throw Self.startFailedError(error)
         }
         return WindowsEngineCaptureSession(capture: capture)
+    }
+
+    /// A start failure without its own Japanese cause; the native operation and code stay in `details`.
+    static func startFailedError(_ error: any Error) -> EngineAdapterError {
+        let details: [EngineErrorDetail]
+        if case let WindowsCaptureAdapterError.combined(messages) = error {
+            details = messages.map { EngineAdapterError.detail(domain: "capture", code: "start", message: $0) }
+        } else {
+            details = [EngineAdapterError.detail(for: error)]
+        }
+        return EngineAdapterError(
+            code: .captureFailure,
+            message: "録音を開始できませんでした。録音デバイスが接続されて有効か、他のアプリが使用していないかを確認し、もう一度録音を開始してください",
+            recoveryAction: .selectDevice,
+            details: details
+        )
     }
 
     static let microphoneAccessDeniedError = EngineAdapterError(

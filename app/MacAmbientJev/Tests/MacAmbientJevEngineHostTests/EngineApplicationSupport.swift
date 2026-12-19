@@ -257,6 +257,8 @@ final class FakeCaptureSession: EngineCaptureSession {
     private var sourceCursor: Int64 = 0
     private var appendInProgress = false
     private(set) var isStopped = false
+    /// When set, `stop()` finishes the producer and then throws this error.
+    var stopError: (any Error)?
 
     init(sessionURL: URL) throws {
         writer = try DurableAudioWriter(
@@ -317,6 +319,7 @@ final class FakeCaptureSession: EngineCaptureSession {
     func stop() async throws -> AudioCaptureStopResult {
         // Stop the sole producer before publishing its final source-frame tail.
         isStopped = true
+        if let stopError { throw stopError }
         ring.finish(tailFrame: sink.lastEndFrame)
         let checkpoint = try await drain.finish()
         let gaps = await drain.gapStatistics()

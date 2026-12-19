@@ -63,7 +63,7 @@ func recordingStallMonitor(source: CaptureSource, message: String) {
     let monitor = CaptureHealthMonitor(
         source: source, clock: clock, diskSpace: disk,
         directory: FileManager.default.temporaryDirectory, startedAt: 10,
-        onFailure: { failures.append($0) },
+        onFailure: { failures.append($0.message) },
         onWarning: { warnings.append($0) },
         onDropouts: { dropouts.append($0) },
         onSilenceChanged: { _ in }
@@ -83,7 +83,7 @@ func recordingStallMonitor(source: CaptureSource, message: String) {
 func recordingDiskAndSilenceMonitor() {
     let clock = TestCaptureClock(millis: 10_000)
     let disk = TestCaptureDisk(free: 500_000_000)
-    var failures: [String] = []
+    var failures: [CaptureFailure] = []
     var warnings: [String] = []
     var dropouts: [UInt64] = []
     var silenceStates: [Bool] = []
@@ -110,7 +110,9 @@ func recordingDiskAndSilenceMonitor() {
     clock.millis.store(70_000, ordering: .relaxed)
     #expect(!monitor.poll(lastBufferMillis: 70_000, silentSinceMillis: 10_000, dropouts: 3))
     #expect(disk.checks.load(ordering: .relaxed) == 2)
-    #expect(failures == ["空き容量が不足しています。録音を停止して保存しました"])
+    #expect(failures == [.diskSpace()])
+    #expect(failures.first?.kind == .diskSpace)
+    #expect(failures.first?.message == "空き容量が不足しています。ディスクの空き容量を増やしてください")
     #expect(dropouts == [1, 2, 2, 3])
 }
 

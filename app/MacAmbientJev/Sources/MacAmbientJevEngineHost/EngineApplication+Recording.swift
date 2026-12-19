@@ -112,21 +112,24 @@ extension EngineApplicationCore: EngineRecordingHandling {
         stopTask = nil
     }
 
-    func captureDidFail(sessionID: UUID, message: String) {
+    func captureDidFail(sessionID: UUID, failure: CaptureFailure) {
         guard recording.beginStopping(sessionID: sessionID) else { return }
-        setRecordingStatus(message, tone: .error)
+        setRecordingStatus(failure.message, tone: .error)
         isShuttingDown = true
         processingCoordinator.requestPause()
+        let isDiskSpace = failure.kind == .diskSpace
         report(EngineFailures.failure(
-            code: .captureFailure, message: message, stage: .capture, sessionID: sessionID,
-            severity: .fatal, recoveryAction: .reprocess
+            code: isDiskSpace ? .diskSpace : .captureFailure, message: failure.message, stage: .capture,
+            sessionID: sessionID, severity: .fatal, recoveryAction: isDiskSpace ? .freeDiskSpace : .reprocess,
+            details: failure.detail.map { [EngineFailures.detail(domain: "capture", code: "failure", message: $0)] } ?? []
         ))
+        reportedCaptureFailures.insert(sessionID)
         stopTask = Task { @MainActor [self] in
             await liveCoordinator.finishRecording(
-                sessionID: sessionID, failureMessage: message, processing: processingCoordinator, effects: self
+                sessionID: sessionID, failureMessage: failure.message, processing: processingCoordinator, effects: self
             )
             stopTask = nil
-            events.captureFailed(message)
+            events.captureFailed(failure.message)
         }
     }
 
@@ -181,7 +184,7 @@ extension EngineApplicationCore: RecordingStartEffects {
 
     func startCapture(
         sessionID: UUID,
-        onFailure: @escaping @MainActor @Sendable (String) -> Void
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void
     ) async throws {
         guard let attempt = startAttempt, let sessionURL = attempt.sessionURL else {
             preconditionFailure("capture starts after the session is bootstrapped")
@@ -247,8 +250,8 @@ extension EngineApplicationCore: RecordingStartEffects {
         stateDidChange()
     }
 
-    func captureDidFailDuringStart(sessionID: UUID, message: String) {
-        captureDidFail(sessionID: sessionID, message: message)
+    func captureDidFailDuringStart(sessionID: UUID, failure: CaptureFailure) {
+        captureDidFail(sessionID: sessionID, failure: failure)
     }
 
     func recordingDidStart(sessionID: UUID) {
@@ -398,6 +401,8 @@ extension EngineApplicationCore: RecordingFinishEffects {
 
     func recordingDidFinish(_ outcome: RecordingFinishOutcome) {
         let sessionID = recording.sessionID
+        // A capture failure that began this stop was already reported as the one fatal error.
+        let failureAlreadyReported = sessionID.map { reportedCaptureFailures.remove($0) != nil } ?? false
         recording.finish()
         activeRecording = nil
         // Work held for models while this recording ran goes ahead of this recording's own processing.
@@ -412,10 +417,12 @@ extension EngineApplicationCore: RecordingFinishEffects {
             let shouldSignalController = !isShuttingDown
             isShuttingDown = true
             processingCoordinator.requestPause()
-            report(EngineFailures.failure(
-                code: .captureFailure, message: failureMessage, stage: .capture, sessionID: sessionID,
-                severity: .fatal, recoveryAction: .reprocess
-            ))
+            if !failureAlreadyReported {
+                report(EngineFailures.failure(
+                    code: .captureFailure, message: failureMessage, stage: .capture, sessionID: sessionID,
+                    severity: .fatal, recoveryAction: .reprocess
+                ))
+            }
             if shouldSignalController {
                 // Yielding a capture-failed event never waits on the stop task that is finishing this callback.
                 events.captureFailed(failureMessage)

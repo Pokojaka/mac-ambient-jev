@@ -25,7 +25,7 @@ private final class FakeStartEffects: RecordingStartEffects {
     var events: [String] = []
     var sessionURL: URL?
     var failure: RecordingStartFailure?
-    var failureHandler: (@MainActor @Sendable (String) -> Void)?
+    var failureHandler: (@MainActor @Sendable (CaptureFailure) -> Void)?
 
     init(paths: AppPaths) { self.paths = paths }
 
@@ -43,7 +43,7 @@ private final class FakeStartEffects: RecordingStartEffects {
 
     func startCapture(
         sessionID: UUID,
-        onFailure: @escaping @MainActor @Sendable (String) -> Void
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void
     ) async throws {
         events.append("capture")
         failureHandler = onFailure
@@ -51,7 +51,7 @@ private final class FakeStartEffects: RecordingStartEffects {
         case .succeed:
             return
         case .failDuringStart(let message):
-            onFailure(message)
+            onFailure(CaptureFailure(message: message))
         case .throwError(let error):
             throw error
         case .writeAudioThenThrow(let hasGap, let containsCapture):
@@ -77,8 +77,8 @@ private final class FakeStartEffects: RecordingStartEffects {
         events.append("started")
     }
 
-    func captureDidFailDuringStart(sessionID: UUID, message: String) {
-        events.append("fail:\(message)")
+    func captureDidFailDuringStart(sessionID: UUID, failure: CaptureFailure) {
+        events.append("fail:\(failure.message)")
     }
 
     func recordingDidStart(sessionID: UUID) { events.append("live-ready") }
@@ -149,7 +149,7 @@ func startForwardsLaterCaptureFailure() async throws {
 
     await coordinator.start(sessionID: UUID(), effects: effects)
     let handler = try #require(effects.failureHandler)
-    handler("late failure")
+    handler(CaptureFailure(message: "late failure"))
 
     #expect(effects.events.last == "fail:late failure")
 }

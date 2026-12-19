@@ -19,12 +19,12 @@ public protocol RecordingStartEffects: AnyObject {
     /// Starts capture. `onFailure` reports a capture failure raised after this call began.
     func startCapture(
         sessionID: UUID,
-        onFailure: @escaping @MainActor @Sendable (String) -> Void
+        onFailure: @escaping @MainActor @Sendable (CaptureFailure) -> Void
     ) async throws
     /// Called once capture runs. Moves the lifecycle to `.recording` and begins live transcription state.
     func markRecordingStarted(sessionID: UUID)
     /// Runs the failure stop path for a capture failure that arrived while starting.
-    func captureDidFailDuringStart(sessionID: UUID, message: String)
+    func captureDidFailDuringStart(sessionID: UUID, failure: CaptureFailure)
     /// Called once capture runs and no failure is pending.
     func recordingDidStart(sessionID: UUID)
     /// Creates the live session. A throw leaves the recording running.
@@ -54,16 +54,16 @@ public struct RecordingStartCoordinator {
             createdSessionURL = try effects.bootstrapSession(sessionID: sessionID)
             try await effects.startCapture(
                 sessionID: sessionID,
-                onFailure: { [weak effects] message in
+                onFailure: { [weak effects] failure in
                     guard let effects else { return }
-                    if !effects.recording.deferFailureWhileStarting(sessionID: sessionID, message: message) {
-                        effects.captureDidFailDuringStart(sessionID: sessionID, message: message)
+                    if !effects.recording.deferFailureWhileStarting(sessionID: sessionID, failure: failure) {
+                        effects.captureDidFailDuringStart(sessionID: sessionID, failure: failure)
                     }
                 }
             )
             effects.markRecordingStarted(sessionID: sessionID)
             if let failure = effects.recording.takePendingFailure(sessionID: sessionID) {
-                effects.captureDidFailDuringStart(sessionID: sessionID, message: failure)
+                effects.captureDidFailDuringStart(sessionID: sessionID, failure: failure)
                 return
             }
             effects.recordingDidStart(sessionID: sessionID)

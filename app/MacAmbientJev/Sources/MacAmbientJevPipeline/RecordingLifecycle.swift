@@ -12,7 +12,7 @@ public enum RecordingPhase: Sendable, Equatable {
 public struct RecordingLifecycle: Sendable {
     public private(set) var phase: RecordingPhase = .idle
     public private(set) var sessionID: UUID?
-    private var pendingFailure: (sessionID: UUID, message: String)?
+    private var pendingFailure: (sessionID: UUID, failure: CaptureFailure)?
 
     public init() {}
 
@@ -60,15 +60,15 @@ public struct RecordingLifecycle: Sendable {
         self.sessionID == sessionID && phase == .recording
     }
 
-    public mutating func deferFailureWhileStarting(sessionID: UUID, message: String) -> Bool {
+    public mutating func deferFailureWhileStarting(sessionID: UUID, failure: CaptureFailure) -> Bool {
         guard phase == .starting && self.sessionID == sessionID else { return false }
-        pendingFailure = (sessionID, message)
+        pendingFailure = (sessionID, failure)
         return true
     }
 
-    public mutating func takePendingFailure(sessionID: UUID) -> String? {
+    public mutating func takePendingFailure(sessionID: UUID) -> CaptureFailure? {
         guard let pendingFailure, pendingFailure.sessionID == sessionID else { return nil }
         self.pendingFailure = nil
-        return pendingFailure.message
+        return pendingFailure.failure
     }
 }

@@ -27,6 +27,7 @@ public enum SessionExportError: Error, LocalizedError, Equatable {
     case recordingNotCompacted
     case transcriptCorrupted(String)
     case noTranscript
+    case outOfSpace(osError: String)
     case stagingNotRemoved(path: String, exportFailure: String, cleanupFailure: String)
     case windowsStagingPublicationAccessDenied(staging: String, destination: String, originalError: String)
     case windowsPreviousExportMoveAccessDenied(existingExport: String, previous: String, originalError: String)
@@ -43,6 +44,8 @@ public enum SessionExportError: Error, LocalizedError, Equatable {
             "文字起こしデータが破損しているため書き出せません: \(reason)"
         case .noTranscript:
             "文字起こしがないため書き出せません"
+        case .outOfSpace:
+            "書き出し先の空き容量が不足しています。ディスクの空き容量を増やすか、別の書き出し先を選んでください"
         case .stagingNotRemoved(let path, let exportFailure, let cleanupFailure):
             "書き出せませんでした: \(exportFailure)。作業用フォルダー \(path) も削除できませんでした: \(cleanupFailure)"
         case .windowsStagingPublicationAccessDenied(let staging, let destination, let originalError):
@@ -162,6 +165,9 @@ public struct SessionExporter: Sendable {
                     exportFailure: error.localizedDescription,
                     cleanupFailure: cleanupError.localizedDescription
                 )
+            }
+            if DurableAudioWriterError.isOutOfSpace(error) {
+                throw SessionExportError.outOfSpace(osError: error.localizedDescription)
             }
             throw error
         }
