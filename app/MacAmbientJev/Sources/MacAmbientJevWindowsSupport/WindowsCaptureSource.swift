@@ -412,6 +412,11 @@ public final class WindowsCaptureSource {
                     scheduleTerminalFailure(message)
                     throw WindowsCaptureAdapterError.health(message)
                 }
+                if failure == .workerStall, !activeIngress.isReady {
+                    throw source == .systemAudio
+                        ? AudioCaptureEngineError.noSystemAudioCaptured
+                        : AudioCaptureEngineError.noAudioCaptured
+                }
                 throw WindowsCaptureAdapterError.health(Self.describeIngressFailure(failure, ingress: activeIngress))
             }
             let status = CaptureStartStatus.evaluate(
@@ -567,11 +572,7 @@ public final class WindowsCaptureSource {
         }
         reportGapDiagnostics(currentSegment)
         if let failure = activeIngress.failure {
-            if isDeviceLoss(failure, ingress: activeIngress), case .running = state {
-                try await beginDeviceLoss(currentSegment)
-            } else {
-                scheduleTerminalFailure(ingressCaptureFailure(failure, ingress: activeIngress))
-            }
+            try await handleActiveIngressFailure(failure, ingress: activeIngress, segment: currentSegment)
             return
         }
 
@@ -584,19 +585,11 @@ public final class WindowsCaptureSource {
         guard !stopRequested, !isStopping else { return }
         reportGapDiagnostics(currentSegment)
         if let failure = activeIngress.failure {
-            if isDeviceLoss(failure, ingress: activeIngress), case .running = state {
-                try await beginDeviceLoss(currentSegment)
-            } else {
-                scheduleTerminalFailure(ingressCaptureFailure(failure, ingress: activeIngress))
-            }
+            try await handleActiveIngressFailure(failure, ingress: activeIngress, segment: currentSegment)
             return
         }
         if let failure = activeIngress.poll(now: clock.now()) {
-            if isDeviceLoss(failure, ingress: activeIngress), case .running = state {
-                try await beginDeviceLoss(currentSegment)
-            } else {
-                scheduleTerminalFailure(ingressCaptureFailure(failure, ingress: activeIngress))
-            }
+            try await handleActiveIngressFailure(failure, ingress: activeIngress, segment: currentSegment)
             return
         }
         if let monitor = currentSegment.healthMonitor,
@@ -607,6 +600,21 @@ public final class WindowsCaptureSource {
            ) {
             return
         }
+    }
+
+    /// A first-buffer deadline stall belongs to `waitForFirstBuffer`, which reports it as the typed
+    /// no-audio error; scheduling a terminal failure here would pre-empt it with a "stopped delivering" one.
+    private func handleActiveIngressFailure(
+        _ failure: WindowsCaptureIngressFailure,
+        ingress: WindowsCaptureIngress,
+        segment: Segment
+    ) async throws {
+        if isDeviceLoss(failure, ingress: ingress), case .running = state {
+            try await beginDeviceLoss(segment)
+            return
+        }
+        if case .starting = state, failure == .workerStall, !ingress.isReady { return }
+        scheduleTerminalFailure(ingressCaptureFailure(failure, ingress: ingress))
     }
 
     private func beginDeviceLoss(_ lostSegment: Segment) async throws {
@@ -636,6 +644,7 @@ public final class WindowsCaptureSource {
         makeWaitingHealthMonitor(startedAt: now)
 
         let errors = await finishCurrentSegment(lostSegment)
+        for error in errors { appendError(error) }
         guard let lastEndEpochQPC100ns else {
             let missingEnd = "Windows capture device loss produced no valid final QPC timestamp"
             scheduleTerminalFailure((errors + [missingEnd]).joined(separator: "; "))
