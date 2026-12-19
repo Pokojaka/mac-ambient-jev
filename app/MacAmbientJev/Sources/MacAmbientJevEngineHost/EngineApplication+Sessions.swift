@@ -152,14 +152,14 @@ extension EngineApplicationCore: EngineSessionHandling {
                 exportWarning = result.warning?.localizedDescription
             } else if exportState == nil,
                       let destinationPath = settings?.exportDestinationPath,
-                      let audioSource = session.audioSource {
+                      session.audioSource != nil {
                 let destination = URL(fileURLWithPath: destinationPath, isDirectory: true)
                 let folder = destination.appending(
                     path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory
                 )
                 do {
                     if try SessionFileAccess.isDirectoryIfPresent(folder, relativeTo: destination) == true,
-                       SessionExportLayout.isCompleteExport(folder: folder, audioSource: audioSource) {
+                       SessionExportLayout.existingExport(folder: folder, session: session) == .current {
                         savedSessionOperations.recordExistingExport(
                             .exported(SessionExportResult(folder: folder, warning: nil)), sessionID: sessionID
                         )

@@ -4,6 +4,8 @@ import MacAmbientJevCore
 public enum SessionExportState: Sendable, Equatable {
     case exporting
     case exported(SessionExportResult)
+    /// Complete export files exist, but they are not confirmed to match the current transcript.
+    case unconfirmedExport(folder: URL)
     case failed(String)
 }
 

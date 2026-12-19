@@ -282,6 +282,14 @@ private actor PresentationDecisionProvider: DecisionProvider {
             SessionExportResult(folder: bundle, warning: nil)
         ))
 
+        let currentTranscript = try Data(contentsOf: bundle.appending(path: "transcript.txt"))
+        try Data("an older version".utf8).write(to: bundle.appending(path: "transcript.txt"))
+        harness.app.core.savedSessionOperations.resetExportDestination()
+        let staleProbe = try await inspect(harness, folderID: listed.folderID)
+        #expect(staleProbe.exportPath == nil, "An export whose transcript is not the current one is not reported as exported.")
+        #expect(try String(contentsOf: bundle.appending(path: "transcript.txt"), encoding: .utf8) == "an older version")
+        try currentTranscript.write(to: bundle.appending(path: "transcript.txt"))
+
         try FileManager.default.removeItem(at: bundle.appending(path: "audio.flac"))
         harness.app.core.savedSessionOperations.resetExportDestination()
         let incompleteProbe = try await inspect(harness, folderID: listed.folderID)

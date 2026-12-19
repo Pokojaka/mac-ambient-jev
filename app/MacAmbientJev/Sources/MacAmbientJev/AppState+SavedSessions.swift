@@ -162,15 +162,27 @@ extension AppState {
     }
 
     func revealExport(sessionID: UUID) async {
-        guard case .exported(let result) = sessionExports[sessionID] else { return }
-        do {
-            try await exportDestination.withAccess { _ in
-                NSWorkspace.shared.activateFileViewerSelecting([result.folder])
+        switch sessionExports[sessionID] {
+        case .exported(let result):
+            do {
+                try await exportDestination.withAccess { _ in
+                    NSWorkspace.shared.activateFileViewerSelecting([result.folder])
+                }
+            } catch {
+                savedSessionOperations.recordExportRevealFailure(
+                    sessionID: sessionID, result: result, message: error.localizedDescription
+                )
             }
-        } catch {
-            savedSessionOperations.recordExportRevealFailure(
-                sessionID: sessionID, result: result, message: error.localizedDescription
-            )
+        case .unconfirmedExport(let folder):
+            do {
+                try await exportDestination.withAccess { _ in
+                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+                }
+            } catch {
+                processingStatusText = error.localizedDescription
+            }
+        case .exporting, .failed, nil:
+            return
         }
     }
 
@@ -228,7 +240,8 @@ extension AppState {
         }
     }
 
-    /// Marks the session exported only when its folder holds both `transcript.txt` and the audio file.
+    /// Marks the session exported only when its folder holds both files and `transcript.txt` matches
+    /// the current transcript; a complete folder that cannot be confirmed is shown as an earlier export.
     func probeExistingExport(sessionID: UUID) async {
         guard sessionExports[sessionID] == nil,
               !queuedProcessingSessionIDs.contains(sessionID),
@@ -240,13 +253,15 @@ extension AppState {
         let folderName = session.sessionURL.lastPathComponent
         let state: SessionExportState?
         do {
-            let existing = try await exportDestination.withAccess { directory -> URL? in
+            let existing = try await exportDestination.withAccess { directory -> SessionExportState? in
                 let folder = directory.appending(path: folderName, directoryHint: .isDirectory)
-                return SessionExportLayout.isCompleteExport(folder: folder, audioSource: audioSource)
-                    ? folder
-                    : nil
+                switch SessionExportLayout.existingExport(folder: folder, session: session) {
+                case .none: return nil
+                case .current: return .exported(SessionExportResult(folder: folder, warning: nil))
+                case .unconfirmed: return .unconfirmedExport(folder: folder)
+                }
             }
-            state = existing.map { .exported(SessionExportResult(folder: $0, warning: nil)) }
+            state = existing
         } catch {
             state = .failed("書き出し先を確認できません: \(error.localizedDescription)")
         }
