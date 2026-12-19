@@ -171,6 +171,7 @@ parser は box の size と offset をすべて親の範囲内か検査し、64-
 - `elst` がなく `iTunSMPB` がある場合は、`ftyp` の brand に関わらず priming フィールドを開始 frame、valid frames フィールドを長さにします。valid frames が 0、形式が不正、または priming と valid frames の合計が decode 長を超える場合はエラーです。
 - どちらもない場合は何も除かず、decode した全 frame を取り込みます。AVAudioFile のように既定の 2,112 frame を暗黙に除くことはありません。
 - この規則は M4A 内の AAC（AAC-LC、HE-AAC、HE-AAC v2）にだけ適用します。ALAC など他の codec の `.m4a` は encoder priming がなく、`.m4a` でも priming の規則を通さずに全 frame を取り込みます。 Windows は Media Foundation の native subtype が ALAC のとき priming を解釈せず、Mac と同じく全 frame を取り込みます。
+- Mac の decoder は AudioFile の `kAudioFilePropertyPacketSizeUpperBound` が 1 MiB を超える（または 0 の）AAC を不正なファイル（`kAudioFileInvalidFileError`）として取り込み前に拒否します。上限は AAC の最大 packet（1 channel あたり 768 byte）より十分大きく、32 packet の読込 buffer の byte 数が UInt32 に収まります。
 - ADTS の `.aac` にはこのメタデータがないため常に全 frame を取り込みます。WAV / FLAC / MP3 はこの規則の対象外です。
 - HE-AAC は core のサンプルレート（`mdhd` と `iTunSMPB` の単位と同じ）で decode するため、取り込み後のサンプルレートは出力レートの半分です。priming 除去後の信号位置は decoder の遅延が Apple と Media Foundation で異なります（48 kHz の HE-AAC fixture で、Apple の AudioConverter は 24 kHz で 3,649 frame、Media Foundation は 4,130 frame に信号が立ち上がります）。この差は補正しません。
 

@@ -136,6 +136,22 @@ func pendingResultLeavesNeighboursUnresolvedButKeepsIndependentClauses() throws 
 }
 
 @Test
+func assessedSourceWithoutBoundaryAfterPendingOrGapIsBoundaryPendingNotAwaiting() throws {
+    let a = try ref("a", 1), b = try ref("b", 2), c = try ref("c", 3)
+    var afterPending = ClauseBoundaryAssembly(boundaryRunID: "boundary")
+    _ = try afterPending.consume(ClauseAssemblyInput(source: a, text: "一", state: .pending(reason: .requestFailed, message: "x")))
+    let delta = try afterPending.consume(assessed(b, "二", next: (c, "三"), continues: true))
+    #expect(delta.affectedSources.contains(b))
+    #expect(try afterPending.state(for: a) == .boundaryPending)
+    #expect(try afterPending.state(for: b) == .boundaryPending)
+
+    var afterGap = ClauseBoundaryAssembly(boundaryRunID: "boundary")
+    _ = try afterGap.beginAfterASRGap()
+    _ = try afterGap.consume(assessed(b, "二", next: (c, "三"), continues: true))
+    #expect(try afterGap.state(for: b) == .boundaryPending)
+}
+
+@Test
 func finishClosesOnlyAnAssessedOpenTailAndIsIdempotent() throws {
     let a = try ref("a", 1), b = try ref("b", 2)
     var assembly = ClauseBoundaryAssembly(boundaryRunID: "boundary")

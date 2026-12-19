@@ -7,6 +7,8 @@ import MacAmbientJevCore
 final class M4APacketDecoder {
     private static let endOfPackets: OSStatus = 100
     private static let batchPacketCount = 32
+    /// An AAC packet is at most 768 bytes per channel; 1 MiB keeps the per-batch buffer small and its byte count inside UInt32.
+    private static let packetSizeLimit: UInt32 = 1 << 20
 
     let sampleRate: Double
     let channelCount: Int
@@ -35,7 +37,7 @@ final class M4APacketDecoder {
         var maximumPacketSize: UInt32 = 0
         size = UInt32(MemoryLayout.size(ofValue: maximumPacketSize))
         try Self.check(AudioFileGetProperty(source.audioFile, kAudioFilePropertyPacketSizeUpperBound, &size, &maximumPacketSize))
-        guard count <= UInt64(Int64.max), maximumPacketSize > 0 else {
+        guard count <= UInt64(Int64.max), maximumPacketSize > 0, maximumPacketSize <= Self.packetSizeLimit else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioFileInvalidFileError))
         }
 

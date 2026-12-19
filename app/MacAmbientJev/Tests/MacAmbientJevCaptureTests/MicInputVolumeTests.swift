@@ -65,6 +65,8 @@ private final class FakeHAL: MicInputVolumeHAL {
     var settable: Set<UInt32> = [0]
     var setFailures: Set<UInt32> = []
     var response: Response = .apply
+    var failAddListenerAtCount: Int?
+    var failsRemoveListener = false
     let acknowledgementDeadlines = ManualAcknowledgementDeadlines()
     private(set) var writes: [(AudioObjectID, UInt32, Float)] = []
     private(set) var listeners: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock, DispatchQueue)] = []
@@ -111,10 +113,12 @@ private final class FakeHAL: MicInputVolumeHAL {
     }
     func addListener(_ object: AudioObjectID, _ address: AudioObjectPropertyAddress, _ queue: DispatchQueue,
                      _ block: @escaping AudioObjectPropertyListenerBlock) throws(MicInputVolumeFailure) {
+        if listeners.count + 1 == failAddListenerAtCount { throw .listenerRegistrationFailed }
         listeners.append((object, address, block, queue))
     }
     func removeListener(_ object: AudioObjectID, _ address: AudioObjectPropertyAddress, _ queue: DispatchQueue,
                         _ block: @escaping AudioObjectPropertyListenerBlock) throws(MicInputVolumeFailure) {
+        if failsRemoveListener { throw .listenerRemovalFailed }
         removed.append((object, address))
         listeners.removeAll { $0.0 == object && $0.1 == address }
     }
@@ -329,6 +333,24 @@ private func elements(_ pairs: [(UInt32, Float)]) -> [MicInputVolumeElement] {
         hal.manualChange(0, to: 0.8)
         try await external.signal.wait("the new binding's change") { !external.changes.isEmpty }
         #expect(external.changes == [.controls])
+    }
+
+    @MainActor
+    @Test("A bind whose listener registration and cleanup both fail leaves nothing bound")
+    func adapterFailedBindWithFailedCleanupCanBindAgain() throws {
+        let hal = FakeHAL()
+        hal.failAddListenerAtCount = 2
+        hal.failsRemoveListener = true
+        let volume = adapter(hal, timeout: 1)
+        #expect(throws: MicInputVolumeFailure.listenerRemovalFailed) {
+            _ = try volume.bind(captureDeviceUID: "mic") { _ in }
+        }
+        #expect(throws: MicInputVolumeFailure.notBound) { _ = try volume.snapshot() }
+
+        hal.failAddListenerAtCount = nil
+        hal.failsRemoveListener = false
+        let snapshot = try volume.bind(captureDeviceUID: "mic") { _ in }
+        #expect(snapshot.deviceUID == "mic")
     }
 
     @MainActor

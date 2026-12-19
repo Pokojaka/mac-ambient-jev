@@ -60,7 +60,7 @@ public enum ClauseTaggerDecisionLogic {
                     throw ClauseTaggerEncodingError.missingCandidate(offsetUTF16: candidate.offsetUTF16)
                 }
                 let probabilities = prediction.boundaryProbabilities[tokenIndex]
-                guard probabilities.count == 2 else {
+                guard isValidBoundaryDistribution(probabilities) else {
                     throw ClauseTaggerModelError.invalidOutput
                 }
                 candidateProbabilities[candidate.id] = probabilities[1]
@@ -88,7 +88,7 @@ public enum ClauseTaggerDecisionLogic {
                 throw ClauseTaggerEncodingError.missingJunction
             }
             let probabilities = prediction.boundaryProbabilities[junctionIndex]
-            guard probabilities.count == 2 else {
+            guard isValidBoundaryDistribution(probabilities) else {
                 throw ClauseTaggerModelError.invalidOutput
             }
             continuationProbability = 1 - probabilities[1]
@@ -150,6 +150,12 @@ public enum ClauseTaggerDecisionLogic {
 
         try Task.checkCancellation()
         return PriorityBatchResponse(decisions: decisions, inputTokens: inputTokens)
+    }
+
+    private static func isValidBoundaryDistribution(_ probabilities: [Double]) -> Bool {
+        probabilities.count == 2
+            && probabilities.allSatisfy { $0.isFinite && (0...1).contains($0) }
+            && abs(probabilities[0] + probabilities[1] - 1) <= taggerProbabilitySumTolerance
     }
 
     private static func isValidPriorityKey(_ key: String) -> Bool {

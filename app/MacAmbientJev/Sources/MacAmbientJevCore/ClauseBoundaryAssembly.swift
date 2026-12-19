@@ -203,6 +203,7 @@ public struct ClauseBoundaryAssembly: Sendable {
             let last = try ClauseSourcePart(source: input.source, range: TextUTF16Range(start: start, end: length))
             if tail != nil {
                 tail!.append(last)
+                if tail!.unresolved { markUnresolved([last], affected: &affected) }
             } else {
                 tail = Tail(last: TailPart(last, previous: nil), firstOrdinal: consumedSources.count, unresolved: false)
             }
