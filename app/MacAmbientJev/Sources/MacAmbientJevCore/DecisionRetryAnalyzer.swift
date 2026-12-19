@@ -34,26 +34,25 @@ public struct DecisionRetryAnalyzer: Sendable {
         var candidates: [String: CandidateRun] = [:]
         for line in generation.lines where line.header.eventSeq > generation.selectionSeq
             && line.header.eventType == "processing.run.started" {
-            guard let object = try JSONSerialization.jsonObject(with: line.data) as? [String: Any],
-                  let payload = object["payload"] as? [String: Any],
-                  let stage = payload["stage"] as? String,
-                  stage == ProcessingStage.clauseBoundary.rawValue || stage == ProcessingStage.contentPriority.rawValue else {
-                continue
-            }
+            let started = try line.body(PayloadBody<ProcessingRunStartedPayload>.self).payload
+            guard started.stage == .clauseBoundary || started.stage == .contentPriority else { continue }
             let runID = try line.requiredRunID()
             guard !excluded.contains(runID) else { continue }
             guard line.header.sessionID == sessionID else { throw line.malformed }
-            let started = try line.body(PayloadBody<ProcessingRunStartedPayload>.self).payload
-            if candidates[runID] == nil {
-                candidates[runID] = CandidateRun(eventSeq: line.header.eventSeq, stage: started.stage)
+            guard candidates.updateValue(
+                CandidateRun(eventSeq: line.header.eventSeq, stage: started.stage), forKey: runID
+            ) == nil else {
+                throw EventLogTranscriptReaderError.inconsistentClauseRun(runID: runID, reason: "run の開始記録が重複しています")
             }
         }
 
         var completedRuns: Set<String> = []
         var failedRuns: Set<String> = []
         for line in generation.lines where line.header.eventType == "processing.run.completed" {
-            guard let runID = line.header.processingRunID, let candidate = candidates[runID],
-                  line.header.eventSeq > candidate.eventSeq else { continue }
+            guard let runID = line.header.processingRunID, let candidate = candidates[runID] else { continue }
+            guard line.header.eventSeq > candidate.eventSeq else {
+                throw EventLogTranscriptReaderError.inconsistentClauseRun(runID: runID, reason: "run の完了記録が開始記録より前にあります")
+            }
             guard line.header.sessionID == sessionID else { throw line.malformed }
             let completed = try line.body(PayloadBody<ProcessingRunCompletedPayload>.self).payload
             _ = try line.requiredRunID()

@@ -303,6 +303,48 @@ func retryAnalyzerDistinguishesFailedCompletedRunFromUnendedAndSuccessfulUnpubli
         == .recoverDecisionRun(boundarySegments: [], clauses: []))
 }
 
+enum InconsistentRunLog: CaseIterable {
+    case completedBeforeStarted, duplicateStarted, malformedStarted
+}
+
+@Test(arguments: InconsistentRunLog.allCases)
+func retryAnalyzerRejectsInconsistentDecisionRunEvents(_ log: InconsistentRunLog) async throws {
+    let root = temporarySessionRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let id = UUID()
+    _ = try await writeTranscript(["テストです。"], root: root, sessionID: id)
+    let writer = try SessionWriter(sessionURL: root)
+    let provenance = RunProvenance(engine: "test", model: nil, version: "1", configuration: [:])
+    let runID = "priority_inconsistent"
+    func started() -> EventDraft<ProcessingRunStartedPayload> {
+        EventDraft(
+            eventType: "processing.run.started", sessionID: id, processingRunID: runID,
+            payload: ProcessingRunStartedPayload(stage: .contentPriority, provenance: provenance)
+        )
+    }
+    switch log {
+    case .completedBeforeStarted:
+        try await writer.append(EventDraft(
+            eventType: "processing.run.completed", sessionID: id, processingRunID: runID,
+            payload: ProcessingRunCompletedPayload(stage: .contentPriority, succeeded: false, completedCount: 0, failedCount: 1)
+        ))
+        try await writer.append(started())
+    case .duplicateStarted:
+        try await writer.append(started())
+        try await writer.append(started())
+    case .malformedStarted:
+        try await writer.append(EventDraft(
+            eventType: "processing.run.started", sessionID: id, processingRunID: runID,
+            payload: ["stage": ProcessingStage.contentPriority.rawValue]
+        ))
+    }
+    let lines = try eventLines(root)
+    #expect(throws: (any Error).self) {
+        _ = try DecisionRetryAnalyzer().hasUnpublishedDecisionRun(lines: lines, sessionID: id)
+    }
+}
+
 @Test
 func unreadableSessionsAreReportedWithoutBlockingOthers() throws {
     let root = temporaryRoot()

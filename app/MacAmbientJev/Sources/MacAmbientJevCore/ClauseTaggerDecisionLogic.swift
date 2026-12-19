@@ -136,10 +136,9 @@ public enum ClauseTaggerDecisionLogic {
             let primaryProbability = prediction.priorityProbabilities[0]
             let lowProbability = prediction.priorityProbabilities[1]
             let priority: ContentPriority = primaryProbability >= lowProbability ? .primary : .lowPriority
-            let maximumProbability = max(primaryProbability, lowProbability)
             let decision = try ContentPriorityDecision(
                 priority: priority,
-                confidence: 2 * maximumProbability - 1,
+                confidence: ContentPriorityDecision.confidence(primary: primaryProbability, low: lowProbability),
                 probabilities: [
                     "PRIMARY": primaryProbability,
                     "LOW_PRIORITY": lowProbability

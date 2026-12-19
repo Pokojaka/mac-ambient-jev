@@ -88,6 +88,24 @@ struct ClauseTaggerDecisionLogicTests {
     }
 
     @Test
+    func priorityConfidenceStaysNonNegativeWhenFloat32SumRoundsBelowOne() throws {
+        let document = try ClauseTaggerRequestReplaySupport.load()
+        let tokenizer = try ClauseTaggerRequestReplaySupport.tokenizer(document: document)
+        let targets = [PriorityTextTarget(key: "u0001", text: "一つ目の本文")]
+
+        let response = try ClauseTaggerDecisionLogic.classifyPriorities(
+            targets,
+            tokenizer: tokenizer,
+            predict: { inputIDs in
+                makePrediction(inputCount: inputIDs.count, priority: [0.499999, 0.499999])
+            }
+        )
+        let decision = try #require(response.decisions["u0001"])
+        #expect(decision.priority == .primary)
+        #expect(decision.confidence == 0)
+    }
+
+    @Test
     func malformedPredictionsThrow() throws {
         let document = try ClauseTaggerRequestReplaySupport.load()
         let tokenizer = try ClauseTaggerRequestReplaySupport.tokenizer(document: document)

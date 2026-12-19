@@ -228,7 +228,7 @@ Mac の2モデル（Haas-ja-v1.0 int8dyn ASR、FluidAudio VAD。合計約670 MB�
 
 - 自動で run を始める契機は、録音の開始、`process` の enqueue（クラッシュ復旧を含む）、読み込み解放後の再読み込みです。run が動いている間の呼び出しは、その run に合流します。
 - run が失敗すると止まり、失敗理由をモデルの状態に残します。次の run を始められるのは設定の「モデルを取得」（再試行）だけで、録音開始や enqueue は、最後の再試行以降に失敗がある間 run を始めません。失敗がループすることはありません。
-- 取得は熱状態の保留に止められず、録音の開始・停止をまたいで続きます。アプリを終了すると `<name>.partial` が残り、次の取得が Range ヘッダで再開します。
+- 取得は熱状態の保留に止められず、録音の開始・停止をまたいで続きます。アプリを終了すると `<name>.partial` が残り、次の取得が Range ヘッダで再開します。再開は 206 と、ちょうど `bytes <partial の byte 数>-<最終 byte>/<manifest の byte 数>` の `Content-Range` が揃ったときだけ追記し、`Content-Range` の欠落・不正・位置ずれ、200、416 は partial を削除して HTTP status エラーにします。
 - `drainProcessingQueue` は取得を始めません。
 
 根拠: [ModelPreparer.swift](../app/MacAmbientJev/Sources/MacAmbientJevPipeline/ModelPreparer.swift)、[MacModelStore.swift](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/MacModelStore.swift)、[MacModelProvisioning.swift](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/MacModelProvisioning.swift)。

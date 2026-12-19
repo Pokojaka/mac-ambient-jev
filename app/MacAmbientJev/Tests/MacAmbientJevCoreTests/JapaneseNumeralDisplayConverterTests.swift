@@ -254,6 +254,12 @@ func japaneseNumeralDisplayPreservesOtherScalarsAndEmptyInput() {
     expectJapaneseNumeralDisplay("", "")
 }
 
+@Test
+func removalJoinInsideACharacterMergedByRemovalIsIgnored() {
+    let merged = "a\u{301}一"
+    #expect(JapaneseNumeralDisplayConverter.convert(merged, removalJoins: [1]) == "a\u{301}1")
+}
+
 @discardableResult
 private func expectJapaneseNumeralDisplay(_ input: String, _ expected: String) -> String {
     let converted = JapaneseNumeralDisplayConverter.convert(input, removalJoins: [])
