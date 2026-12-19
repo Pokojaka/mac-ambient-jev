@@ -550,6 +550,85 @@ struct SessionFileProcessingServiceTests {
         #expect(await recorder.exportCount() == 1)
     }
 
+    @Test
+    func resumeOfEmptyRecordingExportsEmptyTranscript() async throws {
+        let environment = try ServiceEnvironment()
+        defer { environment.remove() }
+        let sessionID = UUID()
+        let sessionURL = try SessionBootstrapper(fileManager: .default).createSession(
+            paths: environment.paths,
+            sessionID: sessionID,
+            source: .recording(.microphone),
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            timeZone: TimeZone(secondsFromGMT: 0)!
+        )
+        let writer = try DurableAudioWriter(
+            directory: SessionLayout(sessionURL: sessionURL).processingDirectory,
+            chunkDurationSeconds: 0.5,
+            sessionURL: sessionURL
+        )
+        _ = try await writer.finish()
+        let harness = ServiceTestHarness(environment: environment, producesSpeech: false)
+        let recorder = ServiceEventRecorder()
+        let outputURL = environment.root.appending(path: "empty.json")
+
+        let result = try await harness.service.resume(
+            SessionFileProcessingService.ResumeRequest(
+                sessionID: sessionID,
+                outputURL: outputURL,
+                pacingMode: .normal,
+                withDecisions: false
+            ),
+            callbacks: serviceCallbacks(recorder)
+        )
+
+        #expect(result.disposition == .completed)
+        try assertExportMatchesMaterialization(outputURL: outputURL, rows: [])
+        #expect(await recorder.exportCount() == 1)
+    }
+
+    @Test
+    func resumeOutputIsRejectedWhenAnUncreatedPathReachesTheSessionThroughASymlink() throws {
+        let environment = try ServiceEnvironment()
+        defer { environment.remove() }
+        let sessionID = UUID()
+        let sessionURL = try SessionBootstrapper(fileManager: .default).createSession(
+            paths: environment.paths,
+            sessionID: sessionID,
+            source: .recording(.microphone),
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            timeZone: TimeZone(secondsFromGMT: 0)!
+        )
+        let alias = environment.root.appending(path: "alias-to-session")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: sessionURL)
+        let danglingTarget = sessionURL.appending(path: "not-created-yet/out.json")
+        let danglingLink = environment.root.appending(path: "dangling-out.json")
+        try FileManager.default.createSymbolicLink(at: danglingLink, withDestinationURL: danglingTarget)
+
+        for output in [
+            alias.appending(path: "not-created-yet/out.json"),
+            alias.appending(path: "a/b/out.json"),
+            sessionURL.appending(path: "sub1/sub2/out.json"),
+            danglingLink,
+        ] {
+            #expect(throws: SessionFileProcessingError.self) {
+                _ = try SessionFileProcessingService.resolveResumeSession(
+                    sessionID: sessionID,
+                    root: environment.paths.sessionsRoot,
+                    outputURL: output
+                )
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: sessionURL.appending(path: "not-created-yet").path))
+
+        let outside = environment.root.appending(path: "new-dir/out.json")
+        #expect(try SessionFileProcessingService.resolveResumeSession(
+            sessionID: sessionID,
+            root: environment.paths.sessionsRoot,
+            outputURL: outside
+        ) == sessionURL)
+    }
+
     @Test(arguments: [false, true])
     func decisionOnlyResumeRetriesPublishedTargetsAndRecoversUnpublishedRuns(
         recoverUnpublishedRun: Bool
