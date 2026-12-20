@@ -32,7 +32,7 @@ public sealed record EngineTranscriptPage(
         WireCheck.Nonempty(SessionID, path + ".session_id");
         if (Rows is not null)
         {
-            WireCheck.Require(Rows.Length <= 200, path + ".rows", "rows must contain at most 200 entries.");
+            WireCheck.Require(Rows.Length <= EngineProtocolLimits.TranscriptReadMaxLimit, path + ".rows", $"rows must contain at most {EngineProtocolLimits.TranscriptReadMaxLimit} entries.");
             WireCheck.Unique(Rows.Where(row => row is not null && row.RowID is not null).Select(row => row.RowID), path + ".rows");
         }
 
@@ -55,7 +55,7 @@ public sealed record EngineRowsPayload(
         WireCheck.Nonempty(SessionID, path + ".session_id");
         if (Rows is not null && RemovedRowIDs is not null)
         {
-            WireCheck.Require(Rows.Length + RemovedRowIDs.Length <= 200, path + ".rows", "rows and removed_row_ids must total at most 200 entries.");
+            WireCheck.Require(Rows.Length + RemovedRowIDs.Length <= EngineProtocolLimits.TranscriptReadMaxLimit, path + ".rows", $"rows and removed_row_ids must total at most {EngineProtocolLimits.TranscriptReadMaxLimit} entries.");
             WireCheck.Unique(Rows.Where(row => row is not null && row.RowID is not null).Select(row => row.RowID), path + ".rows");
             WireCheck.Unique(RemovedRowIDs, path + ".removed_row_ids");
             for (var index = 0; index < RemovedRowIDs.Length; index++)

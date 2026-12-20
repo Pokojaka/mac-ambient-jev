@@ -193,7 +193,7 @@ public sealed partial class ShellStore
                 }
                 else if (_stop.IsCancellationRequested || _working.Phase != ShellPhase.Running || _working.Pending.Contains(EngineCommandName.SessionList))
                     return null;
-                return new EngineCommand.SessionList(new EngineSessionListPayload(cursor, 100));
+                return new EngineCommand.SessionList(new EngineSessionListPayload(cursor, EngineProtocolLimits.SessionListMaxLimit));
             }, (command, result) =>
             {
                 if (result is not EngineResult.SessionList list) throw new InvalidOperationException("session.list returned an unexpected result type.");

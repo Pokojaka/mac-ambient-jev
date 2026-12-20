@@ -80,7 +80,7 @@ public sealed partial class ShellStore
             sessionID = transcript.SessionID;
             generation = _selectionGeneration;
             epoch = _historyEpoch;
-            return new EngineCommand.TranscriptRead(new EngineTranscriptReadPayload(sessionID, requestedRevision, cursor, 200));
+            return new EngineCommand.TranscriptRead(new EngineTranscriptReadPayload(sessionID, requestedRevision, cursor, EngineProtocolLimits.TranscriptReadMaxLimit));
         }, (command, result) =>
         {
             if (result is not EngineResult.TranscriptRead read) throw new InvalidOperationException("transcript.read returned an unexpected result type.");
@@ -121,7 +121,7 @@ public sealed partial class ShellStore
                 if (cursor is null)
                 { _working = _working with { CommandError = move == ShellPageMove.Next ? "次の録音一覧ページはありません。" : "前の録音一覧ページはありません。" }; return null; }
             }
-            return new EngineCommand.SessionList(new EngineSessionListPayload(cursor, 100));
+            return new EngineCommand.SessionList(new EngineSessionListPayload(cursor, EngineProtocolLimits.SessionListMaxLimit));
         }, (command, result) =>
         {
             if (result is not EngineResult.SessionList list) throw new InvalidOperationException("session.list returned an unexpected result type.");

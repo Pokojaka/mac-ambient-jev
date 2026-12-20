@@ -41,6 +41,8 @@ $env:MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY = [string]$clauseTaggerPathLi
 
 Invoke-Step 'portable Core/Pipeline import check' { python -B scripts/check_portable_core.py }
 Invoke-Step 'doc reference check' { python scripts/check_doc_references.py }
+Invoke-Step 'pin check self-test' { python -B scripts/test_check_pins.py }
+Invoke-Step 'pin check' { python -B scripts/check_pins.py }
 Invoke-Step 'test time limits check' { python -B scripts/check_test_time_limits.py }
 Invoke-Step 'ONNX Runtime fetcher self-test' { python -B scripts/test_fetch_onnxruntime.py }
 Invoke-Step 'Silero VAD fetcher self-test' { python -B scripts/test_fetch_silero_vad.py }

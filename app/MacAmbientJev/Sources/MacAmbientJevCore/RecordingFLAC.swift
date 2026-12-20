@@ -393,7 +393,7 @@ public enum RecordingFLAC {
         appendBigEndian(UInt64(blockFrames), byteCount: 2, to: &bytes)
         appendBigEndian(UInt64(minimumFrameSize), byteCount: 3, to: &bytes)
         appendBigEndian(UInt64(maximumFrameSize), byteCount: 3, to: &bytes)
-        let formatAndTotal = (UInt64(16_000) << 44) | (UInt64(0) << 41) | (UInt64(15) << 36) | totalFrames
+        let formatAndTotal = (UInt64(CanonicalAudio.sampleRate) << 44) | (UInt64(0) << 41) | (UInt64(15) << 36) | totalFrames
         appendBigEndian(formatAndTotal, byteCount: 8, to: &bytes)
         bytes.append(contentsOf: md5)
         return bytes

@@ -120,7 +120,10 @@ public struct EngineSettings: Codable, Equatable, Sendable {
         exportDestinationPath: String?
     ) throws {
         try engineRequire(schemaVersion == 1, "schema_version must be 1")
-        try engineRequire((1...4).contains(threads), "threads must be between 1 and 4")
+        try engineRequire(
+            (1...EngineProtocolLimits.maxThreads).contains(threads),
+            "threads must be between 1 and \(EngineProtocolLimits.maxThreads)"
+        )
         try engineValidateDevice(device)
         if let exportDestinationPath {
             try engineRequireNonempty(exportDestinationPath, "export_destination_path")
@@ -137,7 +140,7 @@ public struct EngineSettings: Codable, Equatable, Sendable {
 
     public func validate(logicalCPUCount: Int) throws {
         try engineRequire(logicalCPUCount > 0, "logicalCPUCount must be positive")
-        try engineRequire(threads <= min(4, logicalCPUCount), "threads exceed logical CPU limit")
+        try engineRequire(threads <= min(EngineProtocolLimits.maxThreads, logicalCPUCount), "threads exceed logical CPU limit")
     }
 
     public init(from decoder: Decoder) throws {
@@ -335,7 +338,10 @@ public struct EngineSessionListPayload: Codable, Equatable, Sendable {
         if let cursor {
             try engineRequireNonempty(cursor, "cursor")
         }
-        try engineRequire((1...100).contains(limit), "limit must be between 1 and 100")
+        try engineRequire(
+            (1...EngineProtocolLimits.sessionListMaxLimit).contains(limit),
+            "limit must be between 1 and \(EngineProtocolLimits.sessionListMaxLimit)"
+        )
         _cursor = EngineNullable(wrappedValue: cursor)
         self.limit = limit
     }
@@ -371,7 +377,10 @@ public struct EngineTranscriptReadPayload: Codable, Equatable, Sendable {
         if let cursor {
             try engineRequireNonempty(cursor, "cursor")
         }
-        try engineRequire((1...200).contains(limit), "limit must be between 1 and 200")
+        try engineRequire(
+            (1...EngineProtocolLimits.transcriptReadMaxLimit).contains(limit),
+            "limit must be between 1 and \(EngineProtocolLimits.transcriptReadMaxLimit)"
+        )
         self.sessionID = sessionID
         _revision = EngineNullable(wrappedValue: revision)
         _cursor = EngineNullable(wrappedValue: cursor)

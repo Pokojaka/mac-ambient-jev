@@ -13,11 +13,12 @@ from types import ModuleType
 from typing import Any
 
 import fetch_silero_vad
+import pins
 
 
 WRAPPER_URL = (
     "https://raw.githubusercontent.com/snakers4/silero-vad/"
-    "5cd7945676eb32225748052e2e6a0580e4686a08/src/silero_vad/utils_vad.py"
+    f"{fetch_silero_vad.COMMIT}/src/silero_vad/utils_vad.py"
 )
 WRAPPER_SHA256 = "15d0f6b3ef9590e22ca2f146e1436f6901da356cb552d3183df4100862b333cb"
 SAMPLE_RATE = 16000
@@ -99,8 +100,9 @@ def generate_reference(model_argument: Path) -> None:
         )
 
     onnxruntime_version = onnxruntime.__version__
-    if onnxruntime_version != "1.31.0":
-        raise ValueError(f"onnxruntime は 1.31.0 が必要です: 実際 {onnxruntime_version}。")
+    expected_onnxruntime_version = pins.load()["onnxruntime"]["version"]
+    if onnxruntime_version != expected_onnxruntime_version:
+        raise ValueError(f"onnxruntime は {expected_onnxruntime_version} が必要です: 実際 {onnxruntime_version}。")
 
     repository_root = Path(__file__).resolve().parent.parent
     audio_path = (

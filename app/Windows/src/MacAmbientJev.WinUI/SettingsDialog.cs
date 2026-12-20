@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using MacAmbientJev.EngineClient;
 using MacAmbientJev.Presentation;
 using MacAmbientJev.Protocol;
 using Microsoft.UI.Xaml;
@@ -35,6 +36,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
         Hydrate(context.Store.State.SettingsDraft);
         _schema.SelectionChanged += OnDraftChanged; _source.SelectionChanged += OnSourceChanged; _device.SelectionChanged += OnDraftChanged;
         _threads.SelectionChanged += OnDraftChanged; _lowHeat.SelectionChanged += OnDraftChanged; _decisions.SelectionChanged += OnDraftChanged;
+        _dataLocation.Text = $"保存先 / 録音データ: LocalAppData/{EngineShellLimits.DataFolderName}/sessions（固定）";
         _autoExport.SelectionChanged += OnDraftChanged; _exportPath.SelectionChanged += OnDraftChanged; _save.Click += OnSave; _reload.Click += OnReload; _privacy.Click += OnPrivacy; _prepare.Click += OnPrepare; _pickExport.Click += OnPickExport;
         ToolTipService.SetToolTip(_source, "録音元を選択すると、その録音元のデバイス一覧を更新します。"); ToolTipService.SetToolTip(_device, "既定のデバイスまたは一覧にあるデバイスを明示的に選択します。");
         ToolTipService.SetToolTip(_save, "全項目を選択してください。録音中または処理中は設定を保存できません。"); context.Refreshed += OnRefreshed; UpdateViews();
@@ -49,7 +51,7 @@ public sealed partial class SettingsDialog : ContentDialog, IDisposable
     private static void Select(ComboBox box, object? value) { box.SelectedIndex = -1; for (var i = 0; i < box.Items.Count; i++) if (Equals(((ComboBoxItem)box.Items[i]).Tag, value)) { box.SelectedIndex = i; return; } }
     private void BuildChoices() {
         Add(_schema, 1L, "1"); foreach (var value in _capabilities.Sources) Add(_source, value, value switch { EngineSource.Microphone => "マイク", EngineSource.SystemAudio => "システム音声", _ => throw new InvalidOperationException($"Unknown source: {value}.") });
-        if (_capabilities.MaximumThreads is < 1 or > 4) throw new InvalidOperationException("Engine maximum thread capability is invalid.");
+        if (_capabilities.MaximumThreads is < 1 or > EngineProtocolLimits.MaxThreads) throw new InvalidOperationException("Engine maximum thread capability is invalid.");
         for (long i = 1; i <= _capabilities.MaximumThreads; i++) Add(_threads, i, i.ToString(CultureInfo.InvariantCulture));
         foreach (var box in new[] { _lowHeat, _decisions, _autoExport }) { Add(box, true, "オン"); Add(box, false, "オフ"); }
     }

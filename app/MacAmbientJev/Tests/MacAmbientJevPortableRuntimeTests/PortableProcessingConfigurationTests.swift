@@ -1,5 +1,6 @@
 import Foundation
 import MacAmbientJevCore
+import MacAmbientJevTestSupport
 import Testing
 @testable import MacAmbientJevPortableRuntime
 
@@ -127,4 +128,9 @@ struct PortableProcessingConfigurationTests {
             try PortableSessionEngineBundle(configuration: configuration, usageCounter: DecisionUsageCounter())
         }
     }
+}
+
+@Test
+func maximumThreadsEqualTheSharedFixture() throws {
+    #expect(PortableProcessingConfiguration.maximumThreads == (try EngineLimitsFixture.load()).maxThreads, "max_threads")
 }

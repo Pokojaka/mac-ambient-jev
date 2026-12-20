@@ -71,16 +71,22 @@ public static class EngineExitCodes
 /// <summary>Bounds ordinary pending requests and queued outbound bytes; one stop and one shutdown control may be pending separately, for a total pending capacity of <see cref="OrdinaryPending"/> + 2.</summary>
 public sealed record EngineClientLimits(int OrdinaryPending, int OutgoingBytes)
 {
-    public static EngineClientLimits Production { get; } = new(14, 4 * 1024 * 1024);
+    /// <summary>The engine admits 16 requests and keeps 2 for stop and shutdown, so 14 are ordinary.</summary>
+    public const int MaxOrdinaryPending = 14;
+
+    /// <summary>The most encoded request bytes waiting for the engine's stdin.</summary>
+    public const int MaxOutgoingBytes = 4 * 1024 * 1024;
+
+    public static EngineClientLimits Production { get; } = new(MaxOrdinaryPending, MaxOutgoingBytes);
 
     internal void Validate()
     {
-        if (OrdinaryPending is < 1 or > 14)
+        if (OrdinaryPending is < 1 or > MaxOrdinaryPending)
         {
             throw new ArgumentOutOfRangeException(nameof(OrdinaryPending));
         }
 
-        if (OutgoingBytes is < 1 or > 4 * 1024 * 1024)
+        if (OutgoingBytes is < 1 or > MaxOutgoingBytes)
         {
             throw new ArgumentOutOfRangeException(nameof(OutgoingBytes));
         }

@@ -251,7 +251,7 @@ class FetchTests(unittest.TestCase):
             (staging / "partial").write_bytes(b"partial")
             temporary = cache / f".{fetcher.PACKAGE_NAME}.stale.download"
             temporary.write_bytes(b"partial")
-            unrelated = cache / ".microsoft.ml.onnxruntime.1.30.0.nupkg.stale.download"
+            unrelated = cache / ".microsoft.ml.onnxruntime.1.30.0.nupkg.stale.download"  # check_pins: ignore
             unrelated.write_bytes(b"retain")
             fetcher.fetch()
             self.assertFalse(staging.exists())

@@ -55,7 +55,7 @@ public struct VADSegmentationState: Sendable {
     private var energyHistory: RollingFrameEnergyHistory
 
     public init(segmentationRunID: String, canonicalSampleRate: Double) {
-        precondition(canonicalSampleRate == 16_000, "canonicalSampleRate must be 16000")
+        precondition(canonicalSampleRate == CanonicalAudio.sampleRate, "canonicalSampleRate must equal CanonicalAudio.sampleRate")
         self.canonicalSampleRate = canonicalSampleRate
         self.assembler = SpeechRangeAssembler(
             preRollFrames: Int64(

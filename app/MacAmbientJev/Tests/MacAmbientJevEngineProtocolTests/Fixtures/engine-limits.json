@@ -1,0 +1,24 @@
+{
+  "admission": {
+    "client_ordinary_pending": 14,
+    "client_outgoing_bytes": 4194304,
+    "engine_max_admitted_requests": 16,
+    "engine_reserved_control_requests": 2
+  },
+  "paging": {
+    "session_list_max_limit": 100,
+    "transcript_read_max_limit": 200
+  },
+  "shutdown": {
+    "engine_pause_seconds": 30,
+    "shell_close_wait_seconds": 60
+  },
+  "threads": {
+    "max_threads": 4
+  },
+  "windows_data_folder_name": "mac-ambient-jev",
+  "wire": {
+    "max_line_bytes": 1048576,
+    "max_row_bytes": 262144
+  }
+}

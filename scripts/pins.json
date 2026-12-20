@@ -1,0 +1,13 @@
+{
+  "clause_tagger": {
+    "model_revision": "90501ea32d56d71f34287039512346537e0aaa4c8fd830e0c3b5746d8fb544c9",
+    "source_commit": "5c0213592cf8d59fc0b665183ab7536ddde05d1f",
+    "tokenizer_sha256": "0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062"
+  },
+  "onnxruntime": {
+    "version": "1.31.0"
+  },
+  "silero_vad": {
+    "commit": "5cd7945676eb32225748052e2e6a0580e4686a08"
+  }
+}
