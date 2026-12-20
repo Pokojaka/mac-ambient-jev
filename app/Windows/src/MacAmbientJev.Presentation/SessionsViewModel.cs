@@ -33,25 +33,51 @@ public sealed class SessionsViewModel : ScreenViewModel
     public bool IsBusy => Snapshot.IsPending(EngineCommandName.SessionList) || Snapshot.IsPending(EngineCommandName.SessionInspect) || Snapshot.IsPending(EngineCommandName.SessionReprocess) || Snapshot.IsPending(EngineCommandName.SessionRetryDecisions) || Snapshot.IsPending(EngineCommandName.SessionExport);
     public string? EngineFailureText => Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason : null;
     public string? ModelPreparationFailureText => Snapshot is { Phase: ShellPhase.Running, Engine.Presentation.PreparationPhase: EnginePreparationPhase.Failed } ? ModelPreparationFailureReason : null;
-    public string? SelectionDisabledReason => EngineFailureText ?? (Snapshot.Phase == ShellPhase.Connecting ? "エンジンの起動後に録音を選択できます。" : CanSelectSession ? null : "録音中または処理中は録音を選択できません。");
+    public string? SelectionDisabledReason => SelectionDisabledReasonFor(Snapshot);
     public string? SelectionReasonBarText => EngineFailureText is not null ? null : SelectionDisabledReason;
-    public string? ActionDisabledReason =>
-        SelectionDisabledReason ?? ModelPreparationFailureText ?? (Reprocess.CanExecute(null) || RetryDecisions.CanExecute(null) ? null : Inspection?.StatusText);
+    public string? ReprocessDisabledReason => ActionDisabledReasonFor(Snapshot, true);
+    public string? RetryDecisionsDisabledReason => ActionDisabledReasonFor(Snapshot, false);
+    public string? ActionDisabledReason
+    {
+        get
+        {
+            var reprocess = ReprocessDisabledReason;
+            var retry = RetryDecisionsDisabledReason;
+            return reprocess is null ? retry : retry is null || reprocess == retry ? reprocess : $"{reprocess}\n{retry}";
+        }
+    }
     public string? ExportDisabledReason => ExportDisabledReasonFor(Snapshot);
+
+    private static string? SelectionDisabledReasonFor(ShellState state) =>
+        state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
+        state.Phase == ShellPhase.Connecting ? "エンジンの起動後に録音を選択できます。" :
+        ShellStore.CanUseSavedSelection(state) ? null : "録音中または処理中は録音を選択できません。";
+
+    private static EngineSessionSummary? SelectedInspection(ShellState state) =>
+        state.SessionInspection is { } inspection && inspection.FolderID == state.SelectedFolderID ? inspection : null;
+
+    private static string? ActionDisabledReasonFor(ShellState state, bool reprocess)
+    {
+        if (state.Phase != ShellPhase.Running) return SelectionDisabledReasonFor(state);
+        var inspection = SelectedInspection(state);
+        if (inspection is null) return SelectionDisabledReasonFor(state) ?? "操作する録音を選択してください。";
+        return (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason) ?? SelectionDisabledReasonFor(state);
+    }
 
     private string? ExportDisabledReasonFor(ShellState state)
     {
-        var inspection = state.SessionInspection;
+        var inspection = SelectedInspection(state);
         return state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
+            state.Phase == ShellPhase.Running && inspection?.ExportDisabledReason is { } reason ? reason :
             state.ConfirmedSettings is null ? "設定を保存してから書き出してください。" :
             state.Phase != ShellPhase.Running ? "エンジンの起動後に書き出してください。" :
             state.IsPending(EngineCommandName.SettingsGet) || state.IsPending(EngineCommandName.SettingsReplace) ? "設定の読み込みまたは保存中は書き出せません。" :
             Export.Execution is { IsCompleted: false } || ChangeExportDestination.Execution is { IsCompleted: false } ? "書き出し中です。" :
             !ShellStore.CanUseSavedSelection(state) ? "録音中または処理中は録音を書き出せません。" :
-            state.SelectedFolderID is not { } folderID || inspection is null || inspection.FolderID != folderID ? "書き出す録音を選択してください。" :
-            inspection.SessionID is null || !inspection.CanExport ? inspection.StatusText : null;
+            inspection is null ? "書き出す録音を選択してください。" :
+            inspection.SessionID is null ? ExportUnavailableMessage : null;
     }
-    public string? ActionReasonBarText => EngineFailureText is not null || ModelPreparationFailureText is not null ? null : WithoutRepeatedStatus(ActionDisabledReason);
+    public string? ActionReasonBarText => EngineFailureText is not null || ActionDisabledReason == ModelPreparationFailureText ? null : WithoutRepeatedStatus(ActionDisabledReason);
     public string? ExportReasonBarText => EngineFailureText is not null ? null : WithoutRepeatedStatus(ExportDisabledReason);
     private string? WithoutRepeatedStatus(string? reason) => reason == Inspection?.StatusText ? null : reason;
     public string ExportWarningTitle => "書き出し済み";
@@ -94,7 +120,7 @@ public sealed class SessionsViewModel : ScreenViewModel
         if (state.Engine?.Presentation.PreparationPhase == EnginePreparationPhase.Failed) return false;
         return ShellStore.CanUseSavedSelection(state) && state.SelectedFolderID is { } folderID &&
             inspection is { SessionID: not null } && inspection.FolderID == folderID &&
-            (reprocess ? inspection.CanReprocess : inspection.CanRetryDecisions);
+            (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason) is null;
     }
 
     private bool CanExport(object? parameter) => parameter is IPathPicker && ExportDisabledReasonFor(Context.Store.State) is null;

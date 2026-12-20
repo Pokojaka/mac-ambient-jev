@@ -53,14 +53,14 @@ struct EngineProtocolEventPayloadTests {
         let sessions100 = try (0..<100).map { index in
             try makeSummary(
                 folderID: "folder-\(index)", sessionID: "session-\(index)", status: .queued, error: nil,
-                exportPath: nil, canReprocess: true, canRetryDecisions: true, canExport: true,
+                exportPath: nil, reprocessDisabledReason: nil, retryDecisionsDisabledReason: nil, exportDisabledReason: nil,
                 metadata: .readable(createdAt: Double(index), source: .microphone, audio: .available, hasTranscript: false)
             )
         }
         #expect(try EngineSessionListResult(sessions: sessions100, nextCursor: nil, previousCursor: nil).sessions.count == 100)
         let session101 = try makeSummary(
             folderID: "folder-100", sessionID: "session-100", status: .queued, error: nil,
-            exportPath: nil, canReprocess: true, canRetryDecisions: true, canExport: true,
+            exportPath: nil, reprocessDisabledReason: nil, retryDecisionsDisabledReason: nil, exportDisabledReason: nil,
             metadata: .readable(createdAt: 100, source: .microphone, audio: .available, hasTranscript: false)
         )
         #expect(throws: (any Error).self) { try EngineSessionListResult(sessions: sessions100 + [session101], nextCursor: nil, previousCursor: nil) }
@@ -116,31 +116,34 @@ struct EngineProtocolEventPayloadTests {
         )
         let summary = try makeSummary(
             folderID: "folder", sessionID: "session", status: .complete, error: nil,
-            exportPath: "/exports/folder", exportWarning: "削除できませんでした", canReprocess: true,
-            canRetryDecisions: false, canExport: true, metadata: metadata
+            exportPath: "/exports/folder", exportWarning: "削除できませんでした", reprocessDisabledReason: nil,
+            retryDecisionsDisabledReason: "保留中の判定がありません", exportDisabledReason: nil, metadata: metadata
         )
         #expect(try roundTrip(summary) == summary)
+        let summaryObject = try jsonObject(encoder().encode(summary))
+        #expect(summaryObject["reprocess_disabled_reason"] is NSNull && summaryObject["export_disabled_reason"] is NSNull)
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: "session", status: .complete, error: nil,
-                            exportPath: nil, exportWarning: "削除できませんでした", canReprocess: true,
-                            canRetryDecisions: false, canExport: true, metadata: metadata)
+                            exportPath: nil, exportWarning: "削除できませんでした", reprocessDisabledReason: nil,
+                            retryDecisionsDisabledReason: "保留中の判定がありません", exportDisabledReason: nil, metadata: metadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: "session", status: .complete, error: nil,
-                            exportPath: "/exports/folder", exportWarning: "", canReprocess: true,
-                            canRetryDecisions: false, canExport: true, metadata: metadata)
+                            exportPath: "/exports/folder", exportWarning: "", reprocessDisabledReason: nil,
+                            retryDecisionsDisabledReason: "保留中の判定がありません", exportDisabledReason: nil, metadata: metadata)
         }
     }
 
     @Test func unreadableSummariesEnforceMetadataIdentityAndActionInvariants() throws {
         let failure = try sampleFailure()
+        let unreadableReason = "保存済み録音を読み取れません"
         let unreadableMetadata = EngineSessionMetadata.unreadable(reason: "manifest is unreadable")
         let readableMetadata = EngineSessionMetadata.readable(
             createdAt: 1_700_000_000, source: .microphone, audio: .available, hasTranscript: true
         )
         let unreadable = try makeSummary(
             folderID: "stable-folder", sessionID: nil, status: .unreadable, error: failure,
-            exportPath: nil, canReprocess: false, canRetryDecisions: false, canExport: false,
+            exportPath: nil, reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
             metadata: unreadableMetadata
         )
         let object = try jsonObject(encoder().encode(unreadable))
@@ -150,7 +153,7 @@ struct EngineProtocolEventPayloadTests {
         #expect(object["export_path"] is NSNull)
         let unreadableWithKnownID = try makeSummary(
             folderID: "folder-with-known-id", sessionID: "known-id", status: .unreadable, error: failure,
-            exportPath: nil, canReprocess: false, canRetryDecisions: false, canExport: false,
+            exportPath: nil, reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
             metadata: unreadableMetadata
         )
         #expect(try roundTrip(unreadableWithKnownID) == unreadableWithKnownID)
@@ -171,37 +174,37 @@ struct EngineProtocolEventPayloadTests {
         #expect(decodingFails(EngineSessionSummary.self, from: String(decoding: try jsonData(wrongTypeSessionID), as: UTF8.self)))
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: nil, status: .unreadable, error: nil,
-                            exportPath: nil, canReprocess: false, canRetryDecisions: false, canExport: false,
+                            exportPath: nil, reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
                             metadata: unreadableMetadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: nil, status: .unreadable, error: failure,
-                            exportPath: "/exports/inapplicable", canReprocess: false, canRetryDecisions: false, canExport: false,
+                            exportPath: "/exports/inapplicable", reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
                             metadata: unreadableMetadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: nil, status: .unreadable, error: failure,
-                            exportPath: nil, canReprocess: true, canRetryDecisions: false, canExport: false,
+                            exportPath: nil, reprocessDisabledReason: nil, retryDecisionsDisabledReason: "保留中の判定がありません", exportDisabledReason: "文字起こしがないため書き出せません",
                             metadata: unreadableMetadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: nil, status: .unreadable, error: failure,
-                            exportPath: nil, canReprocess: false, canRetryDecisions: false, canExport: false,
+                            exportPath: nil, reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
                             metadata: readableMetadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: nil, status: .failed, error: failure,
-                            exportPath: nil, canReprocess: false, canRetryDecisions: false, canExport: false,
+                            exportPath: nil, reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
                             metadata: unreadableMetadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "folder", sessionID: "real-id", status: .failed, error: failure,
-                            exportPath: nil, canReprocess: false, canRetryDecisions: false, canExport: false,
+                            exportPath: nil, reprocessDisabledReason: unreadableReason, retryDecisionsDisabledReason: unreadableReason, exportDisabledReason: unreadableReason,
                             metadata: unreadableMetadata)
         }
         #expect(throws: (any Error).self) {
             try makeSummary(folderID: "", sessionID: "s", status: .queued, error: nil,
-                            exportPath: nil, canReprocess: true, canRetryDecisions: true, canExport: true,
+                            exportPath: nil, reprocessDisabledReason: nil, retryDecisionsDisabledReason: nil, exportDisabledReason: nil,
                             metadata: readableMetadata)
         }
 
@@ -211,10 +214,15 @@ struct EngineProtocolEventPayloadTests {
         var exportPathForUnreadable = object
         exportPathForUnreadable["export_path"] = "/exports/inapplicable"
         #expect(decodingFails(EngineSessionSummary.self, from: String(decoding: try jsonData(exportPathForUnreadable), as: UTF8.self)))
-        for actionKey in ["can_reprocess", "can_retry_decisions", "can_export"] {
-            var actionForUnreadable = object
-            actionForUnreadable[actionKey] = true
-            #expect(decodingFails(EngineSessionSummary.self, from: String(decoding: try jsonData(actionForUnreadable), as: UTF8.self)))
+        for reasonKey in ["reprocess_disabled_reason", "retry_decisions_disabled_reason", "export_disabled_reason"] {
+            var missingReason = object
+            missingReason.removeValue(forKey: reasonKey)
+            #expect(decodingFails(EngineSessionSummary.self, from: String(decoding: try jsonData(missingReason), as: UTF8.self)))
+            for invalidReason: Any in [NSNull(), "", 7] {
+                var invalidReasonObject = object
+                invalidReasonObject[reasonKey] = invalidReason
+                #expect(decodingFails(EngineSessionSummary.self, from: String(decoding: try jsonData(invalidReasonObject), as: UTF8.self)))
+            }
         }
         var missingExportPath = object
         missingExportPath.removeValue(forKey: "export_path")
@@ -225,7 +233,7 @@ struct EngineProtocolEventPayloadTests {
 
         let readableWithError = try makeSummary(
             folderID: "folder-with-error", sessionID: "real-id", status: .failed, error: failure,
-            exportPath: nil, canReprocess: false, canRetryDecisions: true, canExport: false,
+            exportPath: nil, reprocessDisabledReason: "保存済み録音を読み取れません", retryDecisionsDisabledReason: nil, exportDisabledReason: "文字起こしがないため書き出せません",
             metadata: readableMetadata
         )
         #expect(try roundTrip(readableWithError) == readableWithError)
@@ -255,9 +263,9 @@ private func makeSummary(
     error: EngineFailure?,
     exportPath: String?,
     exportWarning: String? = nil,
-    canReprocess: Bool,
-    canRetryDecisions: Bool,
-    canExport: Bool,
+    reprocessDisabledReason: String?,
+    retryDecisionsDisabledReason: String?,
+    exportDisabledReason: String?,
     metadata: EngineSessionMetadata
 ) throws -> EngineSessionSummary {
     try EngineSessionSummary(
@@ -270,9 +278,9 @@ private func makeSummary(
         folderPath: "/sessions/\(folderID)",
         exportPath: exportPath,
         exportWarning: exportWarning,
-        canReprocess: canReprocess,
-        canRetryDecisions: canRetryDecisions,
-        canExport: canExport,
+        reprocessDisabledReason: reprocessDisabledReason,
+        retryDecisionsDisabledReason: retryDecisionsDisabledReason,
+        exportDisabledReason: exportDisabledReason,
         metadata: metadata
     )
 }

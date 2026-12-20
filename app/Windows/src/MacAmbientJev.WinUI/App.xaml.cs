@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using MacAmbientJev.Presentation;
+using Microsoft.UI.Dispatching;
 
 namespace MacAmbientJev.WinUI;
 
@@ -8,7 +9,8 @@ public partial class App : Microsoft.UI.Xaml.Application
 {
     private readonly ShellLog _log;
     private MainWindow? _window;
-    private readonly TaskCompletionSource<MainWindow> _windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<(MainWindow Window, DispatcherQueue Dispatcher)> _windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal ShutdownRelaunch Shutdown { get; } = new();
 
     public App()
     {
@@ -36,23 +38,27 @@ public partial class App : Microsoft.UI.Xaml.Application
     internal async Task ActivateFromRedirectAsync()
     {
         // A redirected launch can arrive before OnLaunched has created the window.
-        var window = await _windowReady.Task.ConfigureAwait(false);
-        if (!window.DispatcherQueue.TryEnqueue(() =>
+        var (window, dispatcher) = await _windowReady.Task.ConfigureAwait(false);
+        if (!dispatcher.TryEnqueue(() =>
         {
             if (window.ActivateFromRedirect())
                 _log.Info("redirected activation: existing window activated");
         }))
-            // The UI dispatcher refuses work only while the app is shutting down.
-            _log.Info("redirected activation ignored because the app is shutting down");
+        {
+            if (Shutdown.TryDeferRedirect())
+                _log.Info("redirected activation requested relaunch after shutdown");
+            else
+                _log.Info("redirected activation ignored because the app is shutting down");
+        }
     }
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
         try
         {
-            _window = new MainWindow(_log);
-            _window.Activate();
-            _windowReady.SetResult(_window);
+            var window = _window = new MainWindow(_log, Shutdown);
+            window.Activate();
+            _windowReady.SetResult((window, window.DispatcherQueue));
         }
         catch (Exception exception)
         {

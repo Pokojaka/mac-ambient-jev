@@ -136,9 +136,9 @@ final class FakeEngineHandlers:
             folderPath: "/sessions/\(payload.folderID)",
             exportPath: nil,
             exportWarning: nil,
-            canReprocess: true,
-            canRetryDecisions: false,
-            canExport: true,
+            reprocessDisabledReason: nil,
+            retryDecisionsDisabledReason: "保留中の判定がありません",
+            exportDisabledReason: nil,
             metadata: .readable(
                 createdAt: 1700000000, source: .microphone, audio: .available, hasTranscript: true
             )

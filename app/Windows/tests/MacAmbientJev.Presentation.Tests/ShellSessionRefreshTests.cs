@@ -133,7 +133,7 @@ public sealed partial class ShellStoreTests
         Assert.Equal(folderID, Assert.IsType<EngineCommand.SessionInspect>(initialInspection.Command).Payload.FolderID);
         initialInspection.Complete(new EngineResult.SessionInspect(session));
         Assert.True(await selection);
-        Assert.False(store.State.SessionInspection!.CanReprocess);
+        Assert.NotNull(store.State.SessionInspection!.ReprocessDisabledReason);
         var sent = engine.SentCount;
 
         var preparingState = initial with
@@ -167,10 +167,10 @@ public sealed partial class ShellStoreTests
         await ChangedTo(store, state => state.Engine?.Revision == recoveredState.Revision);
         var refreshedInspection = await engine.NextRequestAsync();
         Assert.Equal(folderID, Assert.IsType<EngineCommand.SessionInspect>(refreshedInspection.Command).Payload.FolderID);
-        refreshedInspection.Complete(new EngineResult.SessionInspect(session with { CanReprocess = true }));
-        await ChangedTo(store, state => state.SessionInspection?.CanReprocess == true);
+        refreshedInspection.Complete(new EngineResult.SessionInspect(session with { ReprocessDisabledReason = null }));
+        await ChangedTo(store, state => state.SessionInspection?.ReprocessDisabledReason is null);
         await SelectedInspectionRefreshIdle(store);
-        Assert.True(store.State.SessionInspection!.CanReprocess);
+        Assert.Null(store.State.SessionInspection!.ReprocessDisabledReason);
     }
 
     [Fact]
@@ -208,12 +208,12 @@ public sealed partial class ShellStoreTests
         };
         EmitSessionState(engine, idle);
         await ChangedTo(store, state => state.Engine?.Revision == idle.Revision);
-        firstRefresh.Complete(new EngineResult.SessionInspect(session with { CanReprocess = true }));
+        firstRefresh.Complete(new EngineResult.SessionInspect(session with { ReprocessDisabledReason = null }));
         var followup = await engine.NextRequestAsync();
         Assert.Equal(folderID, Assert.IsType<EngineCommand.SessionInspect>(followup.Command).Payload.FolderID);
-        followup.Complete(new EngineResult.SessionInspect(session with { CanReprocess = true }));
+        followup.Complete(new EngineResult.SessionInspect(session with { ReprocessDisabledReason = null }));
         await SelectedInspectionRefreshIdle(store);
-        Assert.True(store.State.SessionInspection!.CanReprocess);
+        Assert.Null(store.State.SessionInspection!.ReprocessDisabledReason);
         Assert.Equal(EnginePreparationPhase.Idle, store.State.Engine!.Presentation.PreparationPhase);
     }
 
@@ -222,7 +222,7 @@ public sealed partial class ShellStoreTests
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         const string folderID = "export-refresh-folder", sessionID = "export-refresh-session";
-        var summary = WithoutTranscript(Readable(folderID, sessionID, false, false, "書き出し可能") with { CanExport = true });
+        var summary = WithoutTranscript(Readable(folderID, sessionID, false, false, "書き出し可能") with { ExportDisabledReason = null });
         var selection = store.SelectSavedSessionAsync(summary);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(summary));
         Assert.True(await selection);
@@ -256,7 +256,7 @@ public sealed partial class ShellStoreTests
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         const string folderID = "export-then-reprocess-folder", sessionID = "export-then-reprocess-session";
-        var summary = WithoutTranscript(Readable(folderID, sessionID, true, false, "操作可能") with { CanExport = true });
+        var summary = WithoutTranscript(Readable(folderID, sessionID, true, false, "操作可能") with { ExportDisabledReason = null });
         var selection = store.SelectSavedSessionAsync(summary);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(summary));
         Assert.True(await selection);
@@ -298,7 +298,7 @@ public sealed partial class ShellStoreTests
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         const string folderID = "queued-export-folder", sessionID = "queued-export-session";
-        var summary = WithoutTranscript(Readable(folderID, sessionID, false, false, "書き出し可能") with { CanExport = true });
+        var summary = WithoutTranscript(Readable(folderID, sessionID, false, false, "書き出し可能") with { ExportDisabledReason = null });
         var selection = store.SelectSavedSessionAsync(summary);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(summary));
         Assert.True(await selection);
@@ -458,12 +458,12 @@ public sealed partial class ShellStoreTests
         await ChangedTo(store, state => state.Engine?.Revision == new EngineID(2));
         var refreshed = await engine.NextRequestAsync();
         Assert.Equal(folderID, Assert.IsType<EngineCommand.SessionInspect>(refreshed.Command).Payload.FolderID);
-        refreshed.Complete(new EngineResult.SessionInspect(session with { CanReprocess = true }));
+        refreshed.Complete(new EngineResult.SessionInspect(session with { ReprocessDisabledReason = null }));
         await SelectedInspectionRefreshIdle(store);
 
         Assert.Equal(inspectionsBefore + 1, engine.SessionInspectSentCount);
         Assert.Equal(failures, store.State.Engine!.Failures);
-        Assert.True(store.State.SessionInspection!.CanReprocess);
+        Assert.Null(store.State.SessionInspection!.ReprocessDisabledReason);
     }
 
     [Fact]

@@ -22,15 +22,18 @@ public sealed partial class MainWindow : Window
     /// The shell waits longer than the engine's own shutdown pause (30 s) before offering a forced exit.
     private static readonly TimeSpan EngineCloseWait = TimeSpan.FromSeconds(60);
     private readonly ShellLog _log;
-    private bool _closeStarted, _allowFinalClose;
+    private readonly ShutdownRelaunch _shutdown;
+    private bool _allowFinalClose;
+    private bool CloseStarted => _shutdown.IsClosing;
     private bool _deviceLostDialogInFlight, _focusDeviceSelector;
     private DeviceLostNotice? _flashedDeviceLostNotice; private ContentDialog? _deviceLostDialog;
     private ShellNotice? _windowFailure;
     private Flyout? _rowDetailsFlyout;
 
-    public MainWindow(ShellLog log)
+    public MainWindow(ShellLog log, ShutdownRelaunch shutdown)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        _shutdown = shutdown ?? throw new ArgumentNullException(nameof(shutdown));
         Application.Current.Resources.Add("VisibilityConverter", new VisibilityConverter());
         InitializeComponent();
         _log.WriteFailed += OnLogWriteFailed;
@@ -59,9 +62,9 @@ public sealed partial class MainWindow : Window
 
     internal bool ActivateFromRedirect()
     {
-        if (_closeStarted)
+        if (_shutdown.TryDeferRedirect())
         {
-            _log.Info("redirected activation ignored because the app is closing");
+            _log.Info("redirected activation requested relaunch after shutdown");
             return false;
         }
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
@@ -109,7 +112,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowDeviceLostNoticeAsync()
     {
-        if (_closeStarted || !Root.IsLoaded || _store is not { } store) return;
+        if (CloseStarted || !Root.IsLoaded || _store is not { } store) return;
         var notice = store.State.DeviceLostNotice;
         if (notice is null) return;
         if (!ReferenceEquals(_flashedDeviceLostNotice, notice))
@@ -127,11 +130,11 @@ public sealed partial class MainWindow : Window
                 Content = notice.Message + "\n\nここまでの録音は保存されています。",
                 PrimaryButtonText = "デバイスを選んで新しく録音", CloseButtonText = "閉じる", DefaultButton = ContentDialogButton.Close
             };
-            _deviceLostDialog = dialog; if (await dialog.ShowAsync() == ContentDialogResult.Primary && !_closeStarted)
+            _deviceLostDialog = dialog; if (await dialog.ShowAsync() == ContentDialogResult.Primary && !CloseStarted)
             {
                 var live = _live ?? throw new InvalidOperationException("録音画面を利用できません。");
                 await store.ReloadDevicesAsync(live.SelectedSource ?? throw new InvalidOperationException("録音元が選択されていません。"));
-                if (!_closeStarted)
+                if (!CloseStarted)
                 {
                     _focusDeviceSelector = true; (_context ?? throw new InvalidOperationException("設定コンテキストを利用できません。")).RequestRefresh();
                 }
@@ -140,13 +143,13 @@ public sealed partial class MainWindow : Window
         catch (Exception exception) { ShowFailure(WindowFailureStage.Other, exception, _client?.Failure); }
         finally
         {
-            if (!_closeStarted)
+            if (!CloseStarted)
             {
                 try { await store.DismissDeviceLostNoticeAsync(notice); }
                 catch (Exception exception) { ShowFailure(WindowFailureStage.Other, exception, _client?.Failure); }
             }
             _deviceLostDialog = null; _deviceLostDialogInFlight = false; RefreshSettingsButton();
-            try { if (!_closeStarted) (_context ?? throw new InvalidOperationException("設定コンテキストを利用できません。")).RequestRefresh(); }
+            try { if (!CloseStarted) (_context ?? throw new InvalidOperationException("設定コンテキストを利用できません。")).RequestRefresh(); }
             catch (Exception exception) { ShowFailure(WindowFailureStage.Other, exception, _client?.Failure); }
         }
     }
@@ -154,13 +157,13 @@ public sealed partial class MainWindow : Window
     private async void OnRootLoaded(object sender, RoutedEventArgs args)
     {
         Root.Loaded -= OnRootLoaded;
-        if (_closeStarted) return;
+        if (CloseStarted) return;
         try
         {
             if (_store is not { } store || _live is not { } live) return;
             await store.Initialization;
-            if (_closeStarted) return;
-            SavedSessionsButton.IsEnabled = !_closeStarted && _store?.State.Phase == ShellPhase.Running;
+            if (CloseStarted) return;
+            SavedSessionsButton.IsEnabled = !CloseStarted && _store?.State.Phase == ShellPhase.Running;
             RefreshSettingsButton();
             if (live.RefreshDevices.CanExecute(null)) live.RefreshDevices.Execute(null);
             await ShowDeviceLostNoticeAsync();
@@ -187,7 +190,7 @@ public sealed partial class MainWindow : Window
         try
         {
             flyout = sender as Flyout ?? throw new InvalidOperationException("The row details flyout is unavailable.");
-            if (_closeStarted) { flyout.Hide(); return; }
+            if (CloseStarted) { flyout.Hide(); return; }
             var button = flyout.Target as Button ?? throw new InvalidOperationException("The row details flyout target is not a button.");
             var grid = flyout.Content as Grid ?? throw new InvalidOperationException("The row details flyout content is not a grid.");
             if (grid.Children.Count != 2 || grid.Children[0] is not ProgressRing ring || grid.Children[1] is not TextBlock caption)
@@ -203,7 +206,7 @@ public sealed partial class MainWindow : Window
             }
             flyout.Closed += OnClosed;
             var details = await (_live ?? throw new InvalidOperationException("The live view model is unavailable.")).ReadRowDetailsAsync(row.RowID);
-            if (_closeStarted || closed || !ReferenceEquals(_rowDetailsFlyout, flyout) || !flyout.IsOpen) return;
+            if (CloseStarted || closed || !ReferenceEquals(_rowDetailsFlyout, flyout) || !flyout.IsOpen) return;
             if (!ReferenceEquals(button.DataContext, row)) { flyout.Hide(); return; }
             switch (details)
             {
@@ -215,8 +218,8 @@ public sealed partial class MainWindow : Window
                 default: throw new InvalidOperationException("The row details request returned an unexpected outcome.");
             }
         }
-        catch (OperationCanceledException) when (_closeStarted || closed) { }
-        catch (ObjectDisposedException) when (_closeStarted || closed) { }
+        catch (OperationCanceledException) when (CloseStarted || closed) { }
+        catch (ObjectDisposedException) when (CloseStarted || closed) { }
         catch (Exception exception)
         {
             if (!closed && flyout is { IsOpen: true }) flyout.Hide();
@@ -247,9 +250,9 @@ public sealed partial class MainWindow : Window
     {
         RefreshNotices();
         _scroll?.Refresh();
-        SavedSessionsButton.IsEnabled = !_closeStarted && _store?.State.Phase == ShellPhase.Running;
+        SavedSessionsButton.IsEnabled = !CloseStarted && _store?.State.Phase == ShellPhase.Running;
         RefreshSettingsButton();
-        if (!_closeStarted && _focusDeviceSelector && DeviceSelector.IsEnabled && _context is { } context &&
+        if (!CloseStarted && _focusDeviceSelector && DeviceSelector.IsEnabled && _context is { } context &&
             !context.State.IsPending(EngineCommandName.DevicesList))
         {
             _focusDeviceSelector = false;
@@ -261,7 +264,7 @@ public sealed partial class MainWindow : Window
 
     private void RestoreSettingsFocus()
     {
-        if (_closeStarted || !SettingsButton.IsEnabled) return;
+        if (CloseStarted || !SettingsButton.IsEnabled) return;
         if (SettingsButton.IsInOverflow && !Toolbar.IsOpen)
         {
             Toolbar.IsOpen = true;
@@ -274,7 +277,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnSavedSessionsClick(object sender, RoutedEventArgs args)
     {
-        if (_closeStarted) return;
+        if (CloseStarted) return;
         try
         {
             if (_savedSessionsWindow is { } existingWindow)
@@ -314,7 +317,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private SettingsViewModel? SettingsToOpen => !_closeStarted && _settingsDialog is null && !_deviceLostDialogInFlight &&
+    private SettingsViewModel? SettingsToOpen => !CloseStarted && _settingsDialog is null && !_deviceLostDialogInFlight &&
         _settings is { CanOpenSettings: true } settings ? settings : null;
 
     private void RefreshSettingsButton() => SettingsButton.IsEnabled = SettingsToOpen is not null;
@@ -349,8 +352,8 @@ public sealed partial class MainWindow : Window
     {
         if (_allowFinalClose) return;
         args.Cancel = true;
-        if (_closeStarted) return;
-        _closeStarted = true; Root.IsHitTestVisible = false;
+        if (CloseStarted) return;
+        _shutdown.BeginClose(); Root.IsHitTestVisible = false;
         _log.Info("shutdown started");
         Toolbar.IsEnabled = false; SavedSessionsButton.IsEnabled = false; ReturnToLatestButton.IsEnabled = false;
         ReadFromStartButton.IsEnabled = false; PreviousPageButton.IsEnabled = false; NextPageButton.IsEnabled = false;
@@ -365,35 +368,41 @@ public sealed partial class MainWindow : Window
 
     private async Task ShutDownAsync()
     {
+        bool cleanupSucceeded = true;
+        void ReportCleanupFailure(Exception exception)
+        {
+            cleanupSucceeded = false;
+            ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure);
+        }
         if (_rowDetailsFlyout is { } rowDetailsFlyout)
-        { try { rowDetailsFlyout.Hide(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); } }
-        if (_deviceLostDialog is { } deviceLostDialog) { try { deviceLostDialog.Hide(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); } }
+        { try { rowDetailsFlyout.Hide(); } catch (Exception exception) { ReportCleanupFailure(exception); } }
+        if (_deviceLostDialog is { } deviceLostDialog) { try { deviceLostDialog.Hide(); } catch (Exception exception) { ReportCleanupFailure(exception); } }
         if (_settingsDialog is { } settingsDialog)
-        { try { settingsDialog.Hide(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); } finally { settingsDialog.Dispose(); _settingsDialog = null; } }
+        { try { settingsDialog.Hide(); } catch (Exception exception) { ReportCleanupFailure(exception); } finally { settingsDialog.Dispose(); _settingsDialog = null; } }
         if (_savedSessionsWindow is { } savedSessionsWindow)
-        { try { savedSessionsWindow.Close(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); } }
+        { try { savedSessionsWindow.Close(); } catch (Exception exception) { ReportCleanupFailure(exception); } }
         if (_scroll is not null)
-        { try { _scroll.Dispose(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); } _scroll = null; }
+        { try { _scroll.Dispose(); } catch (Exception exception) { ReportCleanupFailure(exception); } _scroll = null; }
         if (_context is { } context)
         {
             context.Refreshed -= OnContextRefreshed;
-            try { context.Dispose(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); }
+            try { context.Dispose(); } catch (Exception exception) { ReportCleanupFailure(exception); }
             _context = null;
         }
         if (_store is { } store)
-        { try { await store.DisposeAsync(); } catch (Exception exception) { ShowFailure(WindowFailureStage.EngineShutdown, exception, _client?.Failure); } }
-        if (_client is not { } client) { FinalClose(); return; }
+        { try { await store.DisposeAsync(); } catch (Exception exception) { ReportCleanupFailure(exception); } }
+        if (_client is not { } client) { FinalClose(cleanupSucceeded); return; }
         Task closeTask;
         try { closeTask = client.CloseAsync(); }
         catch (Exception exception)
         {
             ShowFailure(WindowFailureStage.EngineShutdown, exception, client.Failure);
-            await ResolveCloseFailureAsync(client, Task.FromException(exception)); return;
+            await ResolveCloseFailureAsync(client, Task.FromException(exception), false); return;
         }
-        await ResolveCloseFailureAsync(client, closeTask);
+        await ResolveCloseFailureAsync(client, closeTask, cleanupSucceeded);
     }
 
-    private async Task ResolveCloseFailureAsync(EngineProcessClient client, Task closeTask)
+    private async Task ResolveCloseFailureAsync(EngineProcessClient client, Task closeTask, bool cleanupSucceeded)
     {
         while (true)
         {
@@ -401,11 +410,11 @@ public sealed partial class MainWindow : Window
             {
                 _log.Info($"window closed after engine had already exited (exit code {exitCode})");
                 _ = closeTask.ContinueWith(task => _log.Error("engine close failed after exit: " + task.Exception), TaskContinuationOptions.OnlyOnFaulted);
-                FinalClose();
+                FinalClose(cleanupSucceeded && closeTask.IsCompletedSuccessfully);
                 return;
             }
 
-            try { await closeTask.WaitAsync(EngineCloseWait); FinalClose(); return; }
+            try { await closeTask.WaitAsync(EngineCloseWait); FinalClose(cleanupSucceeded); return; }
             catch (Exception) when (client.ProcessExitCode is int)
             {
                 continue;
@@ -432,11 +441,11 @@ public sealed partial class MainWindow : Window
                         ShowFailure(WindowFailureStage.EngineShutdown, forceKillFailure, client.Failure);
                         continue;
                     }
-                    FinalClose(); return;
+                    FinalClose(false); return;
                 }
                 if (closeTask.IsCompleted)
                 {
-                    try { await client.Completion.WaitAsync(EngineCloseWait); FinalClose(); return; }
+                    try { await client.Completion.WaitAsync(EngineCloseWait); FinalClose(cleanupSucceeded && closeTask.IsCompletedSuccessfully); return; }
                     catch (Exception waitFailure) { ShowFailure(WindowFailureStage.EngineShutdown, waitFailure, client.Failure); }
                 }
             }
@@ -445,17 +454,18 @@ public sealed partial class MainWindow : Window
 
     private void RestoreWindowAfterCloseFailure()
     {
-        _closeStarted = false;
+        _shutdown.CancelClose();
         Root.IsHitTestVisible = true;
         ClosingStatus.Visibility = Visibility.Collapsed;
     }
 
-    private void FinalClose()
+    private void FinalClose(bool completedNormally)
     {
         _log.Info("shutdown finished");
         _allowFinalClose = true;
         if (_appWindow is not null) _appWindow.Closing -= OnAppWindowClosing;
         Close();
+        _shutdown.CompleteClose(completedNormally);
     }
 }
 

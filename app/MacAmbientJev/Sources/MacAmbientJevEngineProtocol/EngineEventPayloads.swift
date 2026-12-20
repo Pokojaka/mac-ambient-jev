@@ -824,9 +824,9 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
     public let folderPath: String
     @EngineNullable public private(set) var exportPath: String?
     @EngineNullable public private(set) var exportWarning: String?
-    public let canReprocess: Bool
-    public let canRetryDecisions: Bool
-    public let canExport: Bool
+    @EngineNullable public private(set) var reprocessDisabledReason: String?
+    @EngineNullable public private(set) var retryDecisionsDisabledReason: String?
+    @EngineNullable public private(set) var exportDisabledReason: String?
     public let metadata: EngineSessionMetadata
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -839,9 +839,9 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         case folderPath = "folder_path"
         case exportPath = "export_path"
         case exportWarning = "export_warning"
-        case canReprocess = "can_reprocess"
-        case canRetryDecisions = "can_retry_decisions"
-        case canExport = "can_export"
+        case reprocessDisabledReason = "reprocess_disabled_reason"
+        case retryDecisionsDisabledReason = "retry_decisions_disabled_reason"
+        case exportDisabledReason = "export_disabled_reason"
         case metadata
     }
 
@@ -855,9 +855,9 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         folderPath: String,
         exportPath: String?,
         exportWarning: String?,
-        canReprocess: Bool,
-        canRetryDecisions: Bool,
-        canExport: Bool,
+        reprocessDisabledReason: String?,
+        retryDecisionsDisabledReason: String?,
+        exportDisabledReason: String?,
         metadata: EngineSessionMetadata
     ) throws {
         try enginePayloadRequireNonempty(folderID, "folder_id")
@@ -870,11 +870,14 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
             try enginePayloadRequireNonempty(exportWarning, "export_warning")
             try enginePayloadRequire(exportPath != nil, "export_warning requires export_path")
         }
+        if let reprocessDisabledReason { try enginePayloadRequireNonempty(reprocessDisabledReason, "reprocess_disabled_reason") }
+        if let retryDecisionsDisabledReason { try enginePayloadRequireNonempty(retryDecisionsDisabledReason, "retry_decisions_disabled_reason") }
+        if let exportDisabledReason { try enginePayloadRequireNonempty(exportDisabledReason, "export_disabled_reason") }
         try metadata.validate()
         if status == .unreadable {
             try enginePayloadRequire(error != nil, "unreadable session requires error")
             try enginePayloadRequire(exportPath == nil, "unreadable session must not have export_path")
-            try enginePayloadRequire(!canReprocess && !canRetryDecisions && !canExport, "unreadable session must not allow actions")
+            try enginePayloadRequire(reprocessDisabledReason != nil && retryDecisionsDisabledReason != nil && exportDisabledReason != nil, "unreadable session must not allow actions")
             guard case .unreadable = metadata else {
                 throw EngineProtocolError.invalidJSON("unreadable session requires unreadable metadata")
             }
@@ -893,9 +896,9 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         self.folderPath = folderPath
         _exportPath = EngineNullable(wrappedValue: exportPath)
         _exportWarning = EngineNullable(wrappedValue: exportWarning)
-        self.canReprocess = canReprocess
-        self.canRetryDecisions = canRetryDecisions
-        self.canExport = canExport
+        _reprocessDisabledReason = EngineNullable(wrappedValue: reprocessDisabledReason)
+        _retryDecisionsDisabledReason = EngineNullable(wrappedValue: retryDecisionsDisabledReason)
+        _exportDisabledReason = EngineNullable(wrappedValue: exportDisabledReason)
         self.metadata = metadata
     }
 
@@ -911,9 +914,9 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
             folderPath: container.decode(String.self, forKey: .folderPath),
             exportPath: container.decode(EngineNullable<String>.self, forKey: .exportPath).wrappedValue,
             exportWarning: container.decode(EngineNullable<String>.self, forKey: .exportWarning).wrappedValue,
-            canReprocess: container.decode(Bool.self, forKey: .canReprocess),
-            canRetryDecisions: container.decode(Bool.self, forKey: .canRetryDecisions),
-            canExport: container.decode(Bool.self, forKey: .canExport),
+            reprocessDisabledReason: container.decode(EngineNullable<String>.self, forKey: .reprocessDisabledReason).wrappedValue,
+            retryDecisionsDisabledReason: container.decode(EngineNullable<String>.self, forKey: .retryDecisionsDisabledReason).wrappedValue,
+            exportDisabledReason: container.decode(EngineNullable<String>.self, forKey: .exportDisabledReason).wrappedValue,
             metadata: container.decode(EngineSessionMetadata.self, forKey: .metadata)
         )
     }
@@ -922,7 +925,7 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         try metadata.validate()
         if status == .unreadable {
             try enginePayloadRequire(exportPath == nil, "unreadable session must not have export_path")
-            try enginePayloadRequire(!canReprocess && !canRetryDecisions && !canExport, "unreadable session must not allow actions")
+            try enginePayloadRequire(reprocessDisabledReason != nil && retryDecisionsDisabledReason != nil && exportDisabledReason != nil, "unreadable session must not allow actions")
             guard case .unreadable = metadata else {
                 throw EngineProtocolError.invalidJSON("unreadable session requires unreadable metadata")
             }
@@ -941,9 +944,9 @@ public struct EngineSessionSummary: Codable, Equatable, Sendable {
         try container.encode(folderPath, forKey: .folderPath)
         try container.encode(_exportPath, forKey: .exportPath)
         try container.encode(_exportWarning, forKey: .exportWarning)
-        try container.encode(canReprocess, forKey: .canReprocess)
-        try container.encode(canRetryDecisions, forKey: .canRetryDecisions)
-        try container.encode(canExport, forKey: .canExport)
+        try container.encode(_reprocessDisabledReason, forKey: .reprocessDisabledReason)
+        try container.encode(_retryDecisionsDisabledReason, forKey: .retryDecisionsDisabledReason)
+        try container.encode(_exportDisabledReason, forKey: .exportDisabledReason)
         try container.encode(metadata, forKey: .metadata)
     }
 }

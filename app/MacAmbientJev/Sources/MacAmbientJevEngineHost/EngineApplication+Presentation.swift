@@ -21,6 +21,8 @@ struct EnginePresentation {
 }
 
 extension EngineApplicationCore {
+    static let failedPreparationGuide = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。"
+
     func presentationState() throws -> EnginePresentationState {
         let isRecording = recording.phase == .recording
         let silenceWarningText: String?
@@ -60,14 +62,13 @@ extension EngineApplicationCore {
         }
 
         let preparationStopped = presentation.preparationPhase == .failed && automaticPreparationFailed
-        let failedPreparationGuide = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。"
         let processingStatusText = preparationStopped
             && presentation.processingStatusText == ModelPreparationStatus.waitingForModelsText
-            ? failedPreparationGuide : presentation.processingStatusText
+            ? Self.failedPreparationGuide : presentation.processingStatusText
         let recoveryStatusText = preparationStopped
             && presentation.recoveringStatusText != nil
             && presentation.recoveryStatusText == presentation.recoveringStatusText
-            ? failedPreparationGuide : presentation.recoveryStatusText
+            ? Self.failedPreparationGuide : presentation.recoveryStatusText
 
         return try EnginePresentationState(
             recordingStatusText: presentation.recordingStatusText,

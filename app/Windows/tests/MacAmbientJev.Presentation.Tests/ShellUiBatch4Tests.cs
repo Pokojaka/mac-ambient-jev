@@ -12,7 +12,7 @@ public sealed partial class ShellStoreTests
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
-        var inspection = WithoutTranscript(Readable("folder", "session", false, false, "保存済み音声がありません"));
+        var inspection = WithoutTranscript(Readable("folder", "session", false, false, "保存済み音声がありません") with { ReprocessDisabledReason = "保存済み音声がありません", RetryDecisionsDisabledReason = "保存済み音声がありません", ExportDisabledReason = "保存済み音声がありません" });
         var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync();
         request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
         Assert.Equal("保存済み音声がありません", vm.ExportDisabledReason);
@@ -23,7 +23,7 @@ public sealed partial class ShellStoreTests
         var unconfirmedClock = new ManualClock(); await using var unconfirmedStore = await Start(unconfirmedEngine, unconfirmedClock);
         var unconfirmedDispatcher = new TestDispatcher(); using var unconfirmedContext = new ShellUiContext(unconfirmedStore, unconfirmedDispatcher, unconfirmedClock);
         var unconfirmedVm = new SessionsViewModel(unconfirmedContext, new TestFolderRevealer());
-        var other = WithoutTranscript(Readable("folder-2", "session-2", false, false, "準備完了") with { CanExport = true });
+        var other = WithoutTranscript(Readable("folder-2", "session-2", false, false, "準備完了") with { ExportDisabledReason = null });
         var otherInspect = unconfirmedStore.SelectSavedSessionAsync(other); var otherRequest = await unconfirmedEngine.NextRequestAsync();
         otherRequest.Complete(new EngineResult.SessionInspect(other)); await otherInspect; await RenderAsync(unconfirmedDispatcher, unconfirmedClock);
         Assert.Equal("設定を保存してから書き出してください。", unconfirmedVm.ExportReasonBarText);

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -39,6 +40,13 @@ internal static class Program
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
             appReady.SetResult(new App());
         });
+        if (appReady.Task.GetAwaiter().GetResult().Shutdown.TakeRelaunchRequest())
+        {
+            var executable = Environment.ProcessPath ?? throw new InvalidOperationException("実行ファイルのパスを取得できません。");
+            current.UnregisterKey();
+            using var process = Process.Start(new ProcessStartInfo(executable) { UseShellExecute = false })
+                ?? throw new InvalidOperationException("再起動プロセスを開始できません。");
+        }
         GC.KeepAlive(current);
     }
 

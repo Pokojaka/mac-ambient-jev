@@ -161,9 +161,9 @@ private func replacingDisplayName(
         folderPath: summary.folderPath,
         exportPath: summary.exportPath,
         exportWarning: summary.exportWarning,
-        canReprocess: summary.canReprocess,
-        canRetryDecisions: summary.canRetryDecisions,
-        canExport: summary.canExport,
+        reprocessDisabledReason: summary.reprocessDisabledReason,
+        retryDecisionsDisabledReason: summary.retryDecisionsDisabledReason,
+        exportDisabledReason: summary.exportDisabledReason,
         metadata: summary.metadata
     )
 }
@@ -183,9 +183,9 @@ private func makeSummaries(count: Int, repeatedTextCount: Int) throws -> [Engine
             folderPath: "/sessions/\(variant)/folder-\(index)",
             exportPath: nil,
             exportWarning: nil,
-            canReprocess: true,
-            canRetryDecisions: true,
-            canExport: true,
+            reprocessDisabledReason: nil,
+            retryDecisionsDisabledReason: nil,
+            exportDisabledReason: nil,
             metadata: .readable(
                 createdAt: 1_700_000_000.0 + Double(index),
                 source: .microphone,

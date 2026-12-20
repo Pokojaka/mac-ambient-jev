@@ -56,7 +56,7 @@ import MacAmbientJevTestSupport
         let expected = "録音の FLAC 化が終わっていないため書き出せません"
         #expect(summary.status == .complete)
         #expect(summary.statusText.contains(expected))
-        #expect(!summary.canExport)
+        #expect(summary.exportDisabledReason == expected)
 
         let destination = root.appending(path: "pcm-export", directoryHint: .isDirectory)
         let payload = try EngineExportPayload(sessionID: started.sessionID, destinationPath: destination.path)
