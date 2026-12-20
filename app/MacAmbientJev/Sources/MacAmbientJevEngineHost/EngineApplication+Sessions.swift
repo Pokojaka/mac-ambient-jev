@@ -164,6 +164,7 @@ extension EngineApplicationCore: EngineSessionHandling {
             var exportState = savedSessionOperations.exports[sessionID]
             var exportPath: String?
             var exportWarning: String?
+            var exportProbeFailure: String?
             if case .exported(let result)? = exportState {
                 exportPath = result.folder.path
                 exportWarning = result.warning?.localizedDescription
@@ -183,14 +184,18 @@ extension EngineApplicationCore: EngineSessionHandling {
                         exportPath = folder.path
                     }
                 } catch {
-                    savedSessionOperations.recordExistingExport(
-                        .failed("書き出し先を確認できません: \(error.localizedDescription)"), sessionID: sessionID
-                    )
+                    exportProbeFailure = "書き出し先を確認できません: \(error.localizedDescription)"
                 }
             }
             exportState = savedSessionOperations.exports[sessionID]
             let exportError: EngineFailure?
+            let exportFailureMessage: String?
             if case let .failed(message)? = exportState {
+                exportFailureMessage = message
+            } else {
+                exportFailureMessage = exportProbeFailure
+            }
+            if let message = exportFailureMessage {
                 exportError = EngineFailures.failure(
                     code: .exportFailure,
                     message: message,
@@ -470,6 +475,7 @@ extension EngineApplicationCore: EngineSessionHandling {
         let requestID: UUID
         do {
             requestID = try processingCoordinator.enqueueReprocess(sessionID: sessionID)
+            savedSessionOperations.forgetExport(sessionID: sessionID)
         } catch let error as SessionProcessingAdmissionError {
             guard case .busy(let message) = error else { throw error }
             throw EngineFailures.commandError(
@@ -506,7 +512,9 @@ extension EngineApplicationCore: EngineSessionHandling {
             .flatMap { SessionRecoveryPlan($0.action).decisionRetryRequest(sessionID: sessionID) }
             .map { [$0] } ?? []
         try requireDecisionRetryAdmissible(sessionID: sessionID)
+        if let error = modelPreparationError(sessionID: sessionID) { throw error }
         guard !requests.isEmpty else { return payload }
+        savedSessionOperations.forgetExport(sessionID: sessionID)
         for request in requests {
             completions.register(requestID: request.requestID)
         }

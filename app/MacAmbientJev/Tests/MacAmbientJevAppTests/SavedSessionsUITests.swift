@@ -59,6 +59,22 @@ private func exportableSession(status: SavedSessionProcessingStatus) -> SavedSes
     #expect(state.sessionExports[id] == nil)
 }
 
+@MainActor
+@Test func beginningADecisionRetryForgetsTheSessionsExportState() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, _) = try makeState(root: root)
+    let id = UUID()
+    let export = SessionExportState.exported(SessionExportResult(folder: root.appending(path: "export"), warning: nil))
+    state.savedSessionOperations.recordExistingExport(export, sessionID: id)
+
+    state.processingDidChange(.began(ProcessingQueueItemSummary(
+        requestID: UUID(), sessionID: id, kind: .decisionRetry, holdReason: nil
+    )))
+
+    #expect(state.sessionExports[id] == nil)
+}
+
 @Test(arguments: [
     SavedSessionProcessingStatus.notProcessed, .running, .paused, .failed("x"), .failed(nil),
 ])

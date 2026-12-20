@@ -300,7 +300,9 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
             showWaitingForModels(sessionID: item.sessionID)
         case .began(let item):
             processingState = .running
-            if item.kind != .decisionRetry {
+            if item.kind == .decisionRetry {
+                savedSessionOperations.forgetExport(sessionID: item.sessionID)
+            } else {
                 processingSessionID = item.sessionID
             }
         case .liveFailed(let failure):

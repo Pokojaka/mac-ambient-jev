@@ -499,7 +499,7 @@ extension EngineApplicationCore: LiveTranscriptionEffects {
     }
 
     func awaitModelPreparation() async {
-        await preparationTask?.value
+        _ = await preparationTask?.result
     }
 
     func isCurrentRecording(_ sessionID: UUID) -> Bool {

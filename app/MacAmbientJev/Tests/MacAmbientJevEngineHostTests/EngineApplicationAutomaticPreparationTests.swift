@@ -476,6 +476,28 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         _ = try await h.shutdown()
     }
 
+    @Test func explicitModelsPrepareIsCancelledAndAwaitedByShutdown() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let h = try await started(root, failingPrepare: true)
+        await h.awaitModels()
+        #expect(h.inference.prepareExits.count("prepare") == 1)
+
+        // A native model load that returns only once it is cancelled.
+        h.inference.failPrepare(with: nil)
+        await h.inference.prepareGate.arm()
+        let prepare = Task { try await h.call("models.prepare") }
+        await h.inference.prepareGate.waitUntilSuspended()
+        #expect(h.app.core.isPreparingModels)
+        #expect(h.app.core.preparationTask != nil)
+
+        #expect(try await h.shutdown() == .shutdownRequested)
+        #expect(h.inference.prepareExits.count("prepare") == 2)
+        #expect(!h.app.core.isPreparingModels)
+        #expect(h.app.core.preparationTask == nil)
+        _ = try? await prepare.value
+    }
+
     @Test func changingTheModelProfilePreparesTheNewSettingsByItself() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
