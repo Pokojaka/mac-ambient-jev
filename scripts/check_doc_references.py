@@ -33,6 +33,7 @@ CLI_SOURCES = {
     )
 }
 CLI_SOURCES.update({
+    "MacAmbientJevReadSessions": (f"{SWIFT_SOURCES}/MacAmbientJevReadSessions/ReadSessionsCommand.swift",),
     'MacAmbientJevTranscribeFile': (f'{SWIFT_SOURCES}/MacAmbientJevTranscribeFile/TranscribeFileCommand.swift',),
     "MacAmbientJevMeasureLiveLatency": (
         f"{SWIFT_SOURCES}/MacAmbientJevMeasureLiveLatency/MeasureLiveLatencyCommand.swift",

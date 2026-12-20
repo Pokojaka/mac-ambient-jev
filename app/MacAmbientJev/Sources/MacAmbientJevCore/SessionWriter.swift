@@ -64,6 +64,19 @@ public actor SessionWriter: DecisionEventWriting {
     public static func readDurableLog(eventsURL: URL) throws -> Data {
         let handle = try lockedHandle(eventsURL, writable: false)
         defer { try? handle.close() }
+        return try validatedLog(handle)
+    }
+
+    /// Reads the log without taking the writer's file lock, for readers that must never delay or block
+    /// the app or engine. An append that is still in flight leaves an incomplete last line, which is an
+    /// error exactly as in `readDurableLog`; the bytes are never trimmed or completed.
+    public static func readLogWithoutLock(eventsURL: URL) throws -> Data {
+        let handle = try SessionFileAccess.openHandle(eventsURL, relativeTo: eventsURL.deletingLastPathComponent())
+        defer { try? handle.close() }
+        return try validatedLog(handle)
+    }
+
+    private static func validatedLog(_ handle: FileHandle) throws -> Data {
         try handle.seek(toOffset: 0)
         let data = try handle.readToEnd() ?? Data()
         let recovered = try SessionRecovery.recoverJSONL(data)

@@ -14,6 +14,23 @@ func sessionDirectoryLivesUnderApplicationSupport() {
 }
 
 @Test
+func installedAppSessionsRootIsTheSandboxContainerOnMacAndTheSessionsRootElsewhere() {
+    let library = URL(fileURLWithPath: "/Users/someone/Library")
+    let paths = AppPaths(
+        applicationSupportURL: library.appending(path: "Application Support", directoryHint: .isDirectory),
+        cacheURL: library.appending(path: "Caches", directoryHint: .isDirectory),
+        sessionsRootOverride: nil
+    )
+
+    #if os(macOS)
+    #expect(paths.installedAppSessionsRoot.path
+        == "/Users/someone/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions")
+    #else
+    #expect(paths.installedAppSessionsRoot == paths.sessionsRoot)
+    #endif
+}
+
+@Test
 func sessionsRootPolicyRejectsProtectedOverlapsAndSymlinkAliases() throws {
     let fileManager = FileManager.default
     let home = fileManager.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

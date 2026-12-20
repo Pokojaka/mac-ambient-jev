@@ -143,11 +143,31 @@ public enum SavedSessionSummary: Sendable, Equatable, Identifiable {
     public var canReprocess: Bool { audioSource != nil }
 }
 
+/// The published transcript of one saved session, read from a single snapshot of its event log.
+public struct SavedSessionTranscript: Sendable, Equatable {
+    public let summary: SavedSessionSummary
+    /// The rows the screen and `transcript.txt` show. Empty unless the summary is readable.
+    public let rows: [LiveTranscriptRow]
+}
+
 public struct SavedSessionCatalog {
     private let fileManager: FileManager
+    private let logAccess: EventLogAccess
 
-    public init(fileManager: FileManager) {
+    public init(fileManager: FileManager, logAccess: EventLogAccess = .locked) {
         self.fileManager = fileManager
+        self.logAccess = logAccess
+    }
+
+    /// One session's summary and transcript rows from a single read of its event log, so the state
+    /// and the rows always describe the same generation.
+    public func transcript(sessionsRoot: URL, sessionID: UUID) throws -> SavedSessionTranscript {
+        let sessionURL = try SessionDirectoryLocator(fileManager: fileManager)
+            .resolve(sessionsRoot: sessionsRoot, sessionID: sessionID)
+        let layout = SessionLayout(sessionURL: sessionURL)
+        let manifest = try layout.loadManifest()
+        let inspected = inspect(layout: layout, manifest: manifest)
+        return SavedSessionTranscript(summary: inspected.summary, rows: inspected.rows)
     }
 
     public func list(sessionsRoot: URL) throws -> [SavedSessionSummary] {
@@ -172,7 +192,7 @@ public struct SavedSessionCatalog {
             } catch {
                 return .unreadable(sessionURL: entry.url, sessionID: manifest.sessionID, reason: error.localizedDescription)
             }
-            return summary(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
+            return inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest).summary
         }
 
         summaries.sort { lhs, rhs in
@@ -190,65 +210,49 @@ public struct SavedSessionCatalog {
         return summaries
     }
 
-    private func summary(layout: SessionLayout, manifest: SessionManifest) -> SavedSessionSummary {
+    private func inspect(
+        layout: SessionLayout, manifest: SessionManifest
+    ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow]) {
         let audio = self.audio(layout: layout, manifest: manifest)
+        func result(
+            _ rows: [LiveTranscriptRow], _ processingStatus: SavedSessionProcessingStatus
+        ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow]) {
+            (readableSummary(
+                layout: layout, manifest: manifest, audio: audio,
+                hasTranscriptRows: !rows.isEmpty, processingStatus: processingStatus
+            ), rows)
+        }
         let metadata: ProcessingMetadata?
         let stored: StoredTranscriptEvents?
         do {
             metadata = try ProcessingMetadataStore(sessionURL: layout.sessionURL).load()
-            stored = try EventLogTranscriptReader().read(
+            stored = try EventLogTranscriptReader(access: logAccess).read(
                 eventsURL: layout.eventsURL,
                 sessionID: manifest.sessionID
             )
         } catch {
-            return readableSummary(
-                layout: layout,
-                manifest: manifest,
-                audio: audio,
-                hasTranscriptRows: false,
-                processingStatus: .corrupted(error.localizedDescription)
-            )
+            return result([], .corrupted(error.localizedDescription))
         }
 
         guard let stored else {
-            let processingStatus: SavedSessionProcessingStatus = metadata == nil
+            return result([], metadata == nil
                 ? .notProcessed
-                : .corrupted(ProcessingLogStateError.missingGeneration.localizedDescription)
-            return readableSummary(
-                layout: layout,
-                manifest: manifest,
-                audio: audio,
-                hasTranscriptRows: false,
-                processingStatus: processingStatus
-            )
+                : .corrupted(ProcessingLogStateError.missingGeneration.localizedDescription))
         }
 
         let currentMetadata = metadata.flatMap {
             $0.generationID == stored.state.generation.id ? $0 : nil
         }
         let processingStatus = status(for: currentMetadata, stored: stored)
-        let hasTranscriptRows: Bool
         do {
-            hasTranscriptRows = try !LiveTranscriptProjection().rows(
+            let rows = try LiveTranscriptProjection().rows(
                 for: TranscriptMaterializer(sampleRate: stored.state.generation.sampleRate)
                     .materialize(events: stored.events, activeRuns: stored.state.runs)
-            ).isEmpty
-        } catch {
-            return readableSummary(
-                layout: layout,
-                manifest: manifest,
-                audio: audio,
-                hasTranscriptRows: false,
-                processingStatus: .corrupted(error.localizedDescription)
             )
+            return result(rows, processingStatus)
+        } catch {
+            return result([], .corrupted(error.localizedDescription))
         }
-        return readableSummary(
-            layout: layout,
-            manifest: manifest,
-            audio: audio,
-            hasTranscriptRows: hasTranscriptRows,
-            processingStatus: processingStatus
-        )
     }
 
     private func readableSummary(

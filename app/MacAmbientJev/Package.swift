@@ -16,6 +16,10 @@ var products: [Product] = [
         targets: ["MacAmbientJevEvaluateASR"]
     ),
     .executable(
+        name: "MacAmbientJevReadSessions",
+        targets: ["MacAmbientJevReadSessions"]
+    ),
+    .executable(
         name: "MacAmbientJevProcessRecording",
         targets: ["MacAmbientJevProcessRecording"]
     ),
@@ -56,6 +60,11 @@ var targets: [Target] = [
         name: "MacAmbientJevEvaluateASR",
         dependencies: ["MacAmbientJevCore"]
     ),
+    // Read-only view of the saved sessions for external agents; Core only, so it runs on every OS.
+    .executableTarget(
+        name: "MacAmbientJevReadSessions",
+        dependencies: ["MacAmbientJevCore"]
+    ),
     // Test inputs shared by the VAD tests of every platform; no production target depends on it.
     .target(
         name: "MacAmbientJevVADFixtures",
@@ -85,6 +94,10 @@ var targets: [Target] = [
             "MacAmbientJevClauseTaggerFixtures",
             "MacAmbientJevTestSupport"
         ]
+    ),
+    .testTarget(
+        name: "MacAmbientJevReadSessionsTests",
+        dependencies: ["MacAmbientJevReadSessions", "MacAmbientJevCore"]
     ),
     .testTarget(
         name: "MacAmbientJevPipelineTests",

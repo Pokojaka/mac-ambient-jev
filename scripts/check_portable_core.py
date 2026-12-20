@@ -191,6 +191,7 @@ def main() -> int:
             "app/MacAmbientJev/Sources/MacAmbientJevEngineHost",
             "app/MacAmbientJev/Sources/MacAmbientJevONNX",
             "app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime",
+            "app/MacAmbientJev/Sources/MacAmbientJevReadSessions",
         ],
     )
     args = parser.parse_args()
