@@ -59,7 +59,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
 
     func reprocess(sessionID: UUID) async {
         guard !isStoppingForQuit else {
-            reportReprocessingError("終了処理中のため再処理を開始できません")
+            reportReprocessingError(Self.quitStoppingMessage("再処理を開始"))
             return
         }
         guard !isSessionExporting(sessionID) else {
@@ -109,7 +109,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
 
     func retryDeferredDecisions() async {
         guard !isStoppingForQuit else {
-            processingStatusText = "終了処理中のため判定の再試行を開始できません"
+            processingStatusText = Self.quitStoppingMessage("判定の再試行を開始")
             return
         }
         var skippedExportingDecision = false
@@ -143,6 +143,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
 
     /// The Settings button: starts a run, and after a failure it is the only way to start another.
     func retryModelPreparation() {
+        guard !isStoppingForQuit else {
+            processingStatusText = Self.quitStoppingMessage("モデルの取得を開始")
+            return
+        }
         modelPreparer.retry(after: idleReleaseTask)
     }
 
@@ -211,7 +215,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     func importAudioFile() async {
         guard recordingPhase == .idle else { return }
         guard !isStoppingForQuit else {
-            setCaptureStatus("終了処理中のため読み込みを開始できません", tone: .error)
+            setCaptureStatus(Self.quitStoppingMessage("読み込みを開始"), tone: .error)
             return
         }
 
@@ -230,7 +234,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
 
     func importAudio(from sourceURL: URL) async {
         guard !isStoppingForQuit else {
-            setCaptureStatus("終了処理中のため読み込みを開始できません", tone: .error)
+            setCaptureStatus(Self.quitStoppingMessage("読み込みを開始"), tone: .error)
             return
         }
         recording.beginImport()

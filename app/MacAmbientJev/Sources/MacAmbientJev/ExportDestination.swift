@@ -72,10 +72,6 @@ struct ExportDestinationStore {
         return ExportDestinationSnapshot(bookmark: bookmark)
     }
 
-    func withAccess<T>(_ body: (URL) async throws -> T) async throws -> T {
-        try await withAccess(snapshot(), body)
-    }
-
     func withAccess<T>(
         _ snapshot: ExportDestinationSnapshot,
         _ body: (URL) async throws -> T

@@ -58,9 +58,12 @@ struct SettingsView: View {
                     Button("モデルを取得") {
                         appState.retryModelPreparation()
                     }
-                    .disabled(appState.modelPreparation.phase == .downloading
+                    .disabled(appState.isStoppingForQuit
+                        || appState.modelPreparation.phase == .downloading
                         || appState.modelPreparation.phase == .loading)
-                    .help("音声認識・発話区間検出のモデル（合計約670 MB）をダウンロードして確認する。失敗したときの再試行にも使う")
+                    .help(appState.isStoppingForQuit
+                        ? AppState.quitStoppingMessage("モデルの取得を開始")
+                        : "音声認識・発話区間検出のモデル（合計約670 MB）をダウンロードして確認する。失敗したときの再試行にも使う")
                 }
 
                 Text("モデルは合計約670 MBで、アプリ内にダウンロードします。モデルがなくても録音は保存され、そろった時点で文字起こしが自動で始まります。")
@@ -148,7 +151,9 @@ struct SettingsView: View {
                     Task { await checkModel() }
                 }
                 .disabled(decisionControlsDisabled)
-                .help(decisionControlsDisabled ? "録音中・処理中は確認不可" : "発話文判定モデルを読み込めるか確認")
+                .help(appState.isStoppingForQuit
+                    ? AppState.quitStoppingMessage("モデルの確認を開始")
+                    : decisionControlsDisabled ? "録音中・処理中は確認不可" : "発話文判定モデルを読み込めるか確認")
 
                 if let checkedModelIdentity {
                     Text("モデル ID: \(checkedModelIdentity.modelID)")
@@ -168,7 +173,9 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(decisionControlsDisabled)
-                    .help(decisionControlsDisabled ? "録音中・処理中は再試行不可" : "判定できなかった発話文をもう一度判定")
+                    .help(appState.isStoppingForQuit
+                        ? AppState.quitStoppingMessage("判定の再試行を開始")
+                        : decisionControlsDisabled ? "録音中・処理中は再試行不可" : "判定できなかった発話文をもう一度判定")
                     if isRetryingDeferred {
                         ProgressView()
                             .controlSize(.small)

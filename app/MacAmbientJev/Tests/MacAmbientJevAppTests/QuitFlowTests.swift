@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import MacAmbientJev
@@ -99,15 +100,56 @@ func failedStopNeedsASecondConfirmation() async {
 }
 
 @MainActor
+private func startQuitStopping(_ state: AppState) async -> Task<Void, any Error> {
+    let (stopping, didStop) = AsyncStream<Void>.makeStream()
+    let observation = state.$isStoppingForQuit.sink { if $0 { didStop.yield() } }
+    defer { observation.cancel() }
+    let quit = Task { @MainActor in try await state.stopForQuit() }
+    var signals = stopping.makeAsyncIterator()
+    _ = await signals.next()
+    return quit
+}
+
+@MainActor
 private func makeQuitState(
-    engine: FakeAppCaptureEngine, paths: AppPaths, defaults: UserDefaults
+    engine: FakeAppCaptureEngine, paths: AppPaths, defaults: UserDefaults,
+    microphoneAccess: @escaping @MainActor () async -> Bool = { true }
 ) -> AppState {
     AppState(
-        paths: paths, captureEngine: engine, microphoneAccess: { true }, pausesProcessing: true,
+        paths: paths, captureEngine: engine, microphoneAccess: microphoneAccess, pausesProcessing: true,
         userDefaults: defaults, engines: productionEngines(paths: paths), modelProvisioning: ReadyModelProvisioning(),
         makeLiveVADSession: idleLiveVADFactory(), thermalMonitor: TestThermalMonitor(.nominal),
         liveTranscriptionSleep: { try await Task.sleep(for: $0) }
     )
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(10)), arguments: [true, false])
+func quitWhileWaitingForMicrophonePermissionRefusesRecording(authorized: Bool) async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let gate = QuitGate()
+    await gate.arm()
+    let engine = FakeAppCaptureEngine()
+    engine.stopResult = cleanStopResult(testCheckpoint())
+    let state = makeQuitState(engine: engine, paths: paths, defaults: defaults, microphoneAccess: {
+        await gate.waitIfArmed()
+        return authorized
+    })
+    let start = Task { @MainActor in await state.startRecording() }
+    await gate.waitUntilSuspended()
+    #expect(state.recordingPhase == .requestingPermission)
+    let quit = await startQuitStopping(state)
+    await gate.release()
+    await start.value
+    #expect(engine.starts == 0)
+    #expect(state.recordingPhase == .idle)
+    #expect(state.statusText == "終了処理中のため録音を開始できません")
+    #expect(state.statusTone == .error)
+    if state.recordingPhase == .recording { await state.stopRecording() }
+    try await quit.value
 }
 
 @MainActor
@@ -124,7 +166,7 @@ func exportInProgressRequiresQuitConfirmationAfterDestinationChange() throws {
         audio: .available(.importedOriginal(URL(fileURLWithPath: "/sessions/s/a.wav"), timeline: nil)),
         hasTranscriptRows: true, processingStatus: .complete
     )
-    guard case .ready(let attempt) = state.savedSessionOperations.beginExport(session, isMaintainingStorage: false) else {
+    guard case .ready(let attempt) = state.savedSessionOperations.beginExport(session, isMaintainingStorage: false, cacheable: true) else {
         Issue.record("Expected a tracked export attempt")
         return
     }
@@ -207,8 +249,7 @@ func stopForQuitRefusesNewExportsWhileWaitingForAnImport() async throws {
     )
     state.savedSessionOperations.replaceSessions([.readable(session)])
     state.recording.beginImport()
-    let quit = Task { @MainActor in try await state.stopForQuit() }
-    await Task.yield()
+    let quit = await startQuitStopping(state)
     #expect(state.isStoppingForQuit)
 
     await state.export(session)
@@ -425,8 +466,13 @@ func cancelledQuitResumesProcessingAfterTheCancelledDrainEnds() async throws {
     await #expect(throws: QuitStopError.self) { try await state.stopForQuit() }
     try #require(state.processingCoordinator.isDraining)
 
-    let resume = Task { @MainActor in await state.resumeAfterCancelledQuit() }
-    await Task.yield()
+    let (resumeStarting, didStartResume) = AsyncStream<Void>.makeStream()
+    let resume = Task { @MainActor in
+        didStartResume.yield()
+        await state.resumeAfterCancelledQuit()
+    }
+    var signals = resumeStarting.makeAsyncIterator()
+    _ = await signals.next()
     #expect(state.isStoppingForQuit)
     await asrGate.release()
     await resume.value
@@ -498,4 +544,21 @@ func quitStoppingRefusesNewWork() async throws {
     await state.retryDeferredDecisions()
     #expect(state.processingQueue.summaries.isEmpty)
     #expect(state.processingStatusText == "終了処理中のため判定の再試行を開始できません")
+}
+
+@MainActor
+@Test("quit stopping refuses model preparation retry", .timeLimit(.minutes(10)))
+func quitStoppingRefusesModelPreparationRetry() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let state = gatedState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults, asrGate: QuitGate())
+    await state.startupMaintenanceTask?.value
+    try await state.stopForQuit()
+    try #require(state.modelPhase == .idle)
+    state.retryModelPreparation()
+    #expect(state.modelPhase == .idle)
+    #expect(state.processingStatusText == "終了処理中のためモデルの取得を開始できません")
+    await state.awaitModelPreparation()
 }

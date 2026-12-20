@@ -11,6 +11,10 @@ import MacAmbientJevRuntime
 import UniformTypeIdentifiers
 
 extension AppState: RecordingFinishEffects, RecordingStartEffects {
+    static func quitStoppingMessage(_ operation: String) -> String {
+        "終了処理中のため\(operation)できません"
+    }
+
     func toggleRecording() async {
         switch recordingPhase {
         case .starting:
@@ -28,7 +32,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
     func startRecording() async {
         guard recordingPhase == .idle else { return }
         guard !isStoppingForQuit else {
-            setCaptureStatus("終了処理中のため録音を開始できません", tone: .error)
+            setCaptureStatus(Self.quitStoppingMessage("録音を開始"), tone: .error)
             return
         }
         failureStopTask = nil
@@ -52,7 +56,13 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         if captureSource == .microphone {
             recording.requestPermission()
             setCaptureStatus(UserFacingStatus.checkingMicrophone.text, tone: .neutral)
-            guard await microphoneAccess() else {
+            let authorized = await microphoneAccess()
+            guard !isStoppingForQuit else {
+                recording.finish()
+                setCaptureStatus(Self.quitStoppingMessage("録音を開始"), tone: .error)
+                return
+            }
+            guard authorized else {
                 recording.finish()
                 setCaptureStatus(
                     "マイクへのアクセスが許可されていません。システム設定の「プライバシーとセキュリティ」→「マイク」で許可してください。",
