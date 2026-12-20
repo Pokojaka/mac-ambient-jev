@@ -172,8 +172,8 @@ public struct SessionExporter: Sendable {
         let folderName = session.sessionURL.lastPathComponent
         let sessionID = session.sessionID.uuidString.lowercased()
         // Symbolic links in the chosen destination resolve once here; everything below it must be real.
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let root = directory.resolvingSymlinksInPath()
+        let root = try ExportDestinationPath.resolve(directory.path)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let destination = root.appending(path: folderName, directoryHint: .isDirectory)
         let staging = root.appending(path: ".export-\(sessionID).partial", directoryHint: .isDirectory)
         let previous = root.appending(path: ".export-\(sessionID).previous", directoryHint: .isDirectory)
@@ -212,7 +212,7 @@ public struct SessionExporter: Sendable {
             }
             throw error
         }
-        let folder = directory.appending(path: folderName, directoryHint: .isDirectory)
+        let folder = destination
         do {
             try operations.remove(previous, root)
         } catch {

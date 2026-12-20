@@ -1194,3 +1194,64 @@ func existingExportMatchesOnlyWhenTheTranscriptIsTheCurrentOne() async throws {
     #expect(SessionExportLayout.isCompleteExport(folder: folder, audioSource: audioSource))
     #expect(try String(contentsOf: folder.appending(path: "transcript.txt"), encoding: .utf8) == "an older version")
 }
+
+#if !os(Windows)
+private func canonicalPath(_ url: URL) -> String { url.resolvingSymlinksInPath().path }
+
+@Test
+func destinationPathAppliesDotDotAfterExpandingAnExistingSymlink() throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let real = fixture.root.appending(path: "real", directoryHint: .isDirectory)
+    let sub = real.appending(path: "sub", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+    let link = fixture.root.appending(path: "link", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: sub)
+
+    let resolved = try ExportDestinationPath.resolve(link.path + "/../missing")
+
+    #expect(resolved.path == canonicalPath(real) + "/missing")
+}
+
+@Test
+func destinationPathExpandsDanglingAndRelativeSymlinks() throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let real = fixture.root.appending(path: "real", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+    let dangling = fixture.root.appending(path: "dangling", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(at: dangling, withDestinationURL: real.appending(path: "dest"))
+    let relative = real.appending(path: "relative", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(atPath: relative.path, withDestinationPath: "dest/../other")
+
+    #expect(try ExportDestinationPath.resolve(dangling.path + "/nested").path == canonicalPath(real) + "/dest/nested")
+    #expect(try ExportDestinationPath.resolve(relative.path).path == canonicalPath(real) + "/other")
+}
+
+@Test
+func destinationPathRejectsASymlinkLoop() throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let loop = fixture.root.appending(path: "loop", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(atPath: loop.path, withDestinationPath: loop.path)
+
+    #expect(throws: ExportDestinationPathError.tooManySymbolicLinks(path: loop.path)) {
+        try ExportDestinationPath.resolve(loop.path)
+    }
+}
+
+@Test
+func exportThroughADanglingSymlinkDestinationWritesToItsTarget() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let target = fixture.root.appending(path: "target", directoryHint: .isDirectory)
+    let link = fixture.root.appending(path: "dest-link", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+    let folder = try SessionExporter().export(session: session, to: link).folder
+
+    #expect(folder.deletingLastPathComponent().path == canonicalPath(fixture.root) + "/target")
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .current)
+}
+#endif

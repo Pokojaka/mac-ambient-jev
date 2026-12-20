@@ -372,26 +372,6 @@ struct SavedSessionsView: View {
 
 }
 
-extension SavedSession {
-    /// Why the session cannot be exported now, or nil when it can.
-    var exportUnavailableReason: String? {
-        switch processingStatus {
-        case .corrupted:
-            return "文字起こしデータが破損しているため書き出せません"
-        case .notProcessed, .running, .paused, .failed:
-            return "処理が完了していないため書き出せません"
-        case .complete, .classificationPending:
-            break
-        }
-        if !hasTranscriptRows { return "文字起こしがないため書き出せません" }
-        if audioSource == nil { return "保存済み音声を使えないため書き出せません" }
-        if case .recordedPCM? = audioSource {
-            return SessionExportError.recordingNotCompacted.localizedDescription
-        }
-        return nil
-    }
-}
-
 private extension Optional where Wrapped == SessionExportState {
     var hasExportFolder: Bool {
         switch self {

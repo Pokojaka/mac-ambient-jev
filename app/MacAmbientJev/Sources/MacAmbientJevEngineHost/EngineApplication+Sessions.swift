@@ -173,12 +173,12 @@ extension EngineApplicationCore: EngineSessionHandling {
                 exportWarning = result.warning?.localizedDescription
             } else if exportState == nil, !busySession, !sessionExporting,
                       let destinationPath = settings?.exportDestinationPath,
-                      session.audioSource != nil {
-                let destination = URL(fileURLWithPath: destinationPath, isDirectory: true)
-                let folder = destination.appending(
-                    path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory
-                )
+                      session.exportUnavailableReason == nil {
                 do {
+                    let destination = try ExportDestinationPath.resolve(destinationPath)
+                    let folder = destination.appending(
+                        path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory
+                    )
                     if try SessionFileAccess.isDirectoryIfPresent(folder, relativeTo: destination) == true,
                        SessionExportLayout.existingExport(folder: folder, session: session) == .current {
                         savedSessionOperations.recordExistingExport(
@@ -223,16 +223,8 @@ extension EngineApplicationCore: EngineSessionHandling {
                 exportDisabledReason = "このセッションは処理中のため書き出せません"
             } else if sessionExporting {
                 exportDisabledReason = SavedSessionOperations.exportBusyMessage
-            } else if case .corrupted(let reason) = session.processingStatus {
-                exportDisabledReason = SessionExportError.transcriptCorrupted(reason).localizedDescription
-            } else if let audioDisabledReason {
-                exportDisabledReason = audioDisabledReason
-            } else if !session.hasTranscriptRows {
-                exportDisabledReason = SessionExportError.noTranscript.localizedDescription
-            } else if needsFLAC {
-                exportDisabledReason = SessionExportError.recordingNotCompacted.localizedDescription
             } else {
-                exportDisabledReason = nil
+                exportDisabledReason = session.exportUnavailableReason
             }
 
             let status = status(of: session)
@@ -643,7 +635,14 @@ extension EngineApplicationCore: EngineSessionHandling {
     /// in the same synchronous step; a later destination change discards the attempt through
     /// `SavedSessionOperations.resetExportDestination()`, so the end of the write compares nothing.
     private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
-        let cacheable = ExportDestinationIdentity.isSame(settings?.exportDestinationPath, directory.path)
+        let cacheable: Bool
+        do {
+            cacheable = try ExportDestinationIdentity.isSame(settings?.exportDestinationPath, directory.path)
+        } catch {
+            throw EngineFailures.commandError(
+                from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
+            )
+        }
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session, isMaintainingStorage: processingQueue.isMaintainingStorage, cacheable: cacheable
@@ -674,14 +673,14 @@ extension EngineApplicationCore: EngineSessionHandling {
 }
 
 /// The one rule for whether two export destination paths name the same directory, shared by `settings.replace`
-/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Paths resolve symlinks from
-/// the nearest existing ancestor before restoring a missing suffix; Windows ignores case, while Darwin also
-/// matches existing filesystem identities.
+/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Paths resolve with
+/// `ExportDestinationPath.resolve`, the rule `SessionExporter` also writes through; Windows ignores case, while
+/// Darwin also matches existing filesystem identities.
 enum ExportDestinationIdentity {
-    static func isSame(_ lhs: String?, _ rhs: String?) -> Bool {
+    static func isSame(_ lhs: String?, _ rhs: String?) throws -> Bool {
         guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-        let left = canonicalPath(lhs)
-        let right = canonicalPath(rhs)
+        let left = try canonicalPath(lhs)
+        let right = try canonicalPath(rhs)
         if left == right { return true }
         #if os(Windows)
         return left.lowercased() == right.lowercased()
@@ -692,25 +691,8 @@ enum ExportDestinationIdentity {
         #endif
     }
 
-    private static func canonicalPath(_ path: String) -> String {
-        let url = URL(fileURLWithPath: path, isDirectory: true)
-        if FileManager.default.fileExists(atPath: url.path) {
-            return url.resolvingSymlinksInPath().standardizedFileURL.path
-        }
-        let standardized = url.standardizedFileURL
-        var ancestor = standardized
-        var components: [String] = []
-        while !FileManager.default.fileExists(atPath: ancestor.path) {
-            let parent = ancestor.deletingLastPathComponent()
-            guard parent != ancestor else { return standardized.path }
-            components.append(ancestor.lastPathComponent)
-            ancestor = parent
-        }
-        ancestor = ancestor.resolvingSymlinksInPath().standardizedFileURL
-        for component in components.reversed() {
-            ancestor.appendPathComponent(component, isDirectory: true)
-        }
-        return ancestor.path
+    private static func canonicalPath(_ path: String) throws -> String {
+        try ExportDestinationPath.resolve(path).path
     }
 
     #if !os(Windows) && canImport(Darwin)

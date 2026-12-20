@@ -429,3 +429,48 @@ func modelHeldSessionHelpExplainsModelPreparation(failed: Bool) {
     state.processingDidChange(.next)
     #expect(state.transcriptViewModel.statusText == "保存済み文字起こしを表示中")
 }
+
+@MainActor
+@Test("a stale bookmark refresh that moves the destination drops other sessions' cached export results", .timeLimit(.minutes(10)))
+func staleBookmarkRefreshDropsCachedExportResultsForTheOldPath() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (idA, urlA) = try await completeImportedSession(paths: paths, root: root)
+    let (idB, urlB) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    let sessionA = try #require(state.readableSavedSession(idA))
+    let sessionB = try #require(state.readableSavedSession(idB))
+    let oldDirectory = root.appending(path: "export-old", directoryHint: .isDirectory)
+    let newDirectory = root.appending(path: "export-new", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: oldDirectory, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: oldDirectory)
+    state.exportDirectoryPath = state.exportDestination.path
+
+    await state.export(sessionA)
+    guard case .exported(let beforeMove)? = state.sessionExports[idA] else {
+        Issue.record("expected session A exported")
+        return
+    }
+    try #require(FileManager.default.fileExists(atPath: beforeMove.folder.path))
+
+    try FileManager.default.moveItem(at: oldDirectory, to: newDirectory)
+    await state.export(sessionB)
+    try #require(state.exportDirectoryPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        == newDirectory.resolvingSymlinksInPath().path)
+    try #require(FileManager.default.fileExists(atPath: newDirectory.appending(path: urlA.lastPathComponent).path))
+    try #require(FileManager.default.fileExists(atPath: newDirectory.appending(path: urlB.lastPathComponent).path))
+
+    #expect(state.sessionExports[idA] == nil)
+    await state.probeExistingExport(sessionID: idA)
+    guard case .exported(let afterProbe)? = state.sessionExports[idA] else {
+        Issue.record("expected session A re-probed against the new destination, got \(String(describing: state.sessionExports[idA]))")
+        return
+    }
+    #expect(afterProbe.folder.resolvingSymlinksInPath().deletingLastPathComponent().path
+        == newDirectory.resolvingSymlinksInPath().path)
+    guard case .exported? = state.sessionExports[idB] else {
+        Issue.record("expected the session that triggered the refresh to stay exported")
+        return
+    }
+}
