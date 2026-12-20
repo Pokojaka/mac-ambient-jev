@@ -10,6 +10,8 @@ import Testing
     ("windows_audio_fixture", Int64(4_096), 1_025),
     ("windows_audio_fixture_itunsmpb", Int64(4_096), 1_025),
     ("windows_audio_fixture_no_edit_metadata", Int64(4_437), 1_366),
+    // HE-AAC decodes at the 24 kHz core rate; the same fixture starts 20 ms later on Windows (see docs/windows.md).
+    ("windows_audio_fixture_he_aac", Int64(4_096), 1_025),
 ])
 func m4aImportFollowsItsPrimingMetadata(name: String, canonicalFrames: Int64, canonicalOnset: Int) async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
