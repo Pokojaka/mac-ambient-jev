@@ -162,7 +162,9 @@ extension EngineApplicationCore: EngineSessionHandling {
                     : !session.hasTranscriptRows ? "文字起こしがないため判定を再試行できません"
                     : session.processingStatus != .classificationPending ? "保留中の判定がありません" : nil)
 
-            let exportState = busySession ? nil : savedSessionOperations.exportState(sessionID: sessionID)
+            let exportState: SessionExportState? = busySession ? nil
+                : sessionExporting ? .exporting
+                : savedSessionOperations.exportState(sessionID: sessionID)
             var exportPath: String?
             var exportWarning: String?
             var exportProbeFailure: String?
@@ -621,11 +623,28 @@ extension EngineApplicationCore: EngineSessionHandling {
         return try EngineExportResult(sessionID: payload.sessionID, destinationPath: result.folder.path)
     }
 
-    /// Publishes the session's `transcript.txt` and audio under `directory`. Returns the published bundle and any cleanup warning.
-    func exportBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
+    /// Exports to the destination that is configured when the write begins. The settings are read in the
+    /// same synchronous step as `beginExport`, so no await can separate the destination from the write.
+    func autoExportBundle(_ session: SavedSession) async throws {
         try await performMutation { [self] in
-            try await exportTrackedBundle(session, to: directory)
+            guard let settings, settings.automaticExport else { return }
+            guard let destination = settings.exportDestinationPath else {
+                report(EngineFailures.failure(
+                    code: .exportFailure, message: "自動書き出しは有効ですが、書き出し先が設定されていません", stage: .exporting,
+                    sessionID: session.sessionID, severity: .error, recoveryAction: .replaceSettings
+                ))
+                return
+            }
+            _ = try await exportTrackedBundle(session, to: URL(fileURLWithPath: destination, isDirectory: true))
         }
+    }
+
+    /// A write's outcome describes the session only for the destination that is current when the write ends;
+    /// a destination change during any await before or during the write leaves nothing to cache.
+    private func isCurrentExportDestination(_ directory: URL) -> Bool {
+        guard let current = settings?.exportDestinationPath else { return false }
+        return URL(fileURLWithPath: current, isDirectory: true).standardizedFileURL.path
+            == directory.standardizedFileURL.path
     }
 
     private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
@@ -647,10 +666,18 @@ extension EngineApplicationCore: EngineSessionHandling {
         }
         do {
             let result = try await exportSessionBundle(session, directory)
-            savedSessionOperations.completeExport(attempt, result: result)
+            if isCurrentExportDestination(directory) {
+                savedSessionOperations.completeExport(attempt, result: result)
+            } else {
+                savedSessionOperations.cancelExport(attempt)
+            }
             return result
         } catch {
-            savedSessionOperations.failExport(attempt, message: error.localizedDescription)
+            if isCurrentExportDestination(directory) {
+                savedSessionOperations.failExport(attempt, message: error.localizedDescription)
+            } else {
+                savedSessionOperations.cancelExport(attempt)
+            }
             throw EngineFailures.commandError(
                 from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
             )

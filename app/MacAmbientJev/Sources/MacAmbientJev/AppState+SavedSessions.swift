@@ -243,6 +243,7 @@ extension AppState {
             processingStatusText = "書き出せませんでした: \(message)"
             return
         case .ready(let attempt):
+            exportProbeFailures[session.sessionID] = nil
             let task = Task { await writeExport(session, attempt: attempt) }
             exportTasks[session.sessionID] = task
             await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }

@@ -83,20 +83,13 @@ extension EngineApplicationCore: SessionProcessingEffects {
 
     func autoExportIfEnabled(sessionID: UUID) async {
         guard !isShuttingDown, !Task.isCancelled else { return }
-        guard let settings, settings.automaticExport else { return }
-        guard let destination = settings.exportDestinationPath else {
-            report(EngineFailures.failure(
-                code: .exportFailure, message: "自動書き出しは有効ですが、書き出し先が設定されていません", stage: .exporting,
-                sessionID: sessionID, severity: .error, recoveryAction: .replaceSettings
-            ))
-            return
-        }
+        guard settings?.automaticExport == true else { return }
         do {
             let session = try await readableSession(sessionID)
             guard session.hasTranscriptRows else { return }
             switch session.processingStatus {
             case .complete, .classificationPending:
-                _ = try await exportBundle(session, to: URL(fileURLWithPath: destination, isDirectory: true))
+                try await autoExportBundle(session)
             case .notProcessed, .running, .paused, .failed, .corrupted:
                 break
             }

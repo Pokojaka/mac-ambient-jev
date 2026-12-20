@@ -218,10 +218,16 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         lastRecordingFailureMessage = nil
     }
 
-    /// Ends recording through the Stop path and waits for imports, then pauses processing for next-launch recovery.
-    /// The auto backlog is discarded and in-flight exports are cancelled and joined. Throws when a recording cannot be saved
-    /// or an operation does not end.
+    /// Stops admission first, so nothing new starts while the recording stops and an import ends: processing and
+    /// exports stay paused, and the stopped recording is handed off to the queue without running, for next-launch recovery.
+    /// Then ends recording through the Stop path and waits for imports. The auto backlog is discarded and in-flight
+    /// exports are cancelled and joined. Throws when a recording cannot be saved or an operation does not end;
+    /// the caller then either quits anyway or calls `resumeAfterCancelledQuit`.
     func stopForQuit() async throws {
+        isStoppingForQuit = true
+        processingCoordinator.requestPause()
+        let exports = Array(exportTasks.values)
+        exports.forEach { $0.cancel() }
         let wasImporting = recordingPhase == .importing
         switch recordingPhase {
         case .recording:
@@ -238,12 +244,16 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         if let message = lastRecordingFailureMessage {
             throw QuitStopError.recordingNotSaved(message)
         }
-        isStoppingForQuit = true
-        processingCoordinator.requestPause()
-        let exports = Array(exportTasks.values)
-        exports.forEach { $0.cancel() }
         await processingCoordinator.waitUntilIdle()
         for task in exports { await task.value }
+    }
+
+    /// The user cancelled the quit after a failed `stopForQuit`: admission and held processing resume.
+    func resumeAfterCancelledQuit() {
+        isStoppingForQuit = false
+        processingCoordinator.resumeHeldProcessing()
+        processingCoordinator.startDrainIfIdle()
+        if !pausesProcessing { prepareModels() }
     }
 
     private static func waitUntil(timeout: Duration, _ condition: @MainActor () -> Bool) async -> Bool {

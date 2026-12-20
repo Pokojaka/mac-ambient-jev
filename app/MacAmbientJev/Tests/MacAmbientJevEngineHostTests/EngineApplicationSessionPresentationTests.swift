@@ -253,6 +253,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         ))
 
         let destination = root.appending(path: "explicit-export", directoryHint: .isDirectory)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: 1)
         let exportPayload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
         let exportJSON = String(decoding: try JSONEncoder().encode(exportPayload), as: UTF8.self)
         guard case let .sessionExport(exported) = try await harness.call("session.export", payload: exportJSON) else {
@@ -275,7 +276,6 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let freshListed = try #require(freshList.sessions.first { $0.folderID == listed.folderID })
         #expect(freshListed == afterExport)
 
-        try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: 1)
         let probedExisting = try await inspect(harness, folderID: listed.folderID)
         #expect(probedExisting.exportPath == exported.destinationPath)
         #expect(harness.app.core.savedSessionOperations.exports[sessionID] == .exported(
@@ -311,7 +311,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let harness = ApplicationHarness(root: root, sessionExporter: exporter)
         harness.start()
         try await harness.hello()
-        try await harness.replaceSettings(try engineTestSettings(), expectedRevision: nil)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: nil)
         await harness.awaitModels()
         let recorded = try await recordAndProcess(in: harness)
         let exportPayload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
@@ -665,6 +665,100 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let after = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
         #expect(after.exportPath == nil, "The empty current destination B must not report the bundle in A.")
         #expect(core.savedSessionOperations.exports[sessionID] == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func autoExportAcrossReadableSessionFollowsADestinationChange() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let destinationA = root.appending(path: "export-A", directoryHint: .isDirectory)
+        let destinationB = root.appending(path: "export-B", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destinationB, withIntermediateDirectories: true)
+        let recorded = try await recordAndProcess(in: harness)
+        try await harness.replaceSettings(
+            try engineTestSettings(automaticExport: true, exportPath: destinationA.path), expectedRevision: 1
+        )
+        _ = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(!harness.app.core.savedSessionsAreStale)
+
+        let gate = harness.sessionCatalogLookupGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        let reprocess = Task {
+            try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(recorded.id)\"}")
+        }
+        await gate.waitUntilSuspended()
+        _ = try await reprocess.value
+        try await harness.replaceSettings(
+            try engineTestSettings(automaticExport: false, exportPath: destinationB.path), expectedRevision: 2
+        )
+        await gate.release()
+        await harness.app.core.processingCoordinator.waitUntilIdle()
+
+        let after = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        let oldBundle = destinationA.appending(path: recorded.folder.lastPathComponent)
+        #expect(!FileManager.default.fileExists(atPath: oldBundle.appending(path: "transcript.txt").path))
+        #expect(after.exportPath == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func manualExportAcrossReadableSessionDoesNotCacheAChangedDestination() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let destinationA = root.appending(path: "export-A", directoryHint: .isDirectory)
+        let destinationB = root.appending(path: "export-B", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destinationB, withIntermediateDirectories: true)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destinationA.path), expectedRevision: 1)
+        let recorded = try await recordAndProcess(in: harness)
+
+        harness.app.core.savedSessionsAreStale = true
+        let gate = harness.sessionCatalogLookupGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destinationA.path)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        let export = Task { try await harness.call("session.export", payload: json) }
+        await gate.waitUntilSuspended()
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destinationB.path), expectedRevision: 2)
+        await gate.release()
+        _ = try await export.value
+
+        let after = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(after.exportPath == nil, "The empty current destination B must not report the bundle in A.")
+        #expect(harness.app.core.savedSessionOperations.exports[try #require(UUID(uuidString: recorded.id))] == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func queuedAutoExportReportsExportingInsteadOfAStaleExportFailure() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let first = try await recordAndProcess(in: harness)
+        let second = try await recordAndProcess(in: harness)
+        let destination = root.appending(path: "queued-exports", directoryHint: .isDirectory)
+        try await harness.replaceSettings(
+            try engineTestSettings(automaticExport: true, exportPath: destination.path), expectedRevision: 1
+        )
+
+        let gate = harness.sessionBundleExportGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        _ = try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(first.id)\"}")
+        await gate.waitUntilSuspended()
+        _ = try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(second.id)\"}")
+        let secondID = try #require(UUID(uuidString: second.id))
+        #expect(harness.app.core.processingCoordinator.isAutoExporting(sessionID: secondID))
+        harness.app.core.savedSessionOperations.recordExistingExport(.failed("stale failure"), sessionID: secondID)
+
+        let summary = try await inspect(harness, folderID: second.folder.lastPathComponent)
+        #expect(summary.exportDisabledReason == "このセッションは書き出し中です")
+        #expect(summary.error == nil)
+        #expect(summary.exportPath == nil)
+
+        await gate.release()
+        await harness.app.core.processingCoordinator.waitUntilIdle()
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
