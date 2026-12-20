@@ -67,6 +67,61 @@ import Testing
     #expect(try Data(contentsOf: result.originalURL) == bytes)
 }
 
+private struct InjectedReadFailure: Error {}
+
+@Test func importerRemovesThePartialOriginalWhenTheCopyFailsMidWrite() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appending(path: "source.wav")
+    try Data([1]).write(to: source)
+    let session = root.appending(path: "session")
+
+    var reads = 0
+    #expect(throws: InjectedReadFailure.self) {
+        _ = try AudioImporter().importFile(source, into: session) { _, count in
+            reads += 1
+            guard reads == 1 else { throw InjectedReadFailure() }
+            return Data(repeating: 0x41, count: count)
+        }
+    }
+
+    #expect(reads == 2)
+    #expect(!FileManager.default.fileExists(atPath: session.appending(path: "audio/original.wav").path))
+}
+
+// Linux CI runs as root, where a read-only directory does not block removal.
+#if os(macOS)
+@Test func importerReportsBothFailuresWhenThePartialOriginalCannotBeRemoved() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let session = root.appending(path: "session")
+    let audio = session.appending(path: "audio")
+    defer {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: audio.path)
+        try? FileManager.default.removeItem(at: root)
+    }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appending(path: "source.wav")
+    try Data([1]).write(to: source)
+
+    var thrown: (any Error)?
+    do {
+        _ = try AudioImporter().importFile(source, into: session) { _, _ in
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: audio.path)
+            throw InjectedReadFailure()
+        }
+    } catch { thrown = error }
+
+    let original = audio.appending(path: "original.wav")
+    guard case .partialCopyNotRemoved(let path, _, _)? = thrown as? AudioImporterError else {
+        Issue.record("expected partialCopyNotRemoved, got \(String(describing: thrown))")
+        return
+    }
+    #expect(path == original.path)
+    #expect(FileManager.default.fileExists(atPath: original.path))
+}
+#endif
+
 @Test func diskSpaceMonitorWarnsBeforeCaptureBecomesUnsafe() {
     let monitor = DiskSpaceMonitor(warningThresholdBytes: 2_000, criticalThresholdBytes: 1_000)
     #expect(monitor.level(forAvailableBytes: 3_000) == .normal)
