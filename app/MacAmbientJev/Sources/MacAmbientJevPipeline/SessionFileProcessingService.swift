@@ -183,10 +183,16 @@ public struct SessionFileProcessingService: Sendable {
     /// and `..` removes the already-resolved parent, never a component that a later symlink would replace.
     /// Components that do not exist yet are appended as they are, so a not-yet-created path cannot hide
     /// a symlink. A dangling symlink is followed to its target.
+    ///
+    /// Every path is built and read through `URL`, whose path space is `/`-based on every platform
+    /// (a Windows `C:\x` is the URL path `/C:/x`, so `pathComponents` is `["/", "C:", "x"]`), and the
+    /// result is read back with `pathComponents`, so the session path and the output path are
+    /// normalized by the same function. A symlink destination is absolute exactly when
+    /// `URL(fileURLWithPath:relativeTo:)` drops the base.
     private static func resolvedPathComponents(_ url: URL) throws -> [String] {
         let fileManager = FileManager.default
-        var pending = Array(url.pathComponents.dropFirst())
-        var resolved: [String] = []
+        var pending = Array(url.pathComponents)
+        var resolved = URL(fileURLWithPath: pending.removeFirst())
         var hops = 0
         while !pending.isEmpty {
             let component = pending.removeFirst()
@@ -194,27 +200,41 @@ public struct SessionFileProcessingService: Sendable {
             case ".":
                 continue
             case "..":
-                if !resolved.isEmpty { resolved.removeLast() }
+                if resolved.pathComponents.count > 1 { resolved.deleteLastPathComponent() }
                 continue
             default:
                 break
             }
-            let candidate = "/" + (resolved + [component]).joined(separator: "/")
-            let type = (try? fileManager.attributesOfItem(atPath: candidate))?[.type] as? FileAttributeType
+            let candidate = resolved.appendingPathComponent(component)
+            let type = (try? fileManager.attributesOfItem(atPath: candidate.path))?[.type] as? FileAttributeType
             guard type == .typeSymbolicLink else {
-                resolved.append(component)
+                resolved = candidate
                 continue
             }
             hops += 1
             guard hops <= 40 else {
                 throw SessionFileProcessingError.invalidOutput("too many symbolic links resolving \(url.path)")
             }
-            let destination = try fileManager.destinationOfSymbolicLink(atPath: candidate)
-            let destinationComponents = (destination as NSString).pathComponents
-            if destination.hasPrefix("/") { resolved = [] }
-            pending = destinationComponents.filter { $0 != "/" } + pending
+            let destination = try fileManager.destinationOfSymbolicLink(atPath: candidate.path)
+            let target = URL(fileURLWithPath: destination, relativeTo: resolved)
+            if target.baseURL == nil {
+                var components = target.pathComponents
+                resolved = URL(fileURLWithPath: components.removeFirst())
+                pending = components + pending
+            } else {
+                // `relativeString` keeps `.` and `..` unresolved and always uses `/` separators.
+                let relative = try target.relativeString.split(separator: "/").map { part -> String in
+                    guard let decoded = part.removingPercentEncoding else {
+                        throw SessionFileProcessingError.invalidOutput(
+                            "symbolic link \(candidate.path) has an undecodable destination \(destination)"
+                        )
+                    }
+                    return decoded
+                }
+                pending = relative + pending
+            }
         }
-        return resolved.map { $0.lowercased() }
+        return resolved.pathComponents.map { $0.lowercased() }
     }
 
     public func importFile(
