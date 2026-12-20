@@ -1614,14 +1614,23 @@ private func reprocessRefusesEveryOccupiedSession(_ work: ReprocessBusyWork) asy
 }
 
 
-/// Polls the main actor until `condition` holds or about five seconds pass, and returns whether it held.
+/// Suspends waiters until opened. Tests use it instead of a timed poll, so a starved machine cannot change the order.
 @MainActor
-private func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
-    for _ in 0..<500 {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(10))
+private final class CoordinatorTestGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        isOpen = true
+        let released = waiters
+        waiters = []
+        released.forEach { $0.resume() }
     }
-    return condition()
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
 }
 
 @MainActor
@@ -1637,21 +1646,27 @@ func slowAutoExportDoesNotDelayTheNextQueuedSession() async {
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
     )
     let first = UUID(), second = UUID()
-    var secondBegan = false
-    var secondBeganWhileFirstExportRan = false
+    let secondBegan = CoordinatorTestGate()
+    var firstExportFinished = false
+    var firstExportFinishedWhenSecondBegan: Bool?
     effects.onEvent = { event in
-        if case .began(let item) = event, item.sessionID == second { secondBegan = true }
+        if case .began(let item) = event, item.sessionID == second {
+            firstExportFinishedWhenSecondBegan = firstExportFinished
+            secondBegan.open()
+        }
     }
+    // The first export ends only after the second session began: a drain that awaited it would never get there.
     effects.exportGate = { sessionID in
         guard sessionID == first else { return }
-        secondBeganWhileFirstExportRan = await waitUntil { secondBegan }
+        await secondBegan.wait()
+        firstExportFinished = true
     }
 
     coordinator.enqueue(.process(sessionID: first, metadataPolicy: .reject))
     coordinator.enqueue(.process(sessionID: second, metadataPolicy: .reject))
     await coordinator.waitUntilIdle()
 
-    #expect(secondBeganWhileFirstExportRan)
+    #expect(firstExportFinishedWhenSecondBegan == false)
     #expect(effects.exportedSessionIDs == [first, second])
     #expect(effects.processingQueue.currentSessionID == nil)
 }
@@ -1669,15 +1684,17 @@ func reprocessIsRefusedWhileTheSessionsAutoExportRuns() async throws {
         effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
     )
     let sessionID = UUID()
-    var releaseExport = false
+    let exportStarted = CoordinatorTestGate()
+    let releaseExport = CoordinatorTestGate()
     var exportFinished = false
     effects.exportGate = { _ in
-        _ = await waitUntil { releaseExport }
+        exportStarted.open()
+        await releaseExport.wait()
         exportFinished = true
     }
 
     coordinator.enqueue(.process(sessionID: sessionID, metadataPolicy: .reject))
-    #expect(await waitUntil { effects.exportCount == 1 })
+    await exportStarted.wait()
 
     var refusal: SessionProcessingAdmissionError?
     do {
@@ -1688,7 +1705,7 @@ func reprocessIsRefusedWhileTheSessionsAutoExportRuns() async throws {
     #expect(refusal == .busy("このセッションは書き出し中のため再処理できません"))
     #expect(!exportFinished)
 
-    releaseExport = true
+    releaseExport.open()
     await coordinator.waitUntilIdle()
     #expect(exportFinished)
     #expect(effects.exportedSessionIDs == [sessionID])
