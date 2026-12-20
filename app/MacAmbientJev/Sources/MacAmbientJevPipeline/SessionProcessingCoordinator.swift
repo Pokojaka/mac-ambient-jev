@@ -305,6 +305,15 @@ public final class SessionProcessingCoordinator {
         resumeHeld(releasesPauses: true)
     }
 
+    /// Releases everything `requestPause` stopped: paused work, model-held work whose models are ready, and thermal
+    /// recovery. Call it once the cancelled drain has ended and `pausesProcessing` is false again.
+    public func resumeAfterRequestedPause() {
+        thermalRecoveryEnabled = true
+        resumeHeldProcessing()
+        resumeModelHeldProcessing()
+        startDrainIfIdle()
+    }
+
     /// Moves only the inference holds whose condition has ended; paused work waits for the explicit resume.
     private func resumeEndedInferenceHolds() {
         resumeHeld(releasesPauses: false)

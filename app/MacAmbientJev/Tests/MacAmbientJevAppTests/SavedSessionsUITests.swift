@@ -111,6 +111,146 @@ func reprocessIsRefusedWhileManualExportIsInProgress() async throws {
     #expect(state.exportProbeFailures[id] == nil)
 }
 
+private func wavBytes(frames: Int) -> Data {
+    func le32(_ value: Int) -> [UInt8] { (0..<4).map { UInt8((value >> (8 * $0)) & 0xFF) } }
+    func le16(_ value: Int) -> [UInt8] { (0..<2).map { UInt8((value >> (8 * $0)) & 0xFF) } }
+    let dataSize = frames * 2
+    var bytes = Array("RIFF".utf8) + le32(36 + dataSize) + Array("WAVEfmt ".utf8) + le32(16)
+    bytes += le16(1) + le16(1) + le32(16_000) + le32(32_000) + le16(2) + le16(16)
+    bytes += Array("data".utf8) + le32(dataSize) + [UInt8](repeating: 0, count: dataSize)
+    return Data(bytes)
+}
+
+/// An imported recording with one recognized segment, ready to export.
+private func completeImportedSession(paths: AppPaths, root: URL) async throws -> (id: UUID, url: URL) {
+    let id = UUID()
+    let url = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: id, source: .imported(originalFilename: "a.wav"),
+        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    let layout = SessionLayout(sessionURL: url)
+    try FileManager.default.createDirectory(at: layout.audioDirectory, withIntermediateDirectories: true)
+    try wavBytes(frames: 16_000).write(to: layout.audioDirectory.appending(path: "original.wav"))
+    try SessionAudioStorageStore(layout: layout)
+        .save(.importedOriginal(TimelineAudioInfo(committedFrames: 16_000, gapEvents: [])))
+    let writer = try SessionWriter(sessionURL: url)
+    let provenance = RunProvenance(engine: "export-test", model: nil, version: "1", configuration: [:])
+    let generation = PipelineGeneration(
+        id: UUID(), runs: ActiveRuns(segmentation: "seg", asr: "asr"), sampleRate: 16_000,
+        segmentationProvenance: provenance, asrProvenance: provenance
+    )
+    _ = try await writer.append(generation.startEvent(sessionID: id))
+    for (stage, runID) in [(ProcessingStage.segmentation, "seg"), (.asr, "asr")] {
+        _ = try await writer.append(EventDraft(
+            eventType: "processing.run.started", sessionID: id, processingRunID: runID,
+            payload: ProcessingRunStartedPayload(stage: stage, provenance: provenance)
+        ))
+    }
+    _ = try await writer.append(EventDraft.segmentCreated(
+        sessionID: id, segment: SegmentReference(segmentationRunID: "seg", segmentID: "s01", speechRanges: [0..<16_000])
+    ))
+    _ = try await writer.append(EventDraft(
+        eventType: "segmentation.input.sealed", sessionID: id, segmentationRunID: "seg",
+        payload: SegmentationInputSealedPayload(frameCount: 16_000)
+    ))
+    _ = try await writer.append(EventDraft(
+        eventType: "segmentation.completed", sessionID: id, segmentationRunID: "seg",
+        payload: SegmentationCompletedPayload(consumedFrames: 16_000, segmentCount: 1)
+    ))
+    _ = try await writer.append(EventDraft(
+        eventType: "processing.run.completed", sessionID: id, processingRunID: "seg",
+        payload: ProcessingRunCompletedPayload(stage: .segmentation, succeeded: true, completedCount: 1, failedCount: 0)
+    ))
+    _ = try await writer.append(EventDraft(
+        eventType: "asr.completed", sessionID: id, processingRunID: "asr", segmentationRunID: "seg",
+        segmentID: "s01", sourceStartFrame: 0, sourceEndFrame: 16_000,
+        payload: ASRCompletedEventPayload(text: "書き出しテスト", detectedLanguage: "ja", provenance: provenance)
+    ))
+    _ = try await writer.append(EventDraft(
+        eventType: "processing.run.completed", sessionID: id, processingRunID: "asr",
+        payload: ProcessingRunCompletedPayload(stage: .asr, succeeded: true, completedCount: 1, failedCount: 0)
+    ))
+    try ProcessingMetadataStore(sessionURL: url).save(
+        ProcessingMetadata(generationID: generation.id, state: .complete, failureReason: nil)
+    )
+    return (id, url)
+}
+
+@MainActor
+@Test("an export keeps writing to the destination it began with when the destination changes before the write starts", .timeLimit(.minutes(10)))
+func exportWritesToTheDestinationCapturedWhenItBegan() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (id, url) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    let session = try #require(state.readableSavedSession(id))
+    try #require(session.exportUnavailableReason == nil)
+    let destinationA = root.appending(path: "destination-A", directoryHint: .isDirectory)
+    let destinationB = root.appending(path: "destination-B", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: destinationA, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: destinationB, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: destinationA)
+    state.exportDirectoryPath = state.exportDestination.path
+
+    // `export` begins the write synchronously up to its first suspension, so once the task has
+    // signalled its start and suspended, the write has begun with destination A captured.
+    let (started, didStart) = AsyncStream<Void>.makeStream()
+    let export = Task { @MainActor in
+        didStart.yield()
+        await state.export(session)
+    }
+    var startSignals = started.makeAsyncIterator()
+    _ = await startSignals.next()
+    try #require(state.exportTasks[id] != nil)
+    try state.exportDestination.save(directory: destinationB)
+    state.exportDirectoryPath = state.exportDestination.path
+    state.savedSessionOperations.resetExportDestination()
+    await export.value
+
+    let bundleName = url.lastPathComponent
+    #expect(FileManager.default.fileExists(atPath: destinationA.appending(path: bundleName).path))
+    #expect(!FileManager.default.fileExists(atPath: destinationB.appending(path: bundleName).path))
+    #expect(state.sessionExports[id] == nil)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func exportProbeFailureIsClearedWhenTheSessionLosesItsAudio(reselect: Bool) async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let id = UUID()
+    let source = root.appending(path: "a.wav")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data([0, 1, 2, 3]).write(to: source)
+    let url = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: id, source: .imported(originalFilename: "a.wav"),
+        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    _ = try AudioImporter().importFile(source, into: url)
+    state.refreshSavedSessions()
+    let exportDirectory = root.appending(path: "export-destination", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: exportDirectory)
+    state.exportDirectoryPath = state.exportDestination.path
+    try FileManager.default.removeItem(at: exportDirectory)
+    await state.probeExistingExport(sessionID: id)
+    try #require(state.exportProbeFailures[id] != nil)
+
+    try FileManager.default.removeItem(at: url.appending(path: "audio", directoryHint: .isDirectory))
+    if reselect {
+        state.refreshSavedSessions()
+        state.exportProbeFailures[id] = "書き出し先を確認できません: stale"
+        state.selectSavedSession(sessionURL: url)
+    } else {
+        state.refreshSavedSessions()
+    }
+
+    #expect(try #require(state.readableSavedSession(id)).exportUnavailableReason != nil)
+    #expect(state.exportProbeFailures[id] == nil)
+}
+
 @MainActor
 @Test func beginningAnExportClearsTheStaleProbeFailureEvenWhenTheWriteIsCancelled() async throws {
     let root = tempRoot()

@@ -655,7 +655,7 @@ extension EngineApplicationCore: EngineSettingsHandling {
     func replace(_ payload: EngineSettingsReplacePayload, context: EngineRequestContext) async throws -> EngineSettingsResult {
         let previous = settings
         let result = try await settingsHandler.replace(payload, context: context)
-        if previous?.exportDestinationPath != result.settings.exportDestinationPath {
+        if !ExportDestinationIdentity.isSame(previous?.exportDestinationPath, result.settings.exportDestinationPath) {
             savedSessionOperations.resetExportDestination()
         }
         settingsResult = result

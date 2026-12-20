@@ -845,4 +845,79 @@ public sealed partial class ShellStoreTests
         Assert.Equal(vm.ModelPreparationFailureText, vm.RetryDecisionsDisabledReason);
         Assert.NotNull(vm.ModelPreparationFailureText);
     }
+
+    [Fact]
+    public async Task EngineReasonOutranksPreparationFailureAndKeepsActionReasonBar()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher();
+        using var context = new ShellUiContext(store, dispatcher, clock);
+        var vm = new SessionsViewModel(context, new TestFolderRevealer());
+
+        const string exportingReason = "このセッションは書き出し中のため再処理できません";
+        var exportingSummary = WithoutTranscript(Readable("folder-1", "session-1", false, false, "文字起こしあり") with
+        {
+            ReprocessDisabledReason = exportingReason,
+            RetryDecisionsDisabledReason = exportingReason
+        });
+        engine.AutoResponse = command => command switch
+        {
+            EngineCommand.SessionInspect => new EngineResult.SessionInspect(exportingSummary),
+            _ => throw new NotSupportedException($"Unexpected command: {command.Name}.")
+        };
+        var current = store.State.Engine!;
+        var failed = current with
+        {
+            Revision = new EngineID(current.Revision.Value + 1),
+            Presentation = current.Presentation with
+            {
+                PreparationPhase = EnginePreparationPhase.Failed,
+                PreparationStatusText = "準備できませんでした"
+            }
+        };
+        engine.EmitBatch(new EngineOutput(1, failed.Revision, null, new EngineEvent.State(failed)));
+        await ChangedTo(store, state => state.Engine?.Revision == failed.Revision);
+        Assert.True(await store.SelectSavedSessionAsync(exportingSummary));
+        await RenderAsync(dispatcher, clock);
+
+        Assert.Equal(exportingReason, vm.ReprocessDisabledReason);
+        Assert.Equal(exportingReason, vm.RetryDecisionsDisabledReason);
+        Assert.Equal(exportingReason, vm.ActionReasonBarText);
+        Assert.False(vm.Reprocess.CanExecute(null));
+        Assert.False(vm.RetryDecisions.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task SelectionDisabledReasonOutranksPreparationFailureDuringRecording()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher();
+        using var context = new ShellUiContext(store, dispatcher, clock);
+        var vm = new SessionsViewModel(context, new TestFolderRevealer());
+
+        var current = store.State.Engine!;
+        var failedWhileRecording = current with
+        {
+            Revision = new EngineID(current.Revision.Value + 1),
+            Recording = new EngineRecordingState("rec-1", EngineSource.Microphone, new EngineDevice.Default(), EngineRecordingPhase.Recording),
+            Presentation = current.Presentation with
+            {
+                PreparationPhase = EnginePreparationPhase.Failed,
+                PreparationStatusText = "準備できませんでした"
+            }
+        };
+        engine.EmitBatch(new EngineOutput(1, failedWhileRecording.Revision, null, new EngineEvent.State(failedWhileRecording)));
+        await ChangedTo(store, state => state.Engine?.Revision == failedWhileRecording.Revision);
+        await RenderAsync(dispatcher, clock);
+
+        const string selectionDisabled = "録音中または処理中は録音を選択できません。";
+        Assert.Equal(selectionDisabled, vm.SelectionDisabledReason);
+        Assert.Equal(selectionDisabled, vm.ReprocessDisabledReason);
+        Assert.Equal(selectionDisabled, vm.RetryDecisionsDisabledReason);
+        Assert.False(vm.Reprocess.CanExecute(null));
+    }
 }

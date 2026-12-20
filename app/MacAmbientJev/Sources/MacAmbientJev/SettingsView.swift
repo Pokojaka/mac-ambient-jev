@@ -240,6 +240,7 @@ struct SettingsView: View {
 
     private var decisionControlsDisabled: Bool {
         appState.recordingPhase != .idle
+            || appState.isStoppingForQuit
             || appState.isProcessing
             || isCheckingModel
             || isRetryingDeferred

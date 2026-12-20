@@ -9,6 +9,7 @@ public interface IPathPicker { Task<string?> PickAudioFileAsync(); Task<string?>
 public sealed class SessionsViewModel : ScreenViewModel
 {
     private const string ModelPreparationFailureReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。";
+    private const string NoSelectionActionReason = "操作する録音を選択してください。";
     private const string ExportUnavailableMessage = "この録音を書き出せません。";
     private readonly IFolderRevealer _folderRevealer;
 
@@ -62,10 +63,12 @@ public sealed class SessionsViewModel : ScreenViewModel
     private static string? ActionDisabledReasonFor(ShellState state, bool reprocess)
     {
         if (state.Phase != ShellPhase.Running) return SelectionDisabledReasonFor(state);
-        if (ModelPreparationFailureReasonFor(state) is { } preparationFailure) return preparationFailure;
+        if (SelectionDisabledReasonFor(state) is { } selectionDisabled) return selectionDisabled;
         var inspection = SelectedInspection(state);
-        if (inspection is null) return SelectionDisabledReasonFor(state) ?? "操作する録音を選択してください。";
-        return (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason) ?? SelectionDisabledReasonFor(state);
+        if (inspection is null) return ModelPreparationFailureReasonFor(state) ?? NoSelectionActionReason;
+        return (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason)
+            ?? ModelPreparationFailureReasonFor(state)
+            ?? (inspection.SessionID is null ? NoSelectionActionReason : null);
     }
 
     private string? ExportDisabledReasonFor(ShellState state)
@@ -116,16 +119,8 @@ public sealed class SessionsViewModel : ScreenViewModel
 
     private bool CanSelect(object? parameter) => parameter is EngineSessionSummary && ShellStore.CanUseSavedSelection(Context.Store.State);
 
-    private bool CanRunAction(object? parameter, bool reprocess)
-    {
-        if (parameter is not null) return false;
-        var state = Context.Store.State;
-        var inspection = state.SessionInspection;
-        if (ModelPreparationFailureReasonFor(state) is not null) return false;
-        return ShellStore.CanUseSavedSelection(state) && state.SelectedFolderID is { } folderID &&
-            inspection is { SessionID: not null } && inspection.FolderID == folderID &&
-            (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason) is null;
-    }
+    private bool CanRunAction(object? parameter, bool reprocess) =>
+        parameter is null && ActionDisabledReasonFor(Context.Store.State, reprocess) is null;
 
     private bool CanExport(object? parameter) => parameter is IPathPicker && ExportDisabledReasonFor(Context.Store.State) is null;
 

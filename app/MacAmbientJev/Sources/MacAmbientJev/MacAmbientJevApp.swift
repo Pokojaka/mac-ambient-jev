@@ -100,7 +100,7 @@ private struct ContentView: View {
                         systemImage: "doc.badge.plus"
                     )
                 }
-                .disabled(appState.isBusy || appState.isRecording)
+                .disabled(appState.isBusy || appState.isRecording || appState.isStoppingForQuit)
                 .help(importHelp)
 
                 Button {
@@ -134,7 +134,7 @@ private struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .disabled(appState.isBusy && appState.recordingPhase != .starting)
+                .disabled(appState.isStoppingForQuit || (appState.isBusy && appState.recordingPhase != .starting))
                 .help(recordingHelp)
 
                 Button {
@@ -352,7 +352,7 @@ private struct SavedSessionsWindow: View {
         SavedSessionsView(
             sessions: appState.savedSessions,
             selectedSessionURL: appState.selectedSavedSessionURL,
-            isRecordingOrImporting: appState.recordingPhase != .idle,
+            isRecordingOrImporting: appState.recordingPhase != .idle || appState.isStoppingForQuit,
             isMaintainingStorage: appState.processingQueue.isMaintainingStorage,
             queuedSessionIDs: appState.queuedProcessingSessionIDs,
             modelHeldSessionIDs: Set(appState.processingQueue.modelHeld.map(\.sessionID)),

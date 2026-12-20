@@ -1492,8 +1492,128 @@ private actor PresentationDecisionProvider: DecisionProvider {
             generationID: generation.id, state: .complete, failureReason: nil
         ))
     }
+
+    private func failingExportHarness(_ root: URL, exportPath: String) async throws -> ApplicationHarness {
+        let exporter = SessionExporter(operations: SessionExporter.DirectoryOperations(
+            remove: SessionExporter.DirectoryOperations.live.remove,
+            rename: { _, _, _ in throw ExportWriteRefused() }
+        ))
+        let harness = ApplicationHarness(root: root, sessionExporter: exporter)
+        harness.start()
+        try await harness.hello()
+        try await harness.replaceSettings(try engineTestSettings(decisions: false), expectedRevision: nil)
+        await harness.awaitModels()
+        try await harness.replaceSettings(try engineTestSettings(decisions: false, exportPath: exportPath), expectedRevision: 1)
+        return harness
+    }
+
+    private func exportExpectingFailure(_ harness: ApplicationHarness, sessionID: String, destination: String) async throws {
+        let payload = try EngineExportPayload(sessionID: sessionID, destinationPath: destination)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        do {
+            _ = try await harness.call("session.export", payload: json)
+            Issue.record("session.export must fail")
+        } catch is CommandFailure {}
+    }
+
+    @Test func settingsReplaceWithTheSameDestinationInAnotherSpellingKeepsTheInFlightExport() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+        let destination = root.appending(path: "export-A", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: 1)
+
+        let gate = harness.sessionBundleExportGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        let export = Task { try await harness.call("session.export", payload: json) }
+        await gate.waitUntilSuspended()
+        try await harness.replaceSettings(
+            try engineTestSettings(exportPath: destination.path + "/"), expectedRevision: 2
+        )
+        await gate.release()
+        _ = try await export.value
+
+        guard case .exported = harness.app.core.savedSessionOperations.exports[sessionID] else {
+            Issue.record("a respelled but identical destination must keep the export cached")
+            return
+        }
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    #if !os(Windows)
+    @Test func exportFailureIsCachedWhenTheDestinationIsTheConfiguredOneThroughASymlink() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let parentReal = root.appending(path: "parent-real", directoryHint: .isDirectory)
+        let parentLink = root.appending(path: "parent-link", directoryHint: .isDirectory)
+        let realDestination = parentReal.appending(path: "dest", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: realDestination, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: parentLink, withDestinationURL: parentReal)
+        let viaLink = parentLink.appending(path: "dest", directoryHint: .isDirectory)
+        let harness = try await failingExportHarness(root, exportPath: viaLink.path)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+
+        try await exportExpectingFailure(harness, sessionID: recorded.id, destination: realDestination.path)
+
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == .failed("export write refused"))
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    #if canImport(Darwin)
+    // macOS volumes are case-insensitive by default; Linux CI volumes are case-sensitive.
+    @Test func exportFailureIsCachedWhenTheDestinationDiffersOnlyInCaseOnACaseInsensitiveVolume() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let upper = root.appending(path: "Export-A", directoryHint: .isDirectory)
+        let lower = root.appending(path: "export-a", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: upper, withIntermediateDirectories: true)
+        try #require(FileManager.default.fileExists(atPath: lower.path), "requires a case-insensitive volume")
+        let harness = try await failingExportHarness(root, exportPath: upper.path)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+
+        try await exportExpectingFailure(harness, sessionID: recorded.id, destination: lower.path)
+
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == .failed("export write refused"))
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+    #endif
+    #endif
+
+    @Test func exportToADestinationOtherThanTheConfiguredOneIsNotCached() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+        let configured = root.appending(path: "configured", directoryHint: .isDirectory)
+        let other = root.appending(path: "other", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: configured, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: configured.path), expectedRevision: 1)
+
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: other.path)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        _ = try await harness.call("session.export", payload: json)
+
+        #expect(FileManager.default.fileExists(atPath: other.appending(path: recorded.folder.lastPathComponent).path))
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
 }
 
 private struct PreviousBundleRemovalRefused: Error, LocalizedError {
     var errorDescription: String? { "cleanup refused" }
+}
+
+private struct ExportWriteRefused: Error, LocalizedError {
+    var errorDescription: String? { "export write refused" }
 }

@@ -27,6 +27,10 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
 
     func startRecording() async {
         guard recordingPhase == .idle else { return }
+        guard !isStoppingForQuit else {
+            setCaptureStatus("終了処理中のため録音を開始できません", tone: .error)
+            return
+        }
         failureStopTask = nil
         captureWarningText = nil
         micInputStatus = nil
@@ -248,11 +252,13 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         for task in exports { await task.value }
     }
 
-    /// The user cancelled the quit after a failed `stopForQuit`: admission and held processing resume.
-    func resumeAfterCancelledQuit() {
+    /// The user cancelled the quit after a failed `stopForQuit`: admission and held processing resume. The pause may
+    /// have cancelled a drain that is still ending, so admission stays closed until that drain has returned and
+    /// parked its current request; only then are the paused and model-held requests released.
+    func resumeAfterCancelledQuit() async {
+        await processingCoordinator.waitUntilIdle()
         isStoppingForQuit = false
-        processingCoordinator.resumeHeldProcessing()
-        processingCoordinator.startDrainIfIdle()
+        processingCoordinator.resumeAfterRequestedPause()
         if !pausesProcessing { prepareModels() }
     }
 

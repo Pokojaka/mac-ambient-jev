@@ -36,7 +36,7 @@ private final class FakeQuitEnvironment: QuitFlowEnvironment {
         return failureAnswer
     }
 
-    func resumeAfterCancelledQuit() {
+    func resumeAfterCancelledQuit() async {
         events.append("resume")
     }
 }
@@ -238,7 +238,7 @@ func resumeAfterCancelledQuitRestoresNormalOperation() async throws {
     #expect(state.isStoppingForQuit)
     #expect(state.pausesProcessing)
 
-    state.resumeAfterCancelledQuit()
+    await state.resumeAfterCancelledQuit()
 
     #expect(!state.isStoppingForQuit)
     #expect(!state.pausesProcessing)
@@ -309,4 +309,193 @@ func importingIsBusy() throws {
     let state = makeQuitState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults)
     state.recording.beginImport()
     #expect(state.quitActivities == [.importing])
+}
+
+private actor QuitGate {
+    private var armed = false
+    private var suspended = false
+    private var entered: [CheckedContinuation<Void, Never>] = []
+    private var released: [CheckedContinuation<Void, Never>] = []
+
+    func arm() { armed = true; suspended = false }
+
+    func waitIfArmed() async {
+        guard armed else { return }
+        suspended = true
+        entered.forEach { $0.resume() }
+        entered.removeAll()
+        await withCheckedContinuation { released.append($0) }
+    }
+
+    func waitUntilSuspended() async {
+        if suspended { return }
+        await withCheckedContinuation { entered.append($0) }
+    }
+
+    func release() {
+        armed = false
+        suspended = false
+        released.forEach { $0.resume() }
+        released.removeAll()
+    }
+}
+
+private actor GatedASR: ASREngine {
+    nonisolated let provenance = RunProvenance(engine: "gated-asr", model: nil, version: "test", configuration: [:])
+    private let gate: QuitGate
+    init(gate: QuitGate) { self.gate = gate }
+    func prepare() async throws {}
+    func unload() async {}
+    func transcribe(_ input: ASRAudioInput) async throws -> ASRResult {
+        await gate.waitIfArmed()
+        try Task.checkCancellation()
+        return ASRResult(text: "テスト発話", detectedLanguage: "ja")
+    }
+}
+
+private struct OneSegmentVAD: SessionVADSegmenter {
+    let provenance = RunProvenance(engine: "one-segment-vad", model: nil, version: "test", configuration: [:])
+    func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
+        [SegmentReference(segmentationRunID: runID, segmentID: "seg_0", speechRanges: [0..<8_000])]
+    }
+}
+
+private struct GatedModelProvisioning: ModelProvisioning {
+    let gate: QuitGate
+    func byteCount(_ model: MacModel) -> Int64 { 1 }
+    func isFetched(_ model: MacModel) -> Bool { true }
+    func fetch(_ model: MacModel, progress: @escaping @Sendable (ModelDownloadProgress) -> Void) async throws {}
+    func verify(_ model: MacModel) async throws { await gate.waitIfArmed() }
+}
+
+private func pendingImportedSession(paths: AppPaths, root: URL) throws -> UUID {
+    func le32(_ value: Int) -> [UInt8] { (0..<4).map { UInt8((value >> (8 * $0)) & 0xFF) } }
+    func le16(_ value: Int) -> [UInt8] { (0..<2).map { UInt8((value >> (8 * $0)) & 0xFF) } }
+    let dataSize = 32_000
+    var bytes = Array("RIFF".utf8) + le32(36 + dataSize) + Array("WAVEfmt ".utf8) + le32(16)
+    bytes += le16(1) + le16(1) + le32(16_000) + le32(32_000) + le16(2) + le16(16)
+    bytes += Array("data".utf8) + le32(dataSize) + [UInt8](repeating: 0, count: dataSize)
+    let id = UUID()
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appending(path: "\(id.uuidString).wav")
+    try Data(bytes).write(to: source)
+    let sessionURL = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: id, source: .imported(originalFilename: source.lastPathComponent),
+        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    _ = try AudioImporter().importFile(source, into: sessionURL)
+    return id
+}
+
+@MainActor
+private func gatedState(
+    engine: FakeAppCaptureEngine, paths: AppPaths, defaults: UserDefaults,
+    asrGate: QuitGate, modelGate: QuitGate? = nil
+) -> AppState {
+    AppState(
+        paths: paths, captureEngine: engine, microphoneAccess: { true }, pausesProcessing: false,
+        userDefaults: defaults, engines: SessionProcessingEngines(asr: GatedASR(gate: asrGate), sessionVAD: OneSegmentVAD()),
+        modelProvisioning: modelGate.map { GatedModelProvisioning(gate: $0) } ?? ReadyModelProvisioning(),
+        makeLiveVADSession: idleLiveVADFactory(), thermalMonitor: TestThermalMonitor(.nominal),
+        liveTranscriptionSleep: { try await Task.sleep(for: $0) }
+    )
+}
+
+@MainActor
+@Test("cancelling a quit whose paused drain is still ending resumes the parked work once the drain returns", .timeLimit(.minutes(10)))
+func cancelledQuitResumesProcessingAfterTheCancelledDrainEnds() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let asrGate = QuitGate()
+    await asrGate.arm()
+    let engine = FakeAppCaptureEngine()
+    engine.stopError = AudioCaptureStopFailure()
+    let state = gatedState(engine: engine, paths: paths, defaults: defaults, asrGate: asrGate)
+    await state.startupMaintenanceTask?.value
+    state.prepareModels()
+    await state.awaitModelPreparation()
+    try #require(state.modelsReady)
+    let sessionID = try pendingImportedSession(paths: paths, root: root)
+    state.enqueueProcessing(.process(sessionID: sessionID, metadataPolicy: .reject))
+    await asrGate.waitUntilSuspended()
+    await state.startRecording()
+    try #require(state.recordingPhase == .recording)
+    await #expect(throws: QuitStopError.self) { try await state.stopForQuit() }
+    try #require(state.processingCoordinator.isDraining)
+
+    let resume = Task { @MainActor in await state.resumeAfterCancelledQuit() }
+    await Task.yield()
+    #expect(state.isStoppingForQuit)
+    await asrGate.release()
+    await resume.value
+    await state.processingCoordinator.waitUntilIdle()
+
+    #expect(!state.isStoppingForQuit)
+    #expect(state.processingQueue.held.isEmpty)
+    #expect(state.processingQueue.pending.isEmpty)
+    #expect(state.processingQueue.summaries.isEmpty)
+}
+
+@MainActor
+@Test("cancelling a quit releases the work that waited for models which became ready during the quit", .timeLimit(.minutes(10)))
+func cancelledQuitReleasesModelHeldWork() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let modelGate = QuitGate()
+    await modelGate.arm()
+    let engine = FakeAppCaptureEngine()
+    engine.stopError = AudioCaptureStopFailure()
+    let state = gatedState(engine: engine, paths: paths, defaults: defaults, asrGate: QuitGate(), modelGate: modelGate)
+    await state.startupMaintenanceTask?.value
+    state.prepareModels()
+    let sessionID = try pendingImportedSession(paths: paths, root: root)
+    state.enqueueProcessing(.process(sessionID: sessionID, metadataPolicy: .reject))
+    await state.processingCoordinator.waitUntilIdle()
+    try #require(state.processingQueue.modelHeld.count == 1)
+    await state.startRecording()
+    try #require(state.recordingPhase == .recording)
+    await #expect(throws: QuitStopError.self) { try await state.stopForQuit() }
+
+    await modelGate.release()
+    await state.awaitModelPreparation()
+    try #require(state.modelsReady)
+    await state.resumeAfterCancelledQuit()
+    await state.processingCoordinator.waitUntilIdle()
+
+    #expect(state.processingQueue.modelHeld.isEmpty)
+    #expect(state.processingQueue.summaries.isEmpty)
+}
+
+@MainActor
+@Test("no recording, import, reprocess or decision retry starts while the quit is stopping", .timeLimit(.minutes(10)))
+func quitStoppingRefusesNewWork() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let engine = FakeAppCaptureEngine()
+    let state = gatedState(engine: engine, paths: paths, defaults: defaults, asrGate: QuitGate())
+    await state.startupMaintenanceTask?.value
+    let sessionID = try pendingImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    state.isStoppingForQuit = true
+
+    await state.startRecording()
+    #expect(state.recordingPhase == .idle)
+    #expect(engine.starts == 0)
+
+    await state.importAudio(from: root.appending(path: "missing.wav"))
+    #expect(state.recordingPhase == .idle)
+
+    await state.reprocess(sessionID: sessionID)
+    #expect(state.processingQueue.summaries.isEmpty)
+    #expect(state.processingStatusText == "終了処理中のため再処理を開始できません")
+
+    await state.retryDeferredDecisions()
+    #expect(state.processingQueue.summaries.isEmpty)
+    #expect(state.processingStatusText == "終了処理中のため判定の再試行を開始できません")
 }
