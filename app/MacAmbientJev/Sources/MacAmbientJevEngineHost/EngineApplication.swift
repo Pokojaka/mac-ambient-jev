@@ -987,7 +987,7 @@ extension EngineApplicationCore: EngineShutdownHandling {
         until deadline: ContinuousClock.Instant,
         clock: ContinuousClock
     ) async throws {
-        while processingCoordinator.isDraining {
+        while processingCoordinator.isDraining || processingCoordinator.isExporting {
             if clock.now >= deadline {
                 throw EngineFailures.commandError(
                     .internalError, "実行中の処理を安全に中断できませんでした", stage: .shutdown,

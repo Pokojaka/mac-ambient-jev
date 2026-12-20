@@ -101,7 +101,7 @@ private final class CoordinatorEffectsFake: SessionProcessingEffects, SessionRec
     private(set) var refreshSavedSessionsCount = 0
     private(set) var exportCount = 0
     private(set) var exportedSessionIDs: [UUID] = []
-    private(set) var currentSessionIDsDuringExport: [UUID?] = []
+    var exportGate: (@MainActor (UUID) async -> Void)?
     var onEvent: (@MainActor (SessionProcessingEvent) -> Void)?
 
     init(
@@ -162,8 +162,8 @@ private final class CoordinatorEffectsFake: SessionProcessingEffects, SessionRec
     func autoExportIfEnabled(sessionID: UUID) async {
         exportCount += 1
         exportedSessionIDs.append(sessionID)
-        currentSessionIDsDuringExport.append(processingQueue.currentSessionID)
         eventLog.append("export:\(sessionID.uuidString)")
+        await exportGate?(sessionID)
     }
 
     func processingQueueDidChange(_ snapshot: ProcessingQueueSnapshot) {
@@ -482,7 +482,6 @@ func pauseRetainsClaimAndCompletionReleasesIt() async throws {
     #expect(effects.processingQueue.claimedSessionIDs.isEmpty)
     #expect(effects.exportCount == 1)
     #expect(effects.exportedSessionIDs == [sessionID])
-    #expect(effects.currentSessionIDsDuringExport == [sessionID])
     #expect(effects.processingQueue.currentSessionID == nil)
     #expect(await processor.operations() == [
         "processSession:\(sessionID.uuidString)",
@@ -1612,4 +1611,105 @@ private func reprocessRefusesEveryOccupiedSession(_ work: ReprocessBusyWork) asy
     #expect(effects.processingQueue.isMaintainingStorage == (work == .maintenance))
     #expect(!effects.processingQueue.claimedSessionIDs.contains(sessionID))
     #expect(await processor.policies().count == ((work == .held || work == .current) ? 1 : 0))
+}
+
+
+/// Suspends waiters until opened. Tests use it instead of a timed poll, so a starved machine cannot change the order.
+@MainActor
+private final class CoordinatorTestGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        isOpen = true
+        let released = waiters
+        waiters = []
+        released.forEach { $0.resume() }
+    }
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(10)))
+func slowAutoExportDoesNotDelayTheNextQueuedSession() async {
+    let eventLog = CoordinatorTestEventLog()
+    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
+    let processor = ScriptedSessionProcessingExecutor(
+        scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()],
+        eventLog: eventLog
+    )
+    let coordinator = SessionProcessingCoordinator(
+        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
+    )
+    let first = UUID(), second = UUID()
+    let secondBegan = CoordinatorTestGate()
+    var firstExportFinished = false
+    var firstExportFinishedWhenSecondBegan: Bool?
+    effects.onEvent = { event in
+        if case .began(let item) = event, item.sessionID == second {
+            firstExportFinishedWhenSecondBegan = firstExportFinished
+            secondBegan.open()
+        }
+    }
+    // The first export ends only after the second session began: a drain that awaited it would never get there.
+    effects.exportGate = { sessionID in
+        guard sessionID == first else { return }
+        await secondBegan.wait()
+        firstExportFinished = true
+    }
+
+    coordinator.enqueue(.process(sessionID: first, metadataPolicy: .reject))
+    coordinator.enqueue(.process(sessionID: second, metadataPolicy: .reject))
+    await coordinator.waitUntilIdle()
+
+    #expect(firstExportFinishedWhenSecondBegan == false)
+    #expect(effects.exportedSessionIDs == [first, second])
+    #expect(effects.processingQueue.currentSessionID == nil)
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(10)))
+func reprocessIsRefusedWhileTheSessionsAutoExportRuns() async throws {
+    let eventLog = CoordinatorTestEventLog()
+    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
+    let processor = ScriptedSessionProcessingExecutor(
+        scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()],
+        eventLog: eventLog
+    )
+    let coordinator = SessionProcessingCoordinator(
+        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
+    )
+    let sessionID = UUID()
+    let exportStarted = CoordinatorTestGate()
+    let releaseExport = CoordinatorTestGate()
+    var exportFinished = false
+    effects.exportGate = { _ in
+        exportStarted.open()
+        await releaseExport.wait()
+        exportFinished = true
+    }
+
+    coordinator.enqueue(.process(sessionID: sessionID, metadataPolicy: .reject))
+    await exportStarted.wait()
+
+    var refusal: SessionProcessingAdmissionError?
+    do {
+        try coordinator.enqueueReprocess(sessionID: sessionID)
+    } catch let error as SessionProcessingAdmissionError {
+        refusal = error
+    }
+    #expect(refusal == .busy("このセッションは書き出し中のため再処理できません"))
+    #expect(!exportFinished)
+
+    releaseExport.open()
+    await coordinator.waitUntilIdle()
+    #expect(exportFinished)
+    #expect(effects.exportedSessionIDs == [sessionID])
+    #expect(!coordinator.isAutoExporting(sessionID: sessionID))
+    try coordinator.enqueueReprocess(sessionID: sessionID)
+    await coordinator.waitUntilIdle()
 }
