@@ -69,7 +69,7 @@ public sealed partial class ShellStoreTests
             var clock = new ManualClock(); await using var store = await Start(engine, clock);
             var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
             const string folder = "folder", session = "session", destination = @"D:\選び直した書き出し先";
-            var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+            var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { ExportDisabledReason = null });
             var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
             var picker = new TestPathPicker(null, destination); Assert.Equal("書き出し先を変更…", vm.ChangeExportDestinationLabel);
             Assert.Equal(configured is not null, vm.ChangeExportDestination.CanExecute(picker)); Assert.False(vm.ChangeExportDestination.CanExecute(null));

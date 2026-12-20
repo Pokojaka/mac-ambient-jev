@@ -336,9 +336,9 @@ private func coverageRepresentativeValues() throws -> [any Encodable] {
         folderPath: "D:/Coverage",
         exportPath: nil,
         exportWarning: nil,
-        canReprocess: true,
-        canRetryDecisions: false,
-        canExport: true,
+        reprocessDisabledReason: nil,
+        retryDecisionsDisabledReason: "保留中の判定がありません",
+        exportDisabledReason: nil,
         metadata: readableMetadata
     )
     let sessionList = try EngineSessionListResult(

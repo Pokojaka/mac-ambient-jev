@@ -249,6 +249,28 @@ import MacAmbientJevEngineProtocol
         #expect(try await fixture.app.core.currentSessions().isEmpty)
     }
 
+    @Test func fullQueueReportsSavedSessionProcessingDisabledReason() async throws {
+        let fixture = try fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        await start(fixture)
+        try await setDecisionsEnabled(fixture)
+        for _ in 0..<EngineApplicationCore.queueLimit {
+            fixture.app.core.processingCoordinator.enqueue(.process(sessionID: UUID(), metadataPolicy: .reject))
+        }
+        let audio = fixture.root.appending(path: "saved.wav")
+        let session = SavedSession(
+            sessionID: UUID(), sessionURL: fixture.root.appending(path: "saved-session", directoryHint: .isDirectory),
+            createdAt: Date(timeIntervalSince1970: 1), source: .imported(originalFilename: "saved.wav"),
+            duration: .unknown, audio: .available(.importedOriginal(audio, timeline: nil)),
+            hasTranscriptRows: true, processingStatus: .classificationPending
+        )
+        let summary = try fixture.app.core.sessionSummary(.readable(session))
+        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(summary)) as? [String: Any])
+        let reason = "処理待ちが上限に達しているため処理を開始できません"
+        #expect(json["reprocess_disabled_reason"] as? String == reason)
+        #expect(json["retry_decisions_disabled_reason"] as? String == reason)
+    }
+
     @Test func fifteenthQueuedRequestAllowsImportButSixteenthRejectsAnother() async throws {
         let fixture = try fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

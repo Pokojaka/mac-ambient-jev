@@ -110,9 +110,9 @@ public sealed record EngineSessionSummary(
     [property: WireMember("folder_path")] string FolderPath,
     [property: WireMember("export_path", IsNullable = true)] string? ExportPath,
     [property: WireMember("export_warning", IsNullable = true)] string? ExportWarning,
-    [property: WireMember("can_reprocess")] bool CanReprocess,
-    [property: WireMember("can_retry_decisions")] bool CanRetryDecisions,
-    [property: WireMember("can_export")] bool CanExport,
+    [property: WireMember("reprocess_disabled_reason", IsNullable = true)] string? ReprocessDisabledReason,
+    [property: WireMember("retry_decisions_disabled_reason", IsNullable = true)] string? RetryDecisionsDisabledReason,
+    [property: WireMember("export_disabled_reason", IsNullable = true)] string? ExportDisabledReason,
     [property: WireMember("metadata")] EngineSessionMetadata Metadata) : IWireValidatable
 {
     public void Validate(string path)
@@ -124,6 +124,9 @@ public sealed record EngineSessionSummary(
         WireCheck.Nonempty(FolderPath, path + ".folder_path");
         WireCheck.OptionalNonempty(ExportPath, path + ".export_path");
         WireCheck.OptionalNonempty(ExportWarning, path + ".export_warning");
+        WireCheck.OptionalNonempty(ReprocessDisabledReason, path + ".reprocess_disabled_reason");
+        WireCheck.OptionalNonempty(RetryDecisionsDisabledReason, path + ".retry_decisions_disabled_reason");
+        WireCheck.OptionalNonempty(ExportDisabledReason, path + ".export_disabled_reason");
         WireCheck.Require(ExportWarning is null || ExportPath is not null, path + ".export_warning", "export_warning requires export_path.");
 
         if (Metadata is not null)
@@ -135,9 +138,9 @@ public sealed record EngineSessionSummary(
         {
             WireCheck.Require(Error is not null, path + ".error", "Unreadable session requires an error.");
             WireCheck.Require(ExportPath is null, path + ".export_path", "Unreadable session must not have export_path.");
-            WireCheck.Require(!CanReprocess, path + ".can_reprocess", "Unreadable session must not allow reprocessing.");
-            WireCheck.Require(!CanRetryDecisions, path + ".can_retry_decisions", "Unreadable session must not allow decision retries.");
-            WireCheck.Require(!CanExport, path + ".can_export", "Unreadable session must not allow export.");
+            WireCheck.Require(ReprocessDisabledReason is not null, path + ".reprocess_disabled_reason", "Unreadable session requires reprocess_disabled_reason.");
+            WireCheck.Require(RetryDecisionsDisabledReason is not null, path + ".retry_decisions_disabled_reason", "Unreadable session requires retry_decisions_disabled_reason.");
+            WireCheck.Require(ExportDisabledReason is not null, path + ".export_disabled_reason", "Unreadable session requires export_disabled_reason.");
             if (Metadata is not null)
             {
                 WireCheck.Require(Metadata is EngineSessionMetadata.Unreadable, path + ".metadata", "Unreadable session requires unreadable metadata.");

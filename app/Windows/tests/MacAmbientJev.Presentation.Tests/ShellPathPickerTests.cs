@@ -36,7 +36,7 @@ public sealed partial class ShellStoreTests
         var missingEngine = NewEngine(); missingEngine.SettingsGetResponse = Task.FromException<EngineResult>(new EngineRequestException(Failure(EngineErrorCode.InvalidSettings, "設定未読込", EngineRecoveryAction.Retry)));
         var missingClock = new ManualClock(); await using var missingStore = await Start(missingEngine, missingClock);
         var missingDispatcher = new TestDispatcher(); using var missingContext = new ShellUiContext(missingStore, missingDispatcher, missingClock);
-        var missingVm = new SessionsViewModel(missingContext, new TestFolderRevealer()); var missingInspection = WithoutTranscript(Readable("missing-settings", "session", false, false, "準備完了") with { CanExport = true });
+        var missingVm = new SessionsViewModel(missingContext, new TestFolderRevealer()); var missingInspection = WithoutTranscript(Readable("missing-settings", "session", false, false, "準備完了") with { ExportDisabledReason = null });
         var missingInspect = missingStore.SelectSavedSessionAsync(missingInspection); var missingRequest = await missingEngine.NextRequestAsync();
         missingRequest.Complete(new EngineResult.SessionInspect(missingInspection)); await missingInspect; await RenderAsync(missingDispatcher, missingClock);
         Assert.False(missingVm.Export.CanExecute(new TestPathPicker(null, null))); Assert.Equal("設定を保存してから書き出してください。", missingVm.ExportDisabledReason);
@@ -44,10 +44,10 @@ public sealed partial class ShellStoreTests
         if (configuredPath is not null) engine.SettingsGetResponse = Response(SettingsResult(7, Settings(2, false, false, false, configuredPath)));
         var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
-        const string folder = "folder", session = "session"; var inspection = WithoutTranscript(Readable(folder, session, false, false, "書き出し不可"));
+        const string folder = "folder", session = "session"; var inspection = WithoutTranscript(Readable(folder, session, false, false, "書き出し不可") with { ExportDisabledReason = "書き出し不可" });
         var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
         var picker = new TestPathPicker(null, null); Assert.False(vm.Export.CanExecute(picker)); Assert.Equal(inspection.StatusText, vm.ExportDisabledReason);
-        inspection = inspection with { CanExport = true }; inspect = store.SelectSavedSessionAsync(inspection); request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
+        inspection = inspection with { ExportDisabledReason = null }; inspect = store.SelectSavedSessionAsync(inspection); request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
         Assert.True(vm.Export.CanExecute(picker)); Assert.Equal(configuredPath is null ? "書き出す…" : "書き出す", vm.ExportLabel);
         var confirmed = store.State.ConfirmedSettings; var sent = engine.SentCount; vm.Export.Execute(picker); var execution = vm.Export.Execution!;
         if (configuredPath is null) { await execution; await RenderAsync(dispatcher, clock); Assert.Equal(1, picker.ExportFolderCalls); Assert.Equal(sent, engine.SentCount); Assert.Equal(confirmed, store.State.ConfirmedSettings); return; }
@@ -64,7 +64,7 @@ public sealed partial class ShellStoreTests
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); var revealer = new TestFolderRevealer(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, revealer);
         const string exportPath = @"D:\export\session", warning = "書き出しは完了しましたが、以前の書き出しを削除できませんでした";
-        var inspection = WithoutTranscript(Readable("folder", "session", false, false, "準備完了") with { CanExport = true, ExportPath = exportPath, ExportWarning = warning });
+        var inspection = WithoutTranscript(Readable("folder", "session", false, false, "準備完了") with { ExportDisabledReason = null, ExportPath = exportPath, ExportWarning = warning });
         var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
         Assert.Equal(warning, vm.ExportWarningText);
         Assert.True(vm.RevealExportFolder.CanExecute(null)); vm.RevealExportFolder.Execute(null); await vm.RevealExportFolder.Execution!; Assert.Equal(exportPath, revealer.RequestedPath);
@@ -78,7 +78,7 @@ public sealed partial class ShellStoreTests
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); var revealer = new TestFolderRevealer(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, revealer);
         const string folder = "folder", session = "session", destination = @"D:\選んだ書き出し先", exportPath = @"D:\選んだ書き出し先\session";
-        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { ExportDisabledReason = null });
         var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
         var confirmed = store.State.ConfirmedSettings!; var draft = Settings(3, true, true, true, @"D:\draft"); await store.SetSettingsDraftAsync(draft);
         var picker = new TestPathPicker(null, destination); vm.Export.Execute(picker); var execution = vm.Export.Execution!; request = await engine.NextRequestAsync();
@@ -122,7 +122,7 @@ public sealed partial class ShellStoreTests
         var initial = store.State.ConfirmedSettings!;
         var automaticExport = !initial.Settings.AutomaticExport;
         Assert.Null(initial.Settings.ExportDestinationPath);
-        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { ExportDisabledReason = null });
         var select = store.SelectSavedSessionAsync(inspection);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(inspection));
         Assert.True(await select);
@@ -180,7 +180,7 @@ public sealed partial class ShellStoreTests
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var settings = new SettingsViewModel(context);
         const string folder = "folder", session = "session", destination = @"D:\export", exportPath = @"D:\export\session";
         var initial = store.State.ConfirmedSettings!;
-        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { ExportDisabledReason = null });
         var selection = store.SelectSavedSessionAsync(inspection);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(inspection));
         Assert.True(await selection);
@@ -210,7 +210,7 @@ public sealed partial class ShellStoreTests
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         const string folder = "inspection-pending-folder", session = "inspection-pending-session";
         const string destination = @"D:\inspection-pending", exportPath = @"D:\inspection-pending\session";
-        var inspectionResult = WithoutTranscript(Readable(folder, session, false, false, "準備完了")) with { CanExport = true };
+        var inspectionResult = WithoutTranscript(Readable(folder, session, false, false, "準備完了")) with { ExportDisabledReason = null };
         var selection = store.SelectSavedSessionAsync(inspectionResult);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(inspectionResult));
         Assert.True(await selection);
@@ -256,7 +256,7 @@ public sealed partial class ShellStoreTests
     {
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         const string folder = "reprocess-pending-folder", session = "reprocess-pending-session", destination = @"D:\reprocess-pending";
-        var inspection = WithoutTranscript(Readable(folder, session, true, false, "準備完了")) with { CanExport = true };
+        var inspection = WithoutTranscript(Readable(folder, session, true, false, "準備完了")) with { ExportDisabledReason = null };
         var selection = store.SelectSavedSessionAsync(inspection);
         (await engine.NextRequestAsync()).Complete(new EngineResult.SessionInspect(inspection));
         Assert.True(await selection);
@@ -295,7 +295,7 @@ public sealed partial class ShellStoreTests
         var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
         const string folder = "folder", session = "session";
-        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { CanExport = true });
+        var inspection = WithoutTranscript(Readable(folder, session, false, false, "準備完了") with { ExportDisabledReason = null });
         var inspect = store.SelectSavedSessionAsync(inspection); var request = await engine.NextRequestAsync(); request.Complete(new EngineResult.SessionInspect(inspection)); await inspect; await RenderAsync(dispatcher, clock);
         var picker = new TestPathPicker(null, null); Assert.True(vm.Export.CanExecute(picker)); vm.Export.Execute(picker); var execution = vm.Export.Execution!; request = await engine.NextRequestAsync();
         await ChangedTo(store, state => state.IsPending(EngineCommandName.SessionExport));
@@ -323,14 +323,14 @@ public sealed partial class ShellStoreTests
         using var context = new ShellUiContext(store, dispatcher, clock);
         var vm = new SessionsViewModel(context, new TestFolderRevealer());
 
-        var inspection = WithoutTranscript(Readable("folder-1", "session-1", false, false, "準備完了") with { CanExport = true });
+        var inspection = WithoutTranscript(Readable("folder-1", "session-1", false, false, "準備完了") with { ExportDisabledReason = null });
         var select = store.SelectSavedSessionAsync(inspection);
         var inspectReq = await engine.NextRequestAsync();
         inspectReq.Complete(new EngineResult.SessionInspect(inspection));
         await select;
         await RenderAsync(dispatcher, clock);
 
-        // UI snapshot now shows SelectedFolderID = "folder-1" and CanExport = true.
+        // UI snapshot now shows SelectedFolderID = "folder-1" and ExportDisabledReason = null.
         var picker = new TestPathPicker(null, null);
         Assert.True(vm.Export.CanExecute(picker));
 

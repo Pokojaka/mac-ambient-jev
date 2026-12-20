@@ -91,7 +91,7 @@ public sealed partial class ShellStore : IAsyncDisposable
             var inspection = _working.SessionInspection;
             var inspectedSessionID = inspection?.SessionID;
             if (!CanUseSavedSelection(_working) || confirmed is null || _working.SelectedFolderID != folderID ||
-                inspection is null || inspection.FolderID != folderID || inspectedSessionID is null || !inspection.CanExport)
+                inspection is null || inspection.FolderID != folderID || inspectedSessionID is null || inspection.ExportDisabledReason is not null)
             {
                 _working = _working with { CommandError = "この録音を書き出せません。" };
                 return null;

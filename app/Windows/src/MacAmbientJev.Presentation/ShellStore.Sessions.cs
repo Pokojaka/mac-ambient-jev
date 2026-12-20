@@ -70,7 +70,7 @@ public sealed partial class ShellStore
             var inspection = _working.SessionInspection;
             var inspectedSessionID = inspection?.SessionID;
             if (!CanUseSavedSelection(_working) || _working.ConfirmedSettings is null || _working.SelectedFolderID != folderID ||
-                inspection is null || inspection.FolderID != folderID || inspectedSessionID is null || !inspection.CanExport)
+                inspection is null || inspection.FolderID != folderID || inspectedSessionID is null || inspection.ExportDisabledReason is not null)
             { _working = _working with { CommandError = "この録音を書き出せません。" }; return; }
             sessionID = inspectedSessionID;
         }).ConfigureAwait(false);
@@ -109,7 +109,7 @@ public sealed partial class ShellStore
             var inspection = _working.SessionInspection;
             var inspectedSessionID = inspection?.SessionID;
             if (!CanUseSavedSelection(_working) || selectedFolderID is null || inspectedSessionID is null ||
-                inspection!.FolderID != selectedFolderID || (retry ? !inspection.CanRetryDecisions : !inspection.CanReprocess))
+                inspection!.FolderID != selectedFolderID || (retry ? inspection.RetryDecisionsDisabledReason : inspection.ReprocessDisabledReason) is not null)
             { _working = _working with { CommandError = "この録音では操作できません。" }; return null; }
             sessionID = inspectedSessionID;
             var payload = new EngineSessionPayload(inspectedSessionID);
