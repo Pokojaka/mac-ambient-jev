@@ -362,7 +362,7 @@ public sealed partial class ShellStoreTests
         var live = new LiveViewModel(context);
         // Trigger an initial rendered refresh so the next store update falls inside the 100 ms throttle window.
         context.RequestRefresh();
-        dispatcher.Run();
+        await dispatcher.RunAsync();
 
         var picker = new TestPathPicker(@"C:\audio\sample.wav", null);
         Assert.True(live.ImportAudio.CanExecute(picker));

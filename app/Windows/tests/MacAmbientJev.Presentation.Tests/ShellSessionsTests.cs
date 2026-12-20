@@ -231,7 +231,7 @@ public sealed partial class ShellStoreTests
     private static async Task RenderAsync(TestDispatcher dispatcher, ManualClock clock)
     {
         if (dispatcher.PendingCount == 0) { await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); }
-        dispatcher.Run();
+        await dispatcher.RunAsync();
     }
 
     private sealed class SessionInspectClient(Fake inner) : IEngineClient
