@@ -974,6 +974,25 @@ func m4aPrimingFollowsItsMetadata(name: String, frameCount: Int64, signalOnset: 
     #expect(abs(try #require(extent.signalOnset) - signalOnset) <= 4)
 }
 
+/// HE-AAC decodes at the 24 kHz core rate and `iTunSMPB` removes the same 2,112 priming frames as for AAC-LC,
+/// yet the Media Foundation decoder places the signal at frame 2,018 where Apple's AudioConverter gives 1,537
+/// (`m4aImportFollowsItsPrimingMetadata`, same fixture). Nothing in the file names the 481-frame difference.
+@Test
+func heAacOnsetIsFixedByTheMediaFoundationDecoderDelay() throws {
+    let directories = try ImportTestDirectories()
+    defer { directories.cleanUp() }
+    let fixtureURL = try #require(Bundle.module.url(
+        forResource: "windows_audio_fixture_he_aac",
+        withExtension: "m4a",
+        subdirectory: "Resources"
+    ))
+    let imported = try importFile(fixtureURL, into: directories)
+    let extent = try decodedNativeFrameExtent(from: imported.originalURL, sessionURL: directories.sessionURL)
+    #expect(extent.sampleRate == 24_000)
+    #expect(extent.frameCount == 6_144)
+    #expect(abs(try #require(extent.signalOnset) - 2_018) <= 4)
+}
+
 @Test(arguments: ["ogg", ""])
 func unsupportedExtensionsReportLocalizedImportErrors(fileExtension: String) async throws {
     let directories = try ImportTestDirectories()
