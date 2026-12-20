@@ -267,6 +267,8 @@ import MacAmbientJevTestSupport
         second.start()
         try await second.hello()
         await second.app.waitForStartupRecovery()
+        // Launch recovery opens the maintenance gate before its auto-exports finish.
+        await second.app.core.processingCoordinator.waitUntilIdle()
         let sessionID = try #require(UUID(uuidString: started.sessionID))
         guard case .exported(let result)? = second.app.core.savedSessionOperations.exports[sessionID] else {
             Issue.record("startup auto-export did not use the compacted recording source")
