@@ -193,8 +193,15 @@ func exportWritesToTheDestinationCapturedWhenItBegan() async throws {
     try state.exportDestination.save(directory: destinationA)
     state.exportDirectoryPath = state.exportDestination.path
 
-    let export = Task { @MainActor in await state.export(session) }
-    await Task.yield()
+    // `export` begins the write synchronously up to its first suspension, so once the task has
+    // signalled its start and suspended, the write has begun with destination A captured.
+    let (started, didStart) = AsyncStream<Void>.makeStream()
+    let export = Task { @MainActor in
+        didStart.yield()
+        await state.export(session)
+    }
+    var startSignals = started.makeAsyncIterator()
+    _ = await startSignals.next()
     try #require(state.exportTasks[id] != nil)
     try state.exportDestination.save(directory: destinationB)
     state.exportDirectoryPath = state.exportDestination.path
