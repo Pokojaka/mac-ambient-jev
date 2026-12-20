@@ -13,6 +13,11 @@ extension AppState {
     func refreshSavedSessions() {
         do {
             try savedSessionOperations.refresh(sessionsRoot: paths.sessionsRoot)
+            let probeable = Set(savedSessions.compactMap { summary -> UUID? in
+                guard case .readable(let session) = summary, session.audioSource != nil else { return nil }
+                return session.sessionID
+            })
+            exportProbeFailures = exportProbeFailures.filter { probeable.contains($0.key) }
         } catch {
             processingStatusText = "保存済み録音を読み込めませんでした: \(error.localizedDescription)"
         }
@@ -37,6 +42,7 @@ extension AppState {
         }
         let summary = savedSessions.first(where: { $0.sessionURL == sessionURL })
         displayedSessionID = summary?.sessionID
+        if let sessionID = summary?.sessionID { exportProbeFailures[sessionID] = nil }
         transcriptViewModel.resumeAutoFollow()
         do {
             try transcriptViewModel.update(segments: [])
@@ -244,17 +250,22 @@ extension AppState {
             return
         case .ready(let attempt):
             exportProbeFailures[session.sessionID] = nil
-            let task = Task { await writeExport(session, attempt: attempt) }
+            let destination = Result { try exportDestination.snapshot() }
+            let task = Task { await writeExport(session, attempt: attempt, destination: destination) }
             exportTasks[session.sessionID] = task
             await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         }
     }
 
-    private func writeExport(_ session: SavedSession, attempt: SessionExportAttempt) async {
+    private func writeExport(
+        _ session: SavedSession,
+        attempt: SessionExportAttempt,
+        destination: Result<ExportDestinationSnapshot, any Error>
+    ) async {
         defer { exportTasks[session.sessionID] = nil }
         do {
             try Task.checkCancellation()
-            let result = try await exportDestination.withAccess { directory in
+            let result = try await exportDestination.withAccess(try destination.get()) { directory in
                 let writer = Task.detached {
                     try SessionExporter().export(session: session, to: directory)
                 }

@@ -60,7 +60,7 @@ protocol QuitFlowEnvironment: AnyObject {
     /// Shows the failure; true when the user chose to quit anyway.
     func confirmQuitAfterFailure(_ message: String) -> Bool
     /// The user cancelled the quit after a failed stop: whatever the stop paused runs again.
-    func resumeAfterCancelledQuit()
+    func resumeAfterCancelledQuit() async
 }
 
 @MainActor
@@ -80,7 +80,7 @@ struct QuitFlow {
             return true
         } catch {
             if environment.confirmQuitAfterFailure(error.localizedDescription) { return true }
-            environment.resumeAfterCancelledQuit()
+            await environment.resumeAfterCancelledQuit()
             return false
         }
     }
@@ -113,8 +113,8 @@ final class AppQuitEnvironment: QuitFlowEnvironment {
         try await appState.stopForQuit()
     }
 
-    func resumeAfterCancelledQuit() {
-        appState.resumeAfterCancelledQuit()
+    func resumeAfterCancelledQuit() async {
+        await appState.resumeAfterCancelledQuit()
     }
 
     func confirmQuitAfterFailure(_ message: String) -> Bool {

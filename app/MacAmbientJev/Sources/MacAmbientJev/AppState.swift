@@ -139,7 +139,7 @@ final class AppState: ObservableObject {
     let microphoneAccess: @MainActor () async -> Bool
     private let processingDisabled: Bool
     var pausesProcessing: Bool { processingDisabled || isStoppingForQuit }
-    var isStoppingForQuit = false
+    @Published var isStoppingForQuit = false
     let userDefaults: UserDefaults
     let makeLiveVADSession: LiveVADFactory
     let thermalMonitor: any ThermalMonitoring

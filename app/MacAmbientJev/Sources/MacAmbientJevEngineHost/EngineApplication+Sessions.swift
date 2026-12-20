@@ -639,15 +639,11 @@ extension EngineApplicationCore: EngineSessionHandling {
         }
     }
 
-    /// A write's outcome describes the session only for the destination that is current when the write ends;
-    /// a destination change during any await before or during the write leaves nothing to cache.
-    private func isCurrentExportDestination(_ directory: URL) -> Bool {
-        guard let current = settings?.exportDestinationPath else { return false }
-        return URL(fileURLWithPath: current, isDirectory: true).standardizedFileURL.path
-            == directory.standardizedFileURL.path
-    }
-
+    /// A write's outcome is cached only when it targets the configured destination as of `beginExport`, decided
+    /// in the same synchronous step; a later destination change discards the attempt through
+    /// `SavedSessionOperations.resetExportDestination()`, so the end of the write compares nothing.
     private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
+        let cacheable = ExportDestinationIdentity.isSame(settings?.exportDestinationPath, directory.path)
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session, isMaintainingStorage: processingQueue.isMaintainingStorage
@@ -666,14 +662,14 @@ extension EngineApplicationCore: EngineSessionHandling {
         }
         do {
             let result = try await exportSessionBundle(session, directory)
-            if isCurrentExportDestination(directory) {
+            if cacheable {
                 savedSessionOperations.completeExport(attempt, result: result)
             } else {
                 savedSessionOperations.cancelExport(attempt)
             }
             return result
         } catch {
-            if isCurrentExportDestination(directory) {
+            if cacheable {
                 savedSessionOperations.failExport(attempt, message: error.localizedDescription)
             } else {
                 savedSessionOperations.cancelExport(attempt)
@@ -683,4 +679,39 @@ extension EngineApplicationCore: EngineSessionHandling {
             )
         }
     }
+}
+
+/// The one rule for whether two export destination paths name the same directory, shared by `settings.replace`
+/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Paths are compared after
+/// standardizing and resolving symlinks; on Windows the comparison ignores case (NTFS), and elsewhere two
+/// existing directories are also equal when the filesystem reports the same object (case-insensitive volumes).
+enum ExportDestinationIdentity {
+    static func isSame(_ lhs: String?, _ rhs: String?) -> Bool {
+        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+        let left = canonicalPath(lhs)
+        let right = canonicalPath(rhs)
+        if left == right { return true }
+        #if os(Windows)
+        return left.lowercased() == right.lowercased()
+        #elseif canImport(Darwin)
+        return isSameFilesystemObject(left, right)
+        #else
+        return false
+        #endif
+    }
+
+    private static func canonicalPath(_ path: String) -> String {
+        URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    #if !os(Windows) && canImport(Darwin)
+    private static func isSameFilesystemObject(_ left: String, _ right: String) -> Bool {
+        func identifier(_ path: String) -> NSObject? {
+            let values = try? URL(fileURLWithPath: path, isDirectory: true).resourceValues(forKeys: [.fileResourceIdentifierKey])
+            return values?.fileResourceIdentifier as? NSObject
+        }
+        guard let leftID = identifier(left), let rightID = identifier(right) else { return false }
+        return leftID.isEqual(rightID)
+    }
+    #endif
 }

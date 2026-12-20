@@ -242,15 +242,15 @@ struct SavedSessionsView: View {
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         case .exporting, nil:
-            if state == nil, let message = exportProbeFailures[session.sessionID] {
+            if modelHoldText(session.sessionID) == nil, let reason = session.exportUnavailableReason {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if state == nil, let message = exportProbeFailures[session.sessionID] {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if modelHoldText(session.sessionID) == nil, let reason = session.exportUnavailableReason {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
     }

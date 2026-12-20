@@ -20,6 +20,11 @@ enum ExportDestinationError: LocalizedError {
     }
 }
 
+/// The destination bookmark as it was when an export began; later destination changes never affect it.
+struct ExportDestinationSnapshot {
+    fileprivate let bookmark: Data
+}
+
 @MainActor
 struct ExportDestinationStore {
     static let autoExportKey = "export.autoExport"
@@ -60,10 +65,22 @@ struct ExportDestinationStore {
         defaults.set(directory.path, forKey: Self.pathKey)
     }
 
-    func withAccess<T>(_ body: (URL) async throws -> T) async throws -> T {
+    func snapshot() throws -> ExportDestinationSnapshot {
         guard let bookmark = defaults.data(forKey: Self.bookmarkKey) else {
             throw ExportDestinationError.notSet
         }
+        return ExportDestinationSnapshot(bookmark: bookmark)
+    }
+
+    func withAccess<T>(_ body: (URL) async throws -> T) async throws -> T {
+        try await withAccess(snapshot(), body)
+    }
+
+    func withAccess<T>(
+        _ snapshot: ExportDestinationSnapshot,
+        _ body: (URL) async throws -> T
+    ) async throws -> T {
+        let bookmark = snapshot.bookmark
         var isStale = false
         let directory: URL
         do {
@@ -92,7 +109,7 @@ struct ExportDestinationStore {
         guard isDirectory else {
             throw ExportDestinationError.unavailable
         }
-        if isStale {
+        if isStale, defaults.data(forKey: Self.bookmarkKey) == bookmark {
             do {
                 try save(directory: directory)
             } catch {

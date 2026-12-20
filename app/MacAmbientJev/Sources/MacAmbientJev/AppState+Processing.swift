@@ -58,6 +58,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     }
 
     func reprocess(sessionID: UUID) async {
+        guard !isStoppingForQuit else {
+            reportReprocessingError("終了処理中のため再処理を開始できません")
+            return
+        }
         guard !isSessionExporting(sessionID) else {
             reportReprocessingError(SavedSessionOperations.reprocessWhileExportingMessage)
             return
@@ -104,6 +108,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     }
 
     func retryDeferredDecisions() async {
+        guard !isStoppingForQuit else {
+            processingStatusText = "終了処理中のため判定の再試行を開始できません"
+            return
+        }
         var skippedExportingDecision = false
         await processingCoordinator.retryDeferredDecisions(effects: self, scan: {
             let scan = try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).pendingSessions()
@@ -202,6 +210,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
 
     func importAudioFile() async {
         guard recordingPhase == .idle else { return }
+        guard !isStoppingForQuit else {
+            setCaptureStatus("終了処理中のため読み込みを開始できません", tone: .error)
+            return
+        }
 
         let panel = NSOpenPanel()
         panel.title = "文字起こしする音声ファイルを選択"
@@ -217,6 +229,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     }
 
     func importAudio(from sourceURL: URL) async {
+        guard !isStoppingForQuit else {
+            setCaptureStatus("終了処理中のため読み込みを開始できません", tone: .error)
+            return
+        }
         recording.beginImport()
         setCaptureStatus(UserFacingStatus.importingAudio.text, tone: .neutral)
 
