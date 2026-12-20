@@ -106,7 +106,7 @@ struct SavedSessionsView: View {
             }
             .accessibilityLabel(reprocessAccessibilityLabel(summary))
             .controlSize(.small)
-            .disabled(isRecordingOrImporting || isMaintainingStorage || !summary.canReprocess || isQueued(summary))
+            .disabled(isRecordingOrImporting || isMaintainingStorage || !summary.canReprocess || isQueued(summary) || isExporting(summary))
             .help(reprocessHelp(summary))
         }
         .padding(.vertical, AppSpacing.xs)
@@ -322,7 +322,13 @@ struct SavedSessionsView: View {
         return queuedSessionIDs.contains(session.sessionID)
     }
 
+    private func isExporting(_ summary: SavedSessionSummary) -> Bool {
+        guard case .readable(let session) = summary else { return false }
+        return sessionExports[session.sessionID] == .exporting
+    }
+
     func reprocessHelp(_ summary: SavedSessionSummary) -> String {
+        if isExporting(summary) { return "書き出しが終わってから再処理できます" }
         if isRecordingOrImporting { return "録音または読み込みが終わってから再処理できます" }
         if isMaintainingStorage { return AppState.maintenanceReprocessMessage }
         if case .readable(let session) = summary, let reason = modelHoldText(session.sessionID) { return reason }

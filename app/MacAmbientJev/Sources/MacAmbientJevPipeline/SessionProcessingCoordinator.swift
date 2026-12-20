@@ -87,6 +87,10 @@ public final class SessionProcessingCoordinator {
     /// The current request's live worker reported a durable failure while the request was being decided.
     private var liveFailureDuringAttempt: UUID?
     private var task: Task<Void, Never>?
+    /// Sessions whose auto-export waits or runs, in completion order. One export runs at a time, outside the drain.
+    private var exportQueue: [UUID] = []
+    private var exportingSessionID: UUID?
+    private var exportTask: Task<Void, Never>?
 
     public init(
         effects: any SessionProcessingEffects,
@@ -103,21 +107,49 @@ public final class SessionProcessingCoordinator {
     }
 
     public var isDraining: Bool { task != nil }
+    /// An auto-export is queued or running.
+    public var isExporting: Bool { exportTask != nil }
+    public func isAutoExporting(sessionID: UUID) -> Bool {
+        exportingSessionID == sessionID || exportQueue.contains(sessionID)
+    }
     public var queueSnapshot: ProcessingQueueSnapshot { queue.snapshot }
 
     public func requestPause() {
         thermalRecoveryEnabled = false
         task?.cancel()
+        exportTask?.cancel()
     }
 
     public func beginStorageMaintenance() {
         queue.beginStorageMaintenance()
     }
 
-    func waitUntilIdle() async {
-        while let task {
-            await task.value
+    public func waitUntilIdle() async {
+        while let pending = task ?? exportTask {
+            await pending.value
         }
+    }
+
+    private func scheduleAutoExport(sessionID: UUID) {
+        exportQueue.append(sessionID)
+        guard exportTask == nil else { return }
+        exportTask = Task { [weak self] in
+            await self?.drainExports()
+        }
+    }
+
+    /// Runs the queued exports one at a time. Cancellation drops the exports not yet started; the running one
+    /// finishes or stops on its own, and an interrupted export leaves only the staging folder the next export clears.
+    private func drainExports() async {
+        let effects = requiredEffects
+        while !Task.isCancelled, !exportQueue.isEmpty {
+            let sessionID = exportQueue.removeFirst()
+            exportingSessionID = sessionID
+            await effects.autoExportIfEnabled(sessionID: sessionID)
+            exportingSessionID = nil
+        }
+        exportQueue.removeAll()
+        exportTask = nil
     }
 
     /// Claims the stopped session until processing is synchronously enqueued.
@@ -140,6 +172,9 @@ public final class SessionProcessingCoordinator {
         }
         if queue.isMaintainingStorage {
             throw SessionProcessingAdmissionError.busy("起動時の保存データの整理中は再処理できません")
+        }
+        if isAutoExporting(sessionID: sessionID) {
+            throw SessionProcessingAdmissionError.busy("このセッションは書き出し中のため再処理できません")
         }
         if queue.containsProcessing(sessionID) {
             throw SessionProcessingAdmissionError.busy("このセッションは処理待ち・保留中または実行中のため再処理できません")
@@ -385,7 +420,7 @@ public final class SessionProcessingCoordinator {
             }
             for item in compactedSessions {
                 guard !Task.isCancelled else { break }
-                await requiredEffects.autoExportIfEnabled(sessionID: item.sessionID)
+                scheduleAutoExport(sessionID: item.sessionID)
             }
 
             queue.releaseRecovery(recoveryClaims)
@@ -614,7 +649,7 @@ public final class SessionProcessingCoordinator {
             if processingResult?.disposition == .completed,
                !Task.isCancelled,
                !effects.pausesProcessing {
-                await effects.autoExportIfEnabled(sessionID: requestSessionID)
+                scheduleAutoExport(sessionID: requestSessionID)
             }
             if isCurrent { queue.completeCurrent(terminal: true) }
         }

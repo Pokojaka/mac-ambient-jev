@@ -138,6 +138,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 && inference != nil
                 && processingCount < Self.queueLimit
             let canProcessSession = processingAdmissible && !busySession && session.audioSource != nil
+                && !processingCoordinator.isAutoExporting(sessionID: sessionID)
                 && modelPreparationError(sessionID: sessionID) == nil
             let canRetryDecisions = canProcessSession
                 && settings?.decisionsEnabled == true

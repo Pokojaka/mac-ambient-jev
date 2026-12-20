@@ -6,6 +6,7 @@ import MacAmbientJevRuntime
 
 @main
 struct MacAmbientJevApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var appState: AppState
 
     init() {
@@ -22,7 +23,7 @@ struct MacAmbientJevApp: App {
         } catch {
             preconditionFailure("同梱モデルマニフェストを読めないため起動できません: \(error.localizedDescription)")
         }
-        _appState = StateObject(wrappedValue: AppState(
+        let state = AppState(
             paths: paths,
             captureEngine: AudioCaptureEngine(paths: paths),
             microphoneAccess: AppState.requestSystemMicrophoneAccess,
@@ -33,7 +34,9 @@ struct MacAmbientJevApp: App {
             makeLiveVADSession: AppState.fluidLiveVADFactory(models: models),
             thermalMonitor: MacThermalMonitor(),
             liveTranscriptionSleep: { try await Task.sleep(for: $0) }
-        ))
+        )
+        AppDelegate.quitFlow = QuitFlow(environment: AppQuitEnvironment(appState: state))
+        _appState = StateObject(wrappedValue: state)
     }
 
     var body: some Scene {

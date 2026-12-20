@@ -64,6 +64,9 @@ Windows の共通 Core / Pipeline、評価 CLI、ProcessRecording CLI、保存�
 - 自然会話の評価は単一の正規化 CER とし、参照文中の `(F …)`（フィラー）/`(D …)`（言い直し断片）を任意文字、正規化後の必須参照文字数を分母とする。cold load・warm 推論・常駐メモリを分け、baseline に再現条件を含める。cache の SHA 不一致は即失敗。[Linux 評価](linux.md)
 - Linux ASR artifact は CER 用に全音声を 1 segment とし、run 計測は recording_id と completed・failed・paused を使う。メモリ取得失敗は値なしと理由を記録する。[Linux 評価](linux.md)・[検証](testing.md)
 
+- 録音・読み込み・文字起こし処理が動いている間の終了（メインウィンドウを閉じる、Command-Q）は、先に確認を出す。「終了」なら録音を停止と同じ経路で保存し、読み込みの完了を待ち、処理を中断して次回の復旧に任せてから終了する。停止に失敗したら表示し、再確認のうえでだけ終了する。何も動いていなければ確認しない。[アプリのウィンドウ](export.md)
+- 自動書き出しは処理 queue を待たせず、書き出し中のセッションは「書き出し中」と表示して再処理を拒否する。起動時の復旧も書き出しの完了を待たずに maintenance gate を開ける。[自動書き出しと保存先](export.md)
+
 ## 熱状態
 
 - Mac は `nominal` / `fair` でライブ ASR を処理し、`serious` では 750 ms 待機する。`critical` または状態不明ではライブ ASR を待機し、録音と durable な区間登録は継続する。[ライブ](live.md)

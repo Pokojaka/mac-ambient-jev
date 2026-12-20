@@ -212,6 +212,40 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         )
     }
 
+    /// Ends recording through the Stop path, waits for an import to finish, then pauses processing so that
+    /// the next launch's recovery resumes it. Throws when a recording could not be saved or an operation did not end.
+    func stopForQuit() async throws {
+        lastRecordingFailureMessage = nil
+        let wasImporting = recordingPhase == .importing
+        switch recordingPhase {
+        case .recording:
+            await stopRecording()
+        case .starting:
+            captureEngine.cancelStarting()
+        case .idle, .requestingPermission, .stopping, .importing:
+            break
+        }
+        let ended = await Self.waitUntil(timeout: .seconds(30)) { self.recordingPhase == .idle }
+        guard ended else {
+            throw wasImporting ? QuitStopError.importDidNotEnd : QuitStopError.recordingDidNotEnd
+        }
+        if let message = lastRecordingFailureMessage {
+            throw QuitStopError.recordingNotSaved(message)
+        }
+        processingCoordinator.requestPause()
+        await processingCoordinator.waitUntilIdle()
+    }
+
+    private static func waitUntil(timeout: Duration, _ condition: @MainActor () -> Bool) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while !condition() {
+            guard clock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
     func stopCapture() async throws -> AudioCaptureStopResult {
         try await captureEngine.stop()
     }
@@ -229,6 +263,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
 
         switch outcome {
         case .failed(let message):
+            lastRecordingFailureMessage = message ?? "録音の保存に失敗しました"
             if let message {
                 setCaptureStatus(message, tone: .error)
             }
