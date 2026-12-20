@@ -21,6 +21,7 @@ struct EngineHostLimitsTests {
         let fixture = try EngineLimitsFixture.load()
         #expect(EngineApplicationCore.transcriptPageLimit == fixture.transcriptReadMaxLimit, "transcript_read_max_limit")
         #expect(EngineProtocolLimits.sessionListMaxLimit == fixture.sessionListMaxLimit, "session_list_max_limit")
+        #expect(EngineApplicationCore.queueLimit == fixture.stateQueueMaxEntries, "state_queue_max_entries")
     }
 
     @Test func engineShutdownPauseIsShorterThanTheShellCloseWait() throws {

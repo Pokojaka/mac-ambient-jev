@@ -75,6 +75,7 @@ enum ReadSessionsCommand {
                 guard let value = rest.first, !value.hasPrefix("--") else {
                     throw ReadSessionsError.usage("--root には保存先のフォルダーが必要です。")
                 }
+                guard !value.isEmpty else { throw ReadSessionsError.usage("--root に空の文字列は指定できません。") }
                 rootPath = rest.removeFirst()
             } else if argument.hasPrefix("--") {
                 throw ReadSessionsError.usage("不明なオプションです: \(argument)")

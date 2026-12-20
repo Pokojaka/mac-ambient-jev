@@ -23,7 +23,10 @@ public enum ExportDestinationPath {
     public static let maximumSymbolicLinkExpansions = 40
     private enum Entry { case link(String), directory, regular, other }
 
+    /// A trailing separator on the input or on a link target demands a directory, the way `open(2)` treats it:
+    /// it is kept as a final "." component, so the component before it must be a directory.
     public static func resolve(_ path: String) throws -> URL {
+        guard !path.isEmpty else { throw emptyPathError() }
         var (root, components) = try parse(path)
         var pending = Array(components.reversed()), resolved: [String] = [], missingDepth = 0, expansions = 0
         while let component = pending.popLast() {
@@ -50,7 +53,9 @@ public enum ExportDestinationPath {
                     let parsed = try parse(target)
                     root = parsed.root; resolved = []; pending.append(contentsOf: parsed.components.reversed())
                 } else {
-                    pending.append(contentsOf: target.split(whereSeparator: separators.contains).map(String.init).reversed())
+                    pending.append(contentsOf: compact(
+                        target.split(omittingEmptySubsequences: false, whereSeparator: separators.contains).map(String.init)[...]
+                    ).reversed())
                 }
                 continue
             }
@@ -62,6 +67,11 @@ public enum ExportDestinationPath {
             resolved.append(component)
         }
         return URL(fileURLWithPath: join(root, resolved), isDirectory: true)
+    }
+
+    private static func compact(_ parts: ArraySlice<String>) -> [String] {
+        let named = parts.filter { !$0.isEmpty }
+        return !named.isEmpty && parts.last?.isEmpty == true ? named + ["."] : named
     }
 
     #if os(Windows)
@@ -89,13 +99,13 @@ public enum ExportDestinationPath {
             if parts[2] == "?" || parts[2] == "." {
                 if parts[3].caseInsensitiveCompare("UNC") == .orderedSame {
                     guard parts.count >= 6, !parts[4].isEmpty, !parts[5].isEmpty else { throw winError(ERROR_BAD_PATHNAME, path) }
-                    return (prefix + parts[3] + "\\" + parts[4] + "\\" + parts[5], parts.dropFirst(6).filter { !$0.isEmpty })
+                    return (prefix + parts[3] + "\\" + parts[4] + "\\" + parts[5], compact(parts.dropFirst(6)))
                 }
-                if drivePrefix(parts[3]) != nil { return (prefix + parts[3] + "\\", parts.dropFirst(4).filter { !$0.isEmpty }) }
-                return (prefix + parts[3], parts.dropFirst(4).filter { !$0.isEmpty })
+                if drivePrefix(parts[3]) != nil { return (prefix + parts[3] + "\\", compact(parts.dropFirst(4))) }
+                return (prefix + parts[3], compact(parts.dropFirst(4)))
             }
             guard !parts[2].isEmpty, !parts[3].isEmpty else { throw winError(ERROR_BAD_PATHNAME, path) }
-            return ("\\\\" + parts[2] + "\\" + parts[3], parts.dropFirst(4).filter { !$0.isEmpty })
+            return ("\\\\" + parts[2] + "\\" + parts[3], compact(parts.dropFirst(4)))
         }
         if let drive = drivePrefix(path) {
             if path.count > 2, path.dropFirst(2).first.map({ separators.contains($0) }) == true {
@@ -106,7 +116,8 @@ public enum ExportDestinationPath {
             guard length != 0 else { throw winError(GetLastError(), path) }
             guard length < DWORD(buffer.count) else { throw winError(ERROR_FILENAME_EXCED_RANGE, path) }
             let base = try parse(String(decoding: buffer.prefix(Int(length)), as: UTF16.self))
-            return (base.root, base.components + path.dropFirst(2).split(whereSeparator: separators.contains).map(String.init))
+            let rest = path.dropFirst(2).split(omittingEmptySubsequences: false, whereSeparator: separators.contains).map(String.init)
+            return (base.root, base.components + compact(rest[...]))
         }
         let base = try parse(FileManager.default.currentDirectoryPath)
         if leading == 1 { return (relativeRoot ?? base.root, Array(parts.dropFirst(0))) }
@@ -139,13 +150,14 @@ public enum ExportDestinationPath {
         NSError(domain: "NSWin32ErrorDomain", code: Int(code), userInfo: [NSFilePathErrorKey: path])
     }
     private static func pathError(_ path: String) -> NSError { winError(ERROR_DIRECTORY, path) }
+    private static func emptyPathError() -> NSError { winError(ERROR_PATH_NOT_FOUND, "") }
     #else
     private static let separators: Set<Character> = ["/"]
     private static func isRootSpecifier(_ path: String) -> Bool { path.hasPrefix("/") }
     private static func isAbsolute(_ path: String) -> Bool { path.hasPrefix("/") }
     private static func parse(_ path: String, relativeRoot: String? = nil) throws -> (root: String, components: [String]) {
         let current = path.hasPrefix("/") ? [] : FileManager.default.currentDirectoryPath.split(separator: "/").map(String.init)
-        return ("/", current + path.split(separator: "/").map(String.init))
+        return ("/", current + compact(path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)[...]))
     }
     private static func join(_ root: String, _ components: [String]) -> String {
         components.isEmpty ? root : root + components.joined(separator: "/")
@@ -165,5 +177,6 @@ public enum ExportDestinationPath {
         return .other
     }
     private static func pathError(_ path: String) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR), userInfo: [NSFilePathErrorKey: path]) }
+    private static func emptyPathError() -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT), userInfo: [NSFilePathErrorKey: ""]) }
     #endif
 }

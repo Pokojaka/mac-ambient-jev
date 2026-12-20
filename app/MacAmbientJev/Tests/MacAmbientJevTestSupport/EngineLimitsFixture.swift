@@ -9,6 +9,7 @@ public struct EngineLimitsFixture: Sendable {
     public let engineReservedControlRequests: Int
     public let sessionListMaxLimit: Int
     public let transcriptReadMaxLimit: Int
+    public let stateQueueMaxEntries: Int
     public let enginePauseSeconds: Int
     public let shellCloseWaitSeconds: Int
     public let maxThreads: Int
@@ -51,6 +52,7 @@ public struct EngineLimitsFixture: Sendable {
             engineReservedControlRequests: try int(admission, "engine_reserved_control_requests"),
             sessionListMaxLimit: try int(paging, "session_list_max_limit"),
             transcriptReadMaxLimit: try int(paging, "transcript_read_max_limit"),
+            stateQueueMaxEntries: try int(paging, "state_queue_max_entries"),
             enginePauseSeconds: try int(shutdown, "engine_pause_seconds"),
             shellCloseWaitSeconds: try int(shutdown, "shell_close_wait_seconds"),
             maxThreads: try int(threads, "max_threads"),

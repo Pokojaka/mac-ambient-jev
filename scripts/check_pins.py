@@ -11,6 +11,10 @@
   `onnxRuntimeVersion = "..."` など）。そのファイルで 1 件も見つからなければ、書き方が変わって
   検査が空振りしているとして失敗する。
 
+規則は「ピンの名前の近くにある値」を読むので、書き方が規則から外れた記述は見逃される。そこで
+`unmatched_occurrences` が、対象のファイルすべてからピンの値そのものを探し、どの規則にも拾われない
+出現を失敗として報告する。新しい書き方が増えたら、規則を足して拾う。
+
 意図的に別の値を置く行（無関係な古い版のテスト入力など）には `check_pins: ignore` を書く。
 
 不一致は `path:line: ...` で報告し、1 件でもあれば終了コード 1 で終わる。
@@ -24,7 +28,6 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
 
 PINS_RELATIVE_PATH = "scripts/pins.json"
 EXCLUDED_PREFIXES = ("docs/records/",)
@@ -38,6 +41,7 @@ SEMVER = r"(\d+\.\d+\.\d+)"
 COMMIT = r"([0-9a-f]{40})"
 SHA256 = r"([0-9a-f]{64})"
 
+WIRE_FIXTURE = "app/MacAmbientJev/Tests/MacAmbientJevEngineProtocolTests/Fixtures/wire-v1.ndjson"
 CLAUSE_TAGGER_MODEL = "app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Resources/clause_tagger_model.json"
 
 
@@ -67,6 +71,10 @@ RULES: tuple[Rule, ...] = (
     # ONNX Runtime
     _rule("onnxruntime.version", rf"onnx ?runtime(?:version)?\W{{1,6}}{SEMVER}", flags=re.IGNORECASE),
     _rule("onnxruntime.version", rf"\bORT {SEMVER}"),
+    _rule("onnxruntime.version", rf"onnx ?runtime の固定版 {SEMVER}", flags=re.IGNORECASE),
+    _rule("onnxruntime.version", rf"Microsoft\.ML\.OnnxRuntime/{SEMVER}"),
+    _rule("onnxruntime.version", rf"runtimeVersion`[^`\n]{{1,8}}`{SEMVER}`"),
+    _rule("onnxruntime.version", rf"onnxruntime[^\n]{{0,200}}?\bversion `{SEMVER}`", flags=re.IGNORECASE),
     _rule("onnxruntime.version", rf'static let runtimeVersion = "{SEMVER}"',
           ("app/MacAmbientJev/Sources/MacAmbientJevONNX/ONNXSession.swift",)),
     _rule("onnxruntime.version", rf'let onnxRuntimeVersion = "{SEMVER}"', ("app/MacAmbientJev/Package.swift",)),
@@ -78,7 +86,9 @@ RULES: tuple[Rule, ...] = (
     _rule("onnxruntime.version", rf"onnxruntime=={SEMVER}", ("tools/clause-tagger-export/pyproject.toml",)),
     _rule("onnxruntime.version", rf"onnxruntime=={SEMVER}", ("scripts/generate_haas_asr_fixtures.py",)),
     # Silero VAD
-    _rule("silero_vad.commit", rf"silero[-_ ]vad[@/](?:tree/)?{COMMIT}", flags=re.IGNORECASE),
+    _rule("silero_vad.commit", rf"silero[-_ ]vad[@/](?:tree/|blob/|raw/|resolve/)?{COMMIT}", flags=re.IGNORECASE),
+    _rule("silero_vad.commit", rf"silero[^\n]{{0,400}}?\bcommit `{COMMIT}`", flags=re.IGNORECASE),
+    _rule("silero_vad.commit", rf"upstream v\d+\.\d+\.\d+ release の commit `{COMMIT}`"),
     _rule("silero_vad.commit", rf'static let revision = "{COMMIT}"',
           ("app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/SileroVADModel.swift",)),
     _rule("silero_vad.commit", rf'"modelCommit": "{COMMIT}"',
@@ -86,11 +96,15 @@ RULES: tuple[Rule, ...] = (
     # 発話文タガー
     _rule("clause_tagger.model_revision", rf"model_revision\W{{1,6}}{SHA256}", flags=re.IGNORECASE),
     _rule("clause_tagger.model_revision", rf"state revision[^0-9a-f\n]{{1,8}}{SHA256}", flags=re.IGNORECASE),
+    _rule("clause_tagger.model_revision", rf"model revision[^`\n]{{1,8}}`{SHA256}`", flags=re.IGNORECASE),
+    _rule("clause_tagger.model_revision", rf'"revision":"{SHA256}"', (WIRE_FIXTURE,)),
     _rule("clause_tagger.model_revision", rf'"revision": "{SHA256}"', (CLAUSE_TAGGER_MODEL,)),
     _rule("clause_tagger.tokenizer_sha256", rf"(?:tokenizer_sha256|[Tt]okenizerSHA256)\W{{1,6}}{SHA256}"),
     _rule("clause_tagger.tokenizer_sha256", rf"tokenizer(?:\.json)?[^`\n]{{0,60}}`{SHA256}`", flags=re.IGNORECASE),
     _rule("clause_tagger.tokenizer_sha256", rf'"tokenizerSHA256": "{SHA256}"', (CLAUSE_TAGGER_MODEL,)),
+    _rule("clause_tagger.tokenizer_sha256", rf'"role": "tokenizer",[^{{}}]*?"sha256": "{SHA256}"', (CLAUSE_TAGGER_MODEL,)),
     _rule("clause_tagger.source_commit", rf"(?:clause-tagger|utterance-tagger)(?:-onnx)?/(?:tree/|resolve/|blob/)?{COMMIT}"),
+    _rule("clause_tagger.source_commit", rf"utterance-tagger[^\n]{{0,300}}?commit \[?`{COMMIT}`"),
     _rule("clause_tagger.source_commit", rf'"commit": "{COMMIT}"', (CLAUSE_TAGGER_MODEL,)),
     _rule("clause_tagger.source_commit", rf'PINNED_COMMIT = "{COMMIT}"', ("scripts/test_fetch_clause_tagger.py",)),
     _rule("clause_tagger.source_commit", rf'source\.commit == "{COMMIT}"',
@@ -133,27 +147,6 @@ def read_text(root: Path, path: str) -> str | None:
         return None
 
 
-def check_tokenizer_members(path: str, text: str, expected: str) -> Iterable[Problem]:
-    """clause_tagger_model.json の role が tokenizer のメンバーの sha256 を検査する。"""
-    lines = text.split("\n")
-    sha_line = re.compile(rf'"sha256": "{SHA256}"')
-    members = 0
-    for index, line in enumerate(lines):
-        if '"role": "tokenizer"' not in line:
-            continue
-        members += 1
-        for offset in range(index, min(index + 8, len(lines))):
-            match = sha_line.search(lines[offset])
-            if match:
-                if match.group(1) != expected:
-                    yield Problem(path, offset + 1, f"tokenizer member sha256 is {match.group(1)}, expected {expected} (clause_tagger.tokenizer_sha256)")
-                break
-        else:
-            yield Problem(path, index + 1, "tokenizer member has no sha256 within 8 lines")
-    if members == 0:
-        yield Problem(path, 1, 'no member with "role": "tokenizer" found')
-
-
 def check(root: Path, paths: list[str], rules: tuple[Rule, ...] = RULES) -> list[Problem]:
     pins = load_pins(root, rules)
     problems: list[Problem] = []
@@ -183,10 +176,38 @@ def check(root: Path, paths: list[str], rules: tuple[Rule, ...] = RULES) -> list
                     problems.append(Problem(path, line, f"{rule.pin} is {actual}, expected {expected}"))
             if rule.files is not None and found == 0:
                 problems.append(Problem(path, 1, f"{rule.pin}: pattern {rule.pattern.pattern!r} found no match; update check_pins.py with the file"))
+    return sorted(set(problems), key=lambda problem: (problem.path, problem.line, problem.message))
 
-    manifest = texts.get(CLAUSE_TAGGER_MODEL)
-    if manifest is not None:
-        problems.extend(check_tokenizer_members(CLAUSE_TAGGER_MODEL, manifest, pins["clause_tagger.tokenizer_sha256"]))
+
+def value_pattern(value: str) -> re.Pattern[str]:
+    """ピンの値そのもの。前後が英数字や版数の一部（`1.31.0.1`、`x1.31.0`）である出現は別の値として除く。"""
+    if "." in value:
+        return re.compile(rf"(?<![0-9A-Za-z])(?<![0-9]\.){re.escape(value)}(?![0-9A-Za-z])(?!\.[0-9])")
+    return re.compile(rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])")
+
+
+def unmatched_occurrences(root: Path, paths: list[str], rules: tuple[Rule, ...] = RULES) -> list[Problem]:
+    """どの規則にも拾われないピンの値の出現。規則の書き方から外れた記述を見つける。"""
+    pins = load_pins(root, rules)
+    problems: list[Problem] = []
+    for path in paths:
+        if not is_scanned(path):
+            continue
+        text = read_text(root, path)
+        if text is None:
+            continue
+        lines = text.split("\n")
+        for pin, value in pins.items():
+            covered = {
+                match.span(1)
+                for rule in rules
+                if rule.pin == pin and (rule.files is None or path in rule.files)
+                for match in rule.pattern.finditer(text)
+            }
+            for match in value_pattern(value).finditer(text):
+                line = text.count("\n", 0, match.start()) + 1
+                if match.span() not in covered and IGNORE_MARKER not in lines[line - 1]:
+                    problems.append(Problem(path, line, f"{pin} value {value} is not matched by any rule; add a rule to check_pins.py"))
     return sorted(set(problems), key=lambda problem: (problem.path, problem.line, problem.message))
 
 
@@ -195,7 +216,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("root", nargs="?", type=Path, default=Path(__file__).resolve().parent.parent)
     arguments = parser.parse_args(argv)
     root = arguments.root.resolve()
-    problems = check(root, tracked_files(root))
+    paths = tracked_files(root)
+    problems = check(root, paths) + unmatched_occurrences(root, paths)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

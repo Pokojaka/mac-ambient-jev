@@ -9,4 +9,6 @@ public enum EngineProtocolLimits {
     public static let sessionListMaxLimit = 100
     /// Largest `limit` of `transcript.read`, and the most rows in one page.
     public static let transcriptReadMaxLimit = 200
+    /// The most operations in `EngineState.queue`.
+    public static let stateQueueMaxEntries = 16
 }

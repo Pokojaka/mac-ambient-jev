@@ -48,12 +48,42 @@ struct SessionStateReport {
             state = .unreadable
             detail = reason
         case .readable(let session):
-            state = ReadSessionState(session.processingStatus)
+            let status = ReadSessionState(session.processingStatus)
+            if status.hasFinalTranscript, let failure = Self.completionFailure(session) {
+                state = .corrupted
+                detail = failure
+                return
+            }
+            state = status
             switch session.processingStatus {
             case .failed(let reason): detail = reason
             case .corrupted(let reason): detail = reason
             case .notProcessed, .running, .paused, .complete, .classificationPending: detail = nil
             }
+        }
+    }
+
+    /// The app exports a finished session only when its log passes `validateCompletion` against the whole
+    /// saved audio timeline; a transcript the export would refuse is not final.
+    private static func completionFailure(_ session: SavedSession) -> String? {
+        let source: SessionAudioSource
+        switch session.audio {
+        case .available(let available): source = available
+        case .missing: return "保存済み音声がないため、文字起こしの完了を検証できません"
+        case .unreadable(let reason): return "\(reason)。文字起こしの完了を検証できません"
+        }
+        do {
+            guard let timeline = try source.timeline else {
+                return "音声の長さが分からないため、文字起こしの完了を検証できません"
+            }
+            _ = try EventLogTranscriptReader(access: .lockFree).validateCompletion(
+                eventsURL: SessionLayout(sessionURL: session.sessionURL).eventsURL,
+                sessionID: session.sessionID,
+                frameCount: timeline.committedFrames
+            )
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 }

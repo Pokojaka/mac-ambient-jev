@@ -224,7 +224,7 @@ public sealed class EngineProcessClient : IEngineClient, IAsyncDisposable
             RequestLane.Shutdown => shutdown >= 1,
             _ => throw new InvalidOperationException("Unknown engine request lane.")
         };
-        if (laneFull || _pending.Count >= _limits.OrdinaryPending + 2)
+        if (laneFull || _pending.Count >= _limits.OrdinaryPending + EngineClientLimits.ReservedControlPending)
             throw new EngineClientOverloadedException("The engine request capacity is full.");
         if (encodedLength > _limits.OutgoingBytes - _outgoingBytes)
             throw new EngineClientOverloadedException("The engine outgoing byte capacity is full.");

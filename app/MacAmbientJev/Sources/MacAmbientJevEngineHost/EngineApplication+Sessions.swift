@@ -595,14 +595,6 @@ extension EngineApplicationCore: EngineSessionHandling {
             )
         }
         let session = try await readableSession(sessionID)
-        // A PCM recording during storage maintenance is refused by `beginExport` with its own message.
-        var isHeldByMaintenance = false
-        if processingQueue.isMaintainingStorage, case .recordedPCM = session.audioSource { isHeldByMaintenance = true }
-        if !isHeldByMaintenance, let reason = session.exportUnavailableReason {
-            throw EngineFailures.commandError(
-                .exportFailure, reason, stage: .exporting, sessionID: session.sessionID, recoveryAction: .inspectSession
-            )
-        }
         let result = try await performMutation { [self] in
             guard !isSessionBusy(session.sessionID) else {
                 throw EngineFailures.commandError(
@@ -614,6 +606,14 @@ extension EngineApplicationCore: EngineSessionHandling {
                 throw EngineFailures.commandError(
                     .busy, SavedSessionOperations.exportBusyMessage, stage: .exporting,
                     sessionID: session.sessionID, recoveryAction: .retry
+                )
+            }
+            // A PCM recording during storage maintenance is refused by `beginExport` with its own message.
+            var isHeldByMaintenance = false
+            if processingQueue.isMaintainingStorage, case .recordedPCM = session.audioSource { isHeldByMaintenance = true }
+            if !isHeldByMaintenance, let reason = session.exportUnavailableReason {
+                throw EngineFailures.commandError(
+                    .exportFailure, reason, stage: .exporting, sessionID: session.sessionID, recoveryAction: .inspectSession
                 )
             }
             return try await exportTrackedBundle(

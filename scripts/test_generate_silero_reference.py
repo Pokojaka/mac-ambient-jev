@@ -12,6 +12,7 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import fetch_silero_vad
+import pins
 import generate_silero_reference as reference_generator
 
 
@@ -123,7 +124,7 @@ class GenerateSileroReferenceTests(unittest.TestCase):
                 redirect_stdout(stdout),
                 redirect_stderr(stderr),
             ):
-                sys.modules["onnxruntime"].__version__ = "1.31.0"
+                sys.modules["onnxruntime"].__version__ = pins.load()["onnxruntime"]["version"]
                 return_code = reference_generator.main()
 
             output_exists = output_path.exists()

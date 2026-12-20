@@ -12,6 +12,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+import pins
+
 
 SCRIPT = Path(__file__).with_name("fetch_onnxruntime.py")
 SPEC = importlib.util.spec_from_file_location("fetch_onnxruntime", SCRIPT)
@@ -271,9 +273,10 @@ class FetchTests(unittest.TestCase):
             self.assertEqual(list(cache.glob(".extract-*")), [])
 
     def test_package_identity_platform_mapping_and_cli(self) -> None:
-        self.assertEqual(fetcher.VERSION, "1.31.0")
-        self.assertEqual(fetcher.PACKAGE_NAME, "microsoft.ml.onnxruntime.1.31.0.nupkg")
-        self.assertEqual(fetcher.PACKAGE_URL, "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg")
+        version = pins.load()["onnxruntime"]["version"]
+        self.assertEqual(fetcher.VERSION, version)
+        self.assertEqual(fetcher.PACKAGE_NAME, f"microsoft.ml.onnxruntime.{version}.nupkg")
+        self.assertEqual(fetcher.PACKAGE_URL, f"https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/{version}/microsoft.ml.onnxruntime.{version}.nupkg")
         self.assertEqual(fetcher.PACKAGE_BYTES, 159626085)
         self.assertEqual(fetcher.PACKAGE_SHA256, "7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b")
         for system, machine, rid in PLATFORM_CASES + (("Linux", "arm64", "linux-arm64"), ("Windows", "x86_64", "win-x64"), ("Windows", "aarch64", "win-arm64")):

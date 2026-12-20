@@ -26,6 +26,7 @@ public sealed class EngineLimitsFixtureTests
         AssertMatches("threads", "max_threads", EngineProtocolLimits.MaxThreads);
         AssertMatches("paging", "session_list_max_limit", EngineProtocolLimits.SessionListMaxLimit);
         AssertMatches("paging", "transcript_read_max_limit", EngineProtocolLimits.TranscriptReadMaxLimit);
+        AssertMatches("paging", "state_queue_max_entries", EngineProtocolLimits.StateQueueMaxEntries);
         AssertMatches("wire", "max_line_bytes", StrictJsonValidator.MaxLineBytes);
         AssertMatches("wire", "max_row_bytes", EngineCodec.MaxRowBytes);
     }

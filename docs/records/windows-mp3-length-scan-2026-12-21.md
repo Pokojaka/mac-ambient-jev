@@ -1,6 +1,6 @@
 # Windows の Xing なし MP3 の長さ走査（2026-12-21）
 
-Xing / Info ヘッダーのない MP3 は、decoder 作成時に宣言フレーム数を得るため miniaudio（dr_mp3）が全 MP3 frame を走査する。この走査の時間を測り、decode 本体と比べた。
+Xing / Info ヘッダーのない MP3 は、decoder 作成時に宣言フレーム数を得るため miniaudio（dr_mp3）が全 MP3 frame を 1 つずつ読み進めて数える。この走査の時間を測り、decode 本体と比べた。
 
 ## 環境
 
@@ -14,8 +14,10 @@ Windows 11 ARM64 VM（Swift 6.2、debug build、`aarch64-unknown-windows-msvc`�
 | Xing なし（1 回目） | 0.078 s | 52.6 s | 158,761,728 |
 | Xing なし（2 回目） | 0.062 s | 52.8 s | 158,761,728 |
 
-Xing なしの decoder 作成は Xing ありより約 0.06 秒長い。これが長さの走査で、decode の 0.2% 未満。走査は frame ヘッダーの解析だけで PCM を decode しない（`ma_dr_mp3_get_mp3_and_pcm_frame_count` が出力バッファなしで frame を進める）ため、decode 本体に比べて読み込み以外の仕事がほとんどない。Xing なしの decode が長いのは stereo のためで、走査とは関係しない。ファイルは直前にコピーしたため OS cache にある。冷えた cache での測定はしていない。
+Xing なしの decoder 作成は Xing ありより約 0.06 秒長い。これが長さの走査で、decode の 0.2% 未満。走査は PCM を出力しない（`ma_dr_mp3_get_mp3_and_pcm_frame_count` が出力バッファなしで frame を進める）ため、decode 本体に比べて読み込み以外の仕事がほとんどない。Xing なしの decode が長いのは stereo のためで、走査とは関係しない。ファイルは直前にコピーしたため OS cache にある。冷えた cache での測定はしていない。
 
 ## 判断
 
-宣言フレーム数は途中で切れたファイルを `unexpectedEOF` として検出するのに使うため、走査は省かない。測定した範囲では省く利点がない。
+走査は省かない。宣言フレーム数が必要で、測定した範囲では走査を省く利点がない。
+
+Xing なしの宣言フレーム数は、走査が実際に読めた完全な frame の数である。このため、途中で切れたファイルは短い完全なファイルとして読まれ、`unexpectedEOF` にならない。宣言フレーム数をヘッダーから得る Xing / Info ありの MP3 だけが、途中切れを `unexpectedEOF` として検出する。Xing なしの途中切れを検出する仕組みは今はない。

@@ -162,11 +162,26 @@ public struct SavedSessionCatalog {
     /// One session's summary and transcript rows from a single read of its event log, so the state
     /// and the rows always describe the same generation.
     public func transcript(sessionsRoot: URL, sessionID: UUID) throws -> SavedSessionTranscript {
-        let sessionURL = try SessionDirectoryLocator(fileManager: fileManager)
-            .resolve(sessionsRoot: sessionsRoot, sessionID: sessionID)
-        let layout = SessionLayout(sessionURL: sessionURL)
-        let manifest = try layout.loadManifest()
-        let inspected = inspect(layout: layout, manifest: manifest)
+        let entries = try SessionDirectoryInventory.read(sessionsRoot: sessionsRoot, fileManager: fileManager)
+        let matches = entries.filter { entry in
+            guard case .success(let manifest) = entry.manifest else { return false }
+            return manifest.sessionID == sessionID
+        }
+        guard let entry = matches.first else { throw SessionDirectoryLookupError.notFound(sessionID) }
+        let manifest = try entry.manifest.get()
+        // The same unreadable verdict `list` gives a folder with a duplicate ID or an invalid name.
+        do {
+            if matches.count > 1 {
+                throw SessionDirectoryLookupError.multipleMatches(sessionID: sessionID, folders: matches.map(\.url))
+            }
+            try SessionFolderName.validate(entry.url.lastPathComponent, manifest: manifest)
+        } catch {
+            return SavedSessionTranscript(
+                summary: .unreadable(sessionURL: entry.url, sessionID: sessionID, reason: error.localizedDescription),
+                rows: []
+            )
+        }
+        let inspected = inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
         return SavedSessionTranscript(summary: inspected.summary, rows: inspected.rows)
     }
 
