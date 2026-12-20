@@ -22,6 +22,8 @@ macOS 以外でも定義される共通 Core / Pipeline / EngineProtocol / Engin
 | `MacAmbientJevEvaluateSession` | executable | 参照文付きセッションの ASR 評価。Core に依存 |
 | `MacAmbientJevPipelineTests` | test | Pipeline と Core に依存 |
 | `MacAmbientJevEvaluateASR` | executable | ASR artifact の CER 評価。Core に依存 |
+| `MacAmbientJevReadSessions` | executable | 保存済みセッションの一覧と完了済み文字起こしを JSON で出力する読み取り専用 CLI。Core のみに依存し、全 OS で同じコードが動く。ログを無ロックで読み、保存先へ一切書かない（[仕様](testing.md#保存済みセッションの読み取り-cli)） |
+| `MacAmbientJevReadSessionsTests` | test | 一覧・文字起こし・拒否・追記中の読み取り・無ロック・保存先の不変性・引数エラーを検証。ReadSessions、Core に依存 |
 | `MacAmbientJevProcessRecording` | executable | 全 OS の import / inspect / resume CLI。[引数解析](../app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/ProcessRecordingArguments.swift)と[platform composition / renderer](../app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/main.swift)を持ち、処理 orchestration は Pipeline の `SessionFileProcessingService` に依存。直接依存は Core、Pipeline。Mac は AppleSupport / Runtime、Linux / Windows は PortableRuntime / ONNX に接続し、Linux は `CMiniaudio`、Windows は WindowsSupport を使います |
 | `MacAmbientJevCoreTests` | test | Core、`MacAmbientJevClauseTaggerFixtures` に依存 |
 | `MacAmbientJevProcessRecordingTests` | test | 全 OS の CLI 引数・platform option・filesystem safety を検証。直接依存は ProcessRecording、Core、Pipeline。Mac は Runtime にも依存。thermal tests のみ macOS 限定 |
@@ -94,7 +96,7 @@ macOS arm64、Windows、Linux の Package は `CONNXRuntime`、`MacAmbientJevONN
 | `MacAmbientJevCaptureSystemAudio` | executable | システム音声のキャプチャとセッション処理。直接依存は Core、Pipeline、Capture、AppleSupport、Runtime |
 | `MacAmbientJevMeasureLiveLatency` | executable | 音声ファイルの再生速度に合わせたライブ処理の遅延計測。Core、Pipeline、AppleSupport、Runtime に依存 |
 
-macOS 限定の test target は `MacAmbientJevMeasureLiveLatencyTests`、`MacAmbientJevAppTests`、`MacAmbientJevCaptureTests`、`MacAmbientJevCaptureSystemAudioTests`、`MacAmbientJevAppleSupportTests`、`MacAmbientJevRuntimeTests` です。共通の `MacAmbientJevHaasASRTests`、`MacAmbientJevPipelineTests` と `MacAmbientJevProcessRecordingTests` は Windows / Linux でも定義されます。`RunMonitor.swift` と thermal line tests は macOS 限定で、ProcessRecording の四つの計測出力 option も macOS の import / resume だけで使えます。
+macOS 限定の test target は `MacAmbientJevMeasureLiveLatencyTests`、`MacAmbientJevAppTests`、`MacAmbientJevCaptureTests`、`MacAmbientJevCaptureSystemAudioTests`、`MacAmbientJevAppleSupportTests`、`MacAmbientJevRuntimeTests` です。共通の `MacAmbientJevHaasASRTests`、`MacAmbientJevPipelineTests`、`MacAmbientJevProcessRecordingTests` と `MacAmbientJevReadSessionsTests` は Windows / Linux でも定義されます。`RunMonitor.swift` と thermal line tests は macOS 限定で、ProcessRecording の四つの計測出力 option も macOS の import / resume だけで使えます。
 
 macOS の直接外部 Swift package 依存は FluidAudio 0.15.8 だけです。Mac ASR は [Haas-ja-v1.0](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) の `int8dyn` encoder / decoder-joint を ONNX Runtime 1.31.0 の CPU 実行で使います。Core の発話文 Unigram tokenizer は Foundation-only の adapted implementation で、swift-transformers 由来コードの attribution は [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) に記載し、Swift package dependency にはしません。
 

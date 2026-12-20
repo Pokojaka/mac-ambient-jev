@@ -190,12 +190,45 @@ public struct StoredTranscriptEvents: Sendable {
     public let pendingDecisions: DecisionRetryTargets
 }
 
+/// How a reader obtains the durable log bytes.
+public enum EventLogAccess: Sendable, Equatable {
+    /// Takes the writer's file lock, so an in-flight append finishes first. For the app and engine.
+    case locked
+    /// Takes no lock. A last line that is still being appended is retried a few times, then reported as
+    /// an error. For external readers that must never delay the writer.
+    case lockFree
+}
+
 /// Projects the durable transcript selected by its latest pipeline generation.
 public struct EventLogTranscriptReader: Sendable {
-    public init() {}
+    private static let lockFreeAttempts = 5
+    private static let lockFreeRetryDelay: TimeInterval = 0.02
+
+    private let access: EventLogAccess
+
+    public init(access: EventLogAccess = .locked) {
+        self.access = access
+    }
+
+    private func durableLog(eventsURL: URL) throws -> Data {
+        switch access {
+        case .locked:
+            return try SessionWriter.readDurableLog(eventsURL: eventsURL)
+        case .lockFree:
+            var attempt = 1
+            while true {
+                do {
+                    return try SessionWriter.readLogWithoutLock(eventsURL: eventsURL)
+                } catch where attempt < Self.lockFreeAttempts {
+                    attempt += 1
+                    Thread.sleep(forTimeInterval: Self.lockFreeRetryDelay)
+                }
+            }
+        }
+    }
 
     public func read(eventsURL: URL, sessionID: UUID) throws -> StoredTranscriptEvents? {
-        let lines = try SessionRecovery.recoverJSONL(SessionWriter.readDurableLog(eventsURL: eventsURL)).lines
+        let lines = try SessionRecovery.recoverJSONL(durableLog(eventsURL: eventsURL)).lines
         return try project(lines: lines, sessionID: sessionID, frameCount: nil)
     }
 
@@ -204,7 +237,7 @@ public struct EventLogTranscriptReader: Sendable {
     }
 
     public func validateCompletion(eventsURL: URL, sessionID: UUID, frameCount: Int64) throws -> StoredTranscriptEvents {
-        let lines = try SessionRecovery.recoverJSONL(SessionWriter.readDurableLog(eventsURL: eventsURL)).lines
+        let lines = try SessionRecovery.recoverJSONL(durableLog(eventsURL: eventsURL)).lines
         guard let stored = try project(lines: lines, sessionID: sessionID, frameCount: frameCount) else {
             throw ProcessingLogStateError.missingGeneration
         }
@@ -216,7 +249,7 @@ public struct EventLogTranscriptReader: Sendable {
     public func validateReplacement(
         eventsURL: URL, sessionID: UUID, frameCount: Int64, replacement: DecisionRunReplacement
     ) throws -> StoredTranscriptEvents {
-        let recovered = try SessionRecovery.recoverJSONL(SessionWriter.readDurableLog(eventsURL: eventsURL))
+        let recovered = try SessionRecovery.recoverJSONL(durableLog(eventsURL: eventsURL))
         let draft = replacement.selectionEvent(sessionID: sessionID)
         let selection = try SessionWriter.encode(EventEnvelope(
             eventSeq: (recovered.lastEventSequence ?? 0) + 1, eventID: UUID(), eventType: draft.eventType,

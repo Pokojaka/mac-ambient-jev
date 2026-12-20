@@ -622,6 +622,68 @@ bash scripts/verify_portable.sh
 
 `verify_portable.sh` は `scripts/check_portable_core.py` の default portable roots と test import check を使い、SwiftPM manifest を評価してから unfiltered build / test を実行します。検査対象 roots と禁止 import / platform guard の正本は [checker](../scripts/check_portable_core.py) です。これは import 境界の検査であり、Linux 上で macOS runtime が実行できることを意味しません。
 
+## 保存済みセッションの読み取り CLI
+
+`MacAmbientJevReadSessions` は、アプリやエンジンを起動せずに保存済みセッションを外部のワークフローから読む、読み取り専用の CLI です。Core だけに依存し、macOS・Linux・Windows で同じコードが動きます（`scripts/check_portable_core.py` の検査対象です）。保存先へ書かず、ファイルの作成・改名・削除、app / engine のロックの取得、復旧、処理の開始を一切しません。
+
+```bash
+swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions sessions [--root DIRECTORY]
+swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions transcript SESSION-ID [--root DIRECTORY]
+```
+
+`--root` を省略すると、インストール済みのアプリが書き込む保存先を使います（`AppPaths.installedAppSessionsRoot`）。macOS では sandbox コンテナ内の `~/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions`、Windows と Linux では `AppPaths.systemDefault` の sessions root です。保存先がなければ作らずにエラーにします。他の CLI と違い、保護された app data の root も読めます（書かないためです）。root と、その直下の symlink は [保存形式](storage.md#保存場所とセッションフォルダー) の規則どおりエラーです。
+
+出力は stdout の JSON 1 つで、`schema`（現在 1）を持ちます。エラーは stderr に 1 行以上の文で出し、終了コードは引数の誤りが 2、それ以外の失敗が 1 です。
+
+`sessions` は新しい順に、`session.json` を読めたセッション、その後に読めないフォルダーを並べます。
+
+```json
+{"schema": 1, "sessions": [{
+  "folder": "2026-12-20_22-07-31_録音_c5118c67",
+  "session_id": "c5118c67-...",
+  "created_at": "2026-12-20T13:07:31Z",
+  "source": {"kind": "recording", "capture_source": "microphone", "original_filename": null},
+  "duration_seconds": 2550.9,
+  "audio_error": null,
+  "state": "complete",
+  "detail": null,
+  "has_transcript": true
+}]}
+```
+
+キーは常に全て出し、値がないときは `null` です。読めないフォルダーは `state` が `unreadable`、`detail` が理由、`session_id` は分かる場合だけ値を持ち、他は `null` です。`source.kind` は `recording`（`capture_source` が `microphone` / `systemAudio`）か `imported`（`original_filename`）。`duration_seconds` は保存音声の長さで、音声がない・読めないときは `null` で、読めない理由が `audio_error` に入ります。
+
+`state` は保存済み一覧と同じ判定（`SavedSessionCatalog`）です。
+
+| `state` | 意味 | `transcript` |
+| --- | --- | --- |
+| `complete` | ローカルの認識と任意判定が完了 | 出力する |
+| `classification_pending` | ローカルの認識は完了し、任意の発話文判定が保留中 | 出力する（アプリの書き出しと同じ扱い） |
+| `running` | 処理中。**録音中もここに含まれる**。保存された files からは録音中か処理中かを区別できない（区別できるのは app / engine プロセスだけ） | 拒否 |
+| `paused` | 熱などで一時停止 | 拒否 |
+| `failed` | 失敗。`detail` に理由 | 拒否 |
+| `not_processed` | 処理の世代がまだない | 拒否 |
+| `corrupted` | 処理状態・イベントログ・最後の行が読めない、または未対応の schema。`detail` に理由 | 拒否 |
+| `unreadable` | フォルダー名・`session.json` が不正、または同じ ID が複数ある | 拒否 |
+
+`transcript` は `complete` と `classification_pending` のセッションだけ出力し、他の状態は状態名と理由を付けたエラーにします。未完了の文字起こしは出力しません。
+
+```json
+{"schema": 1, "session_id": "c5118c67-...", "state": "complete",
+ "lines": [{"start_ms": 0, "end_ms": 1900, "text": "..."}]}
+```
+
+`lines` は画面と `transcript.txt` が使う行（`LiveTranscriptProjection`）と同じ内容で、F・B除去と LOW 除去、数字表記変換を適用した表示本文を開始時刻順に並べます。`start_ms` / `end_ms` は保存タイムライン上のミリ秒です。音声の区間がない完了済みセッションは `lines` が空配列です。
+
+`events.jsonl` は app / engine が追記している最中でも読めます。writer の file lock を取らず（`EventLogAccess.lockFree`、`SessionWriter.readLogWithoutLock`）、追記中の最後の行が見えた場合は短い間隔で最大 5 回読み直し、それでも不完全ならその行を推測で補わず `corrupted` の `detail` とエラーにします。読み取り自体の失敗（Windows の writer が追記中に持つ範囲 lock による失敗を含む）も同じ回数だけ読み直し、その後に報告します。1 回の `transcript` は、状態と本文を同じイベントログの 1 回の読み取りから作ります。
+
+実行したときの確認は次のとおりです。テストは [`ReadSessionsTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsTests.swift) が、一覧（全状態・新しい順・読めないフォルダー）、文字起こしがアプリの materialization（`TranscriptMaterializer` と `LiveTranscriptProjection`）と一致すること、未完了の拒否、不完全な最後の行、追記中の読み取り、writer の lock を保持したままでも待たないこと、保存先の全ファイルの bytes と更新日時が不変であること、root なし・不明な ID・引数エラーを検証します。
+
+```bash
+swift build --package-path app/MacAmbientJev --build-tests -j 4
+swift test --package-path app/MacAmbientJev --skip-build --filter ReadSessionsTests
+```
+
 ## ファイル入力 CLI
 
 `MacAmbientJevProcessRecording` は全 OS のファイル入力 CLI です。マイクや GUI を使わず、音声を import して VAD segmentation と ASR を行い、`--with-decisions` を指定した場合だけ clause-boundary / content-priority 判定も実行します。session の inspect / resume にも対応し、判定は既定で無効です。判定 provider は macOS で Core ML、Linux / Windows で ONNX を使います。

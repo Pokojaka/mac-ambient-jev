@@ -8,7 +8,7 @@
 
 Windows の共通コアは LocalAppData/mac-ambient-jev 配下のセッション・モデルを使い、macOS の sandbox パスは構築しません。WinUI shell は同じ app root の logs フォルダーを所有します。OS ごとの取得方法と Windows の実行範囲は [windows.md](windows.md) を参照してください。
 
-GUI アプリは sandbox 内で動作し、標準のセッション保存先は `~/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions` です。全てのセッション CLI は各モードで `--sessions-root DIRECTORY` を必須とし、CLI が既定保存先を選ぶことはありません。非 sandbox の `~/Library/Application Support/mac-ambient-jev/sessions` とその cache、および sandbox 側の app data/cache は CLI の保護対象です。明示 root はこれらの領域と祖先・子孫関係にならず、symlink 経由でも重ならない必要があります。各 Application Support の mac-ambient-jev 以下に sessions と音声処理モデルの models、各ユーザーの Caches 以下の mac-ambient-jev にキャッシュを置きます。発話文判定モデルはここに置かず、app bundle の Resources 内 `clause-tagger` ディレクトリから読みます（[発話文判定](decision-engine.md#モデルの同梱と更新)）。`AppPaths` は sessions root のみ上書きでき、models root は上書きできません。設定の「録音データ」と保存済み録音の詳細から sessions フォルダーを Finder で開けます。App の設定は UserDefaults / AppStorage にあり、セッション JSON のフィールドではありません。
+GUI アプリは sandbox 内で動作し、標準のセッション保存先は `~/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions` です。処理・計測用のセッション CLI は各モードで `--sessions-root DIRECTORY` を必須とし、既定保存先を選びません。書き込まない読み取り専用の `MacAmbientJevReadSessions` だけは `--root` を省略するとアプリの保存先を読み、保護された root も対象にします（[仕様](testing.md#保存済みセッションの読み取り-cli)）。非 sandbox の `~/Library/Application Support/mac-ambient-jev/sessions` とその cache、および sandbox 側の app data/cache は CLI の保護対象です。明示 root はこれらの領域と祖先・子孫関係にならず、symlink 経由でも重ならない必要があります。各 Application Support の mac-ambient-jev 以下に sessions と音声処理モデルの models、各ユーザーの Caches 以下の mac-ambient-jev にキャッシュを置きます。発話文判定モデルはここに置かず、app bundle の Resources 内 `clause-tagger` ディレクトリから読みます（[発話文判定](decision-engine.md#モデルの同梱と更新)）。`AppPaths` は sessions root のみ上書きでき、models root は上書きできません。設定の「録音データ」と保存済み録音の詳細から sessions フォルダーを Finder で開けます。App の設定は UserDefaults / AppStorage にあり、セッション JSON のフィールドではありません。
 
 フォルダー名は `YYYY-MM-DD_HH-mm-ss_<stem>_<UUID先頭8桁の小文字hex>` です。作成時に一度取得した日時を、明示した time zone のローカル時刻として Gregorian calendar・`en_US_POSIX` で表します。年は ASCII 4 桁（0001–9999）。Mac のアプリと CLI は `.current` を渡し、Windows の engine は OS のローカル時間帯を渡します（[windows.md](windows.md)）。マイク・システム音声の録音は stem が `録音`、読み込みは元ファイル名の最後の拡張子を除いた stem です。
 
@@ -377,7 +377,7 @@ chunk を atomic write して synchronize した後、その index を append / 
 
 保存済みセッション一覧は `pipeline.started` がある場合、イベントログを変更せずに読み込み、最新世代の選択 run と transcript event payload を検証します。ログが欠損・不正、または不完全な末尾を含む場合は派生結果を破損として表示し、公開 transcript を持たない扱いにします。generation のない未処理セッションではログを要求しません。
 
-読取は `SessionWriter.readDurableLog` で append と同じファイルロックを取り、synchronize 済みのログを読みます。最新 `pipeline.started` が現在 generation を定め、それ以前の generation payload は論理的に選択対象外です。reader・再試行・catalog は現在の選択 run と参照先の source／carry 元を厳密に解釈し、carry 元も再帰的に境界組み立てと優先度整合を検証します。
+読取は `SessionWriter.readDurableLog` で append と同じファイルロックを取り、synchronize 済みのログを読みます。writer を待たせてはならない外部の読み取り（`MacAmbientJevReadSessions`）は `SessionWriter.readLogWithoutLock` でロックを取らず同じ検証をし、追記中の最後の行は数回読み直した後に読取エラーにします。最新 `pipeline.started` が現在 generation を定め、それ以前の generation payload は論理的に選択対象外です。reader・再試行・catalog は現在の選択 run と参照先の source／carry 元を厳密に解釈し、carry 元も再帰的に境界組み立てと優先度整合を検証します。
 
 `EventLogTranscriptReader` は全行の header（`schema_version` を含む）を読み、必要な既知イベントの run ID を要求します。非選択 run や未知イベントの payload は解釈せず、選択 run の必要フィールド欠落・型違いはエラーです。ASR outcome と text の不一致もエラーです。発話文判定イベントは reader、再試行分析（`DecisionRetryAnalyzer`）、同世代の carry-over、保存済み一覧が共通 decoder で検証します。保存済み境界判定から発話文を再組み立てし、保存結果と比較します。完了 run は全ての非空区間を覆い、組み立て結果と完全一致しなければなりません。open な現在世代は組み立て済み部分結果を読めます。候補・次区間先頭・範囲・参照・引き継ぎ元の不一致はエラーです。読み取り・検証で判定を再実行しません。
 

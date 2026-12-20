@@ -114,15 +114,30 @@ public struct AppPaths: Sendable {
         cacheURL
             .appending(path: "mac-ambient-jev", directoryHint: .isDirectory)
     }
+    #if os(macOS)
+    private var sandboxContainerLibrary: URL {
+        applicationSupportURL.deletingLastPathComponent()
+            .appending(path: "Containers/app.mac-ambient-jev/Data/Library")
+    }
+    #endif
+
+    /// The sessions folder the installed app itself writes to. The sandboxed Mac app keeps it in its
+    /// container, which a process outside the sandbox must name explicitly; Windows and Linux use `sessionsRoot`.
+    public var installedAppSessionsRoot: URL {
+        #if os(macOS)
+        sandboxContainerLibrary.appending(path: "Application Support/mac-ambient-jev/sessions", directoryHint: .isDirectory)
+        #else
+        sessionsRoot
+        #endif
+    }
+
     public var protectedSessionsRoots: [URL] {
         #if os(macOS)
-        let container = applicationSupportURL.deletingLastPathComponent()
-            .appending(path: "Containers/app.mac-ambient-jev/Data/Library")
         return [
             root,
             cachesRoot,
-            container.appending(path: "Application Support/mac-ambient-jev"),
-            container.appending(path: "Caches/mac-ambient-jev")
+            sandboxContainerLibrary.appending(path: "Application Support/mac-ambient-jev"),
+            sandboxContainerLibrary.appending(path: "Caches/mac-ambient-jev")
         ]
         #else
         return [root, cachesRoot]
