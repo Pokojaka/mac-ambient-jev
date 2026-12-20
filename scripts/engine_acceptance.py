@@ -24,7 +24,14 @@ from typing import Any
 from engine_acceptance_flac import validate_flac
 
 
-MAX_RECORD_BYTES = 1_048_576
+ENGINE_LIMITS_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "app/MacAmbientJev/Tests/MacAmbientJevEngineProtocolTests/Fixtures/engine-limits.json"
+)
+ENGINE_LIMITS: dict[str, Any] = json.loads(ENGINE_LIMITS_PATH.read_text(encoding="utf-8"))
+MAX_RECORD_BYTES: int = ENGINE_LIMITS["wire"]["max_line_bytes"]
+SESSION_LIST_LIMIT: int = ENGINE_LIMITS["paging"]["session_list_max_limit"]
+TRANSCRIPT_READ_LIMIT: int = ENGINE_LIMITS["paging"]["transcript_read_max_limit"]
 MAX_STDERR_BYTES = 65_536
 STDIO_TIMEOUT_SECONDS = 30.0
 SCENARIO_TIMEOUT_SECONDS = 240.0
@@ -798,7 +805,7 @@ def _session_rows(result: Any) -> list[dict[str, Any]]:
 
 
 def _list_sessions(child: EngineChild) -> list[dict[str, Any]]:
-    return _session_rows(child.call("session.list", {"cursor": None, "limit": 100}))
+    return _session_rows(child.call("session.list", {"cursor": None, "limit": SESSION_LIST_LIMIT}))
 
 
 def _read_settings(child: EngineChild) -> dict[str, Any]:
@@ -1084,7 +1091,7 @@ def _validate_export_and_audio(
 ) -> dict[str, Any]:
     transcript_result = child.call(
         "transcript.read",
-        {"session_id": session_id, "revision": None, "cursor": None, "limit": 200},
+        {"session_id": session_id, "revision": None, "cursor": None, "limit": TRANSCRIPT_READ_LIMIT},
     )
     if not isinstance(transcript_result, dict) or transcript_result.get("session_id") != session_id:
         raise AcceptanceError(f"transcript.read returned the wrong session: {transcript_result!r}")
@@ -1799,7 +1806,7 @@ def _read_transcript_rows(child: EngineChild, session_id: str) -> list[dict[str,
     while True:
         result = child.call(
             "transcript.read",
-            {"session_id": session_id, "revision": None, "cursor": cursor, "limit": 200},
+            {"session_id": session_id, "revision": None, "cursor": cursor, "limit": TRANSCRIPT_READ_LIMIT},
         )
         if not isinstance(result, dict) or result.get("session_id") != session_id:
             raise AcceptanceError(f"transcript.read returned the wrong session: {result!r}")

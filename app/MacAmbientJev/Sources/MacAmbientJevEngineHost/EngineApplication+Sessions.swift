@@ -595,6 +595,14 @@ extension EngineApplicationCore: EngineSessionHandling {
             )
         }
         let session = try await readableSession(sessionID)
+        // A PCM recording during storage maintenance is refused by `beginExport` with its own message.
+        var isHeldByMaintenance = false
+        if processingQueue.isMaintainingStorage, case .recordedPCM = session.audioSource { isHeldByMaintenance = true }
+        if !isHeldByMaintenance, let reason = session.exportUnavailableReason {
+            throw EngineFailures.commandError(
+                .exportFailure, reason, stage: .exporting, sessionID: session.sessionID, recoveryAction: .inspectSession
+            )
+        }
         let result = try await performMutation { [self] in
             guard !isSessionBusy(session.sessionID) else {
                 throw EngineFailures.commandError(
@@ -635,14 +643,16 @@ extension EngineApplicationCore: EngineSessionHandling {
     /// in the same synchronous step; a later destination change discards the attempt through
     /// `SavedSessionOperations.resetExportDestination()`, so the end of the write compares nothing.
     private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
-        let cacheable: Bool
+        let explicit: URL
         do {
-            cacheable = try ExportDestinationIdentity.isSame(settings?.exportDestinationPath, directory.path)
+            explicit = try ExportDestinationPath.resolve(directory.path)
         } catch {
             throw EngineFailures.commandError(
                 from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
             )
         }
+        // A configured destination that cannot be resolved is a different identity, not a failure of this export.
+        let cacheable = (try? ExportDestinationIdentity.isSame(settings?.exportDestinationPath, explicit.path)) ?? false
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session, isMaintainingStorage: processingQueue.isMaintainingStorage, cacheable: cacheable
@@ -683,13 +693,25 @@ enum ExportDestinationIdentity {
         let right = try canonicalPath(rhs)
         if left == right { return true }
         #if os(Windows)
-        return left.lowercased() == right.lowercased()
+        return withoutExtendedPrefix(left) == withoutExtendedPrefix(right)
         #elseif canImport(Darwin)
         return isSameFilesystemObject(left, right)
         #else
         return false
         #endif
     }
+
+    #if os(Windows)
+    /// `\\?\C:\x` and `C:\x`, `\\?\UNC\server\share` and `\\server\share` name the same directory; the DOS device
+    /// namespace (`\\.\`) is kept apart.
+    private static func withoutExtendedPrefix(_ path: String) -> String {
+        let normalized = path.replacingOccurrences(of: "\\", with: "/").lowercased()
+        if normalized.hasPrefix("//?/unc/") { return "//" + normalized.dropFirst(8) }
+        let chars = Array(normalized)
+        if normalized.hasPrefix("//?/"), chars.count >= 6, chars[5] == ":" { return String(normalized.dropFirst(4)) }
+        return normalized
+    }
+    #endif
 
     private static func canonicalPath(_ path: String) throws -> String {
         try ExportDestinationPath.resolve(path).path

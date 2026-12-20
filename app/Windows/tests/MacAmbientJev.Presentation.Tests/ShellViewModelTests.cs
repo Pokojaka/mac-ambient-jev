@@ -311,11 +311,7 @@ public sealed partial class ShellStoreTests
                 return new EngineResult.DevicesList(new EngineDevicesResult(EngineSource.Microphone, endpoints, null));
             };
             live.RefreshDevices.Execute(null); await live.RefreshDevices.Execution!;
-            if (dispatcher.PendingCount == 0)
-            {
-                await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100));
-            }
-            await dispatcher.RunAsync();
+            await RenderAsync(dispatcher, clock);
         }
 
         await Refresh([new EngineDeviceInfo("mic", "Original name", false)]);
@@ -350,6 +346,33 @@ public sealed partial class ShellStoreTests
         live.SelectedDeviceChoice = Assert.Single(live.Devices);
         Assert.Same(live.Devices[0], live.SelectedDeviceChoice);
         Assert.True(live.StartRecording.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task RenderWaitsForFirstDispatcherPostAfterStatePublication()
+    {
+        var engine = NewEngine(); var storeClock = new ManualClock(); await using var store = await Start(engine, storeClock);
+        var targetRevision = new EngineID(2); var statePublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseUiContext = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.Changed += (_, _) =>
+        {
+            if (store.State.Engine?.Revision == targetRevision && statePublished.TrySetResult())
+                releaseUiContext.Task.GetAwaiter().GetResult();
+        };
+        var clock = new ManualClock(); var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context); var processing = store.State.Engine! with { Revision = targetRevision, Screen = EngineScreen.Processing };
+        Task? renderTask = null;
+        try
+        {
+            EmitSessionState(engine, processing);
+            await statePublished.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await ChangedTo(store, state => state.Engine?.Revision == targetRevision);
+            Assert.Equal(0, dispatcher.PendingCount);
+            renderTask = RenderAsync(dispatcher, clock);
+        }
+        finally { releaseUiContext.TrySetResult(); }
+        await renderTask!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal("残りを処理中", live.BadgeText);
     }
 
     [Fact]
@@ -670,11 +693,15 @@ public sealed partial class ShellStoreTests
         }
         // Producers post from other threads (reducer, timer callbacks), so a caller that has only
         // caused a refresh must wait for the post to land before running it.
-        public async Task RunAsync()
+        public Task WaitForPostAsync(CancellationToken cancellationToken)
         {
             Task posted;
             lock (_gate) posted = _queue.Count > 0 ? Task.CompletedTask : (_posted ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
-            await posted.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            return posted.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+        public async Task RunAsync()
+        {
+            await WaitForPostAsync(TestContext.Current.CancellationToken);
             Run();
         }
         public void Run()

@@ -39,7 +39,7 @@ MODEL_VARIABLES = (
 ASR_ENGINE = "onnxruntime-haas-tdt"
 ASR_MODEL = "Sanami/haas-ja-onnx/int8dyn"
 ASR_VERSION_PREFIX = "haas-ja-v1.0@"
-ONNX_RUNTIME_VERSION = "1.31.0"
+ONNX_RUNTIME_VERSION = json.loads((REPOSITORY_ROOT / "scripts/pins.json").read_text(encoding="utf-8"))["onnxruntime"]["version"]
 
 THREADS = 2
 MAX_CER = 0.15

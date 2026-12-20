@@ -8,4 +8,10 @@ func createExtendedWindowsDirectory(_ path: String) throws {
         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: path, "Win32Error": GetLastError()])
     }
 }
+
+func createWindowsDirectorySymlink(_ path: String, target: String) throws {
+    guard CreateSymbolicLinkW(Array(path.utf16) + [0], Array(target.utf16) + [0], 3) != 0 else {
+        throw CocoaError(.fileWriteUnknown, userInfo: ["Win32Error": GetLastError()])
+    }
+}
 #endif

@@ -46,6 +46,9 @@ struct ProcessRecordingInvocation: Sendable {
     let measurement: ProcessRecordingMeasurement?
     let withDecisions: Bool
     let threads: Int?
+
+    /// The `--threads` upper bound; the engine protocol and `PortableProcessingConfiguration` state the same value.
+    static let maximumThreads = 4
 }
 
 extension ProcessRecordingCommand {
@@ -105,7 +108,7 @@ extension ProcessRecordingCommand {
                 guard logicalCPUCount > 0,
                       let threads,
                       threads >= 1,
-                      threads <= min(4, logicalCPUCount) else {
+                      threads <= min(ProcessRecordingInvocation.maximumThreads, logicalCPUCount) else {
                     throw ProcessRecordingError.invalidArguments
                 }
             }

@@ -97,9 +97,13 @@ public struct AppPaths: Sendable {
         return url
     }
 
+    /// The folder under Application Support, Caches and LocalAppData that holds this app's data.
+    /// The Windows shell uses the same name.
+    public static let dataFolderName = "mac-ambient-jev"
+
     public var root: URL {
         applicationSupportURL
-            .appending(path: "mac-ambient-jev", directoryHint: .isDirectory)
+            .appending(path: Self.dataFolderName, directoryHint: .isDirectory)
     }
 
     public var sessionsRoot: URL {
@@ -112,7 +116,7 @@ public struct AppPaths: Sendable {
 
     public var cachesRoot: URL {
         cacheURL
-            .appending(path: "mac-ambient-jev", directoryHint: .isDirectory)
+            .appending(path: Self.dataFolderName, directoryHint: .isDirectory)
     }
     #if os(macOS)
     private var sandboxContainerLibrary: URL {
@@ -125,7 +129,7 @@ public struct AppPaths: Sendable {
     /// container, which a process outside the sandbox must name explicitly; Windows and Linux use `sessionsRoot`.
     public var installedAppSessionsRoot: URL {
         #if os(macOS)
-        sandboxContainerLibrary.appending(path: "Application Support/mac-ambient-jev/sessions", directoryHint: .isDirectory)
+        sandboxContainerLibrary.appending(path: "Application Support/\(Self.dataFolderName)/sessions", directoryHint: .isDirectory)
         #else
         sessionsRoot
         #endif
@@ -136,8 +140,8 @@ public struct AppPaths: Sendable {
         return [
             root,
             cachesRoot,
-            sandboxContainerLibrary.appending(path: "Application Support/mac-ambient-jev"),
-            sandboxContainerLibrary.appending(path: "Caches/mac-ambient-jev")
+            sandboxContainerLibrary.appending(path: "Application Support/\(Self.dataFolderName)"),
+            sandboxContainerLibrary.appending(path: "Caches/\(Self.dataFolderName)")
         ]
         #else
         return [root, cachesRoot]

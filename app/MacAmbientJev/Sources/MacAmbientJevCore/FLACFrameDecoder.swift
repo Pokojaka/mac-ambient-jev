@@ -180,7 +180,7 @@ internal enum FLACFrameDecoder {
             try fail(firstSample, "サンプルレートコードが不正です。")
         }
 
-        guard sampleRate == 16_000 else {
+        guard sampleRate == Int(CanonicalAudio.sampleRate) else {
             try fail(firstSample, "16 kHz以外のサンプルレートには対応していません。")
         }
         guard channelAssignment == 0 else {

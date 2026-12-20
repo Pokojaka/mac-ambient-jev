@@ -195,8 +195,10 @@ extension AppState {
         switch sessionExports[sessionID] {
         case .exported(let result):
             do {
-                try await withExportDestinationAccess(exportDestination.snapshot()) { _ in
-                    NSWorkspace.shared.activateFileViewerSelecting([result.folder])
+                try await withExportDestinationAccess(exportDestination.snapshot()) { directory in
+                    NSWorkspace.shared.activateFileViewerSelecting([
+                        directory.appending(path: result.folder.lastPathComponent, directoryHint: .isDirectory)
+                    ])
                 }
             } catch {
                 savedSessionOperations.recordExportRevealFailure(
@@ -205,8 +207,10 @@ extension AppState {
             }
         case .unconfirmedExport(let folder):
             do {
-                try await withExportDestinationAccess(exportDestination.snapshot()) { _ in
-                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+                try await withExportDestinationAccess(exportDestination.snapshot()) { directory in
+                    NSWorkspace.shared.activateFileViewerSelecting([
+                        directory.appending(path: folder.lastPathComponent, directoryHint: .isDirectory)
+                    ])
                 }
             } catch {
                 processingStatusText = error.localizedDescription
@@ -266,7 +270,7 @@ extension AppState {
         defer { exportTasks[session.sessionID] = nil }
         do {
             try Task.checkCancellation()
-            let result = try await withExportDestinationAccess(try destination.get()) { directory in
+            let result = try await withExportDestinationAccess(try destination.get(), keeping: attempt) { directory in
                 let writer = Task.detached {
                     try SessionExporter().export(session: session, to: directory)
                 }
@@ -289,12 +293,14 @@ extension AppState {
     /// Marks the session exported only when its folder holds both files and `transcript.txt` matches
     /// the current transcript; a complete folder that cannot be confirmed is shown as an earlier export.
     func probeExistingExport(sessionID: UUID) async {
-        guard let destinationPath = exportDirectoryPath,
+        guard var destinationPath = exportDirectoryPath,
               exportProbeSession(sessionID: sessionID) != nil else {
             return
         }
         do {
-            try await withExportDestinationAccess(exportDestination.snapshot()) { directory in
+            try await withExportDestinationAccess(
+                exportDestination.snapshot(), didRefresh: { if let path = $0 { destinationPath = path } }
+            ) { directory in
                 guard exportDirectoryPath == destinationPath,
                       let session = exportProbeSession(sessionID: sessionID) else {
                     return
@@ -323,19 +329,20 @@ extension AppState {
         }
     }
 
+    /// A stale bookmark is refreshed before `body` runs, and the displayed path and every cache tied to the old
+    /// path are replaced at that moment. `attempt` is the write that targets the refreshed directory.
     private func withExportDestinationAccess<T>(
         _ snapshot: ExportDestinationSnapshot,
+        keeping attempt: SessionExportAttempt? = nil,
+        didRefresh: (String?) -> Void = { _ in },
         _ body: (URL) async throws -> T
     ) async throws -> T {
-        defer {
-            let path = exportDestination.path
-            if exportDirectoryPath != path {
-                exportDirectoryPath = path
-                savedSessionOperations.clearExportResults()
-                exportProbeFailures.removeAll()
-            }
-        }
-        return try await exportDestination.withAccess(snapshot, body)
+        try await exportDestination.withAccess(snapshot, didRefresh: { [self] in
+            exportDirectoryPath = exportDestination.path
+            didRefresh(exportDirectoryPath)
+            savedSessionOperations.resetExportDestination(keeping: attempt)
+            exportProbeFailures.removeAll()
+        }, body)
     }
 
     private func exportProbeSession(sessionID: UUID) -> SavedSession? {

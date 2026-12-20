@@ -59,3 +59,14 @@ ALAC は可逆で priming も持たないため、デコード結果は FLAC と
 次の 2 つは、生成した合成信号（上と同じ marker 波形、48 kHz stereo、12,288 frames）を符号化したものです。`windows_audio_fixture_itunsmpb.m4a` は macOS の `afconvert -f m4af -d aac -b 192000` の出力で、`elst` がなく `iTunSMPB`（priming 2,112、remainder 960、valid frames 12,288）だけを持ちます。AVAudioFile は 12,288 frames、信号 onset 3,074 を返します。`windows_audio_fixture_no_edit_metadata.m4a` は FFmpeg の `-use_editlist 0`（mp4 muxer、native AAC 192 kbit/s）の出力で、`elst` も `iTunSMPB` もないため何も除かず 13,312 frames、onset 4,098 ±4 になります。
 
 AAC / M4A の 16 kHz canonical samples では `2560..<4096` を正弦波の内部区間として検証します。canonical frame `f` の期待値は、ADTS では source frame `Double(f) * 3 - 1024`、`elst` で priming を除く M4A では `Double(f) * 3` における 48 kHz / 375 Hz sine、mono gain 0.375 です。FLAC / MP3 は canonical frames `768..<3328` を検証します。すべての形式で lossy decode の振幅誤差 tolerance は 0.06 です。
+
+## HE-AAC fixture
+
+`windows_audio_fixture_he_aac.m4a` は上と同じ marker 波形（48 kHz stereo、12,288 frames）を macOS の `afconvert` で HE-AAC v1 にした fixture です。`elst` はなく `iTunSMPB`（priming 2,112、valid frames 6,144）だけを持ち、24 kHz core で decode します。WAV は一時ファイルで、コミットしません。リポジトリのルートから実行します。
+
+```sh
+python3 -B -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; import generate_windows_audio_fixtures as g; g._write_source_wav(Path(sys.argv[1]), 'm4a')" "$TMPDIR/he_marker.wav"
+afconvert -f m4af -d aach -b 64000 "$TMPDIR/he_marker.wav" app/MacAmbientJev/Tests/MacAmbientJevWindowsSupportTests/Resources/windows_audio_fixture_he_aac.m4a
+```
+
+同じ fixture で、Apple の AudioConverter は信号を priming 除去後の 1,537 frame に置き、Media Foundation は 2,018 frame に置きます（`MacAmbientJevAppleSupportTests` の `m4aImportFollowsItsPrimingMetadata` と `MacAmbientJevWindowsSupportTests` の `heAacOnsetIsFixedByTheMediaFoundationDecoderDelay`）。この 481 frame の差は decoder の遅延で、補正しません。

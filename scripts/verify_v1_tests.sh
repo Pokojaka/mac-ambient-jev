@@ -6,6 +6,8 @@ PACKAGE="$ROOT/app/MacAmbientJev"
 
 python3 -B "$ROOT/scripts/test_check_doc_references.py"
 python3 "$ROOT/scripts/check_doc_references.py" "$ROOT"
+python3 -B "$ROOT/scripts/test_check_pins.py"
+python3 -B "$ROOT/scripts/check_pins.py" "$ROOT"
 python3 "$ROOT/scripts/test_japanese_numeral_exclusions.py"
 python3 -B "$ROOT/scripts/check_test_time_limits.py"
 

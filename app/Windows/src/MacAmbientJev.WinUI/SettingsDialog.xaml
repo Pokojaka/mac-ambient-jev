@@ -30,7 +30,7 @@
                     </StackPanel>
                     <StackPanel Spacing="8">
                         <TextBlock Text="保存先" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                        <TextBlock Text="保存先 / 録音データ: LocalAppData/mac-ambient-jev/sessions（固定）" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        <TextBlock x:Name="_dataLocation" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                         <ComboBox x:Name="_exportPath" Header="書き出し先" AutomationProperties.Name="書き出し先" SelectedIndex="-1" />
                         <TextBlock x:Name="_exportCurrent" Style="{StaticResource SecondaryCaptionStyle}" />
                         <Button x:Name="_pickExport" Content="フォルダを選択…" />

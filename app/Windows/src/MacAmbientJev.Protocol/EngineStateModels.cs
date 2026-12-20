@@ -55,7 +55,7 @@ public sealed record EngineCapabilities(
             WireCheck.Unique(Sources, path + ".sources");
         }
 
-        WireCheck.Range(MaximumThreads, 1, 4, path + ".maximum_threads");
+        WireCheck.Range(MaximumThreads, 1, EngineProtocolLimits.MaxThreads, path + ".maximum_threads");
     }
 }
 

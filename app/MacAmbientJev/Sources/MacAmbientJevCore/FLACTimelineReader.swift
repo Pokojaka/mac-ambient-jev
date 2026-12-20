@@ -379,7 +379,7 @@ public final class FLACTimelineReader: TimelineAudioReading, @unchecked Sendable
         let sampleRate = (formatAndTotal >> 44) & 0x0f_ffff
         let channelCount = ((formatAndTotal >> 41) & 0x07) + 1
         let bitsPerSample = ((formatAndTotal >> 36) & 0x1f) + 1
-        guard sampleRate == 16_000, channelCount == 1, bitsPerSample == 16 else {
+        guard sampleRate == UInt64(CanonicalAudio.sampleRate), channelCount == 1, bitsPerSample == 16 else {
             throw FLACTimelineReaderError.notCanonicalFLAC16
         }
 

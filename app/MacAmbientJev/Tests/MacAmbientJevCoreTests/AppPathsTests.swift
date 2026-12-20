@@ -1,4 +1,5 @@
 import Foundation
+import MacAmbientJevTestSupport
 import Testing
 @testable import MacAmbientJevCore
 
@@ -73,4 +74,9 @@ func sessionsRootPolicyRejectsSymlinkToUnprotectedDirectory() throws {
     }
     #expect(try SessionsRootPolicy.validated(real, protectedRoots: [], fileManager: .default).path == real.path)
     #expect(try FileManager.default.contentsOfDirectory(atPath: real.path).isEmpty)
+}
+
+@Test
+func dataFolderNameEqualsTheSharedFixture() throws {
+    #expect(AppPaths.dataFolderName == (try EngineLimitsFixture.load()).windowsDataFolderName, "windows_data_folder_name")
 }

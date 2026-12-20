@@ -23,3 +23,4 @@
 - [haas-dialogue-2026-11-29.md](records/haas-dialogue-2026-11-29.md): 会話向け追加学習版 Haas-ja を講義録音で元のモデルと比べた記録。
 - [aozora-audio-fixtures-2026-09-25.md](records/aozora-audio-fixtures-2026-09-25.md): 朗読素材の取得元とハッシュ。
 - [nemotron3-diarization-test-2026-09-27.md](records/nemotron3-diarization-test-2026-09-27.md): 話者交代検出の測定記録。
+- [windows-mp3-length-scan-2026-12-21.md](records/windows-mp3-length-scan-2026-12-21.md): Windows で Xing のない MP3 の長さ走査にかかる時間の測定記録。

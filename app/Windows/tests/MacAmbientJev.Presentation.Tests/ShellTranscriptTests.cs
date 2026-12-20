@@ -226,6 +226,7 @@ public sealed partial class ShellStoreTests
             var timer = new ManualTimer(this, callback, state); lock (_gate) _timers.Add(timer); timer.Change(dueTime, period); return timer;
         }
         public async Task WaitForTimerAsync() => await _registrations.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        public ValueTask<bool> WaitForTimerRegistrationAsync(CancellationToken cancellationToken) => _registrations.Reader.WaitToReadAsync(cancellationToken);
         public void Advance(TimeSpan amount)
         {
             if (amount < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(amount)); List<(TimerCallback Callback, object? State)> ready;

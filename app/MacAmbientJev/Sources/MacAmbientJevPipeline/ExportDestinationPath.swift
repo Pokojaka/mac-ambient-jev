@@ -1,4 +1,11 @@
 import Foundation
+#if os(Windows)
+import WinSDK
+#elseif canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 public enum ExportDestinationPathError: Error, LocalizedError, Equatable {
     case tooManySymbolicLinks(path: String)
@@ -11,114 +18,152 @@ public enum ExportDestinationPathError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Resolves a destination path the way the filesystem does: components are walked from the root, every existing
-/// symbolic link (dangling ones included) is expanded before the next component is applied, and `..` removes the
-/// last component of the already resolved prefix. Components that do not exist are appended unchanged.
-///
-/// The walk keeps the root as an opaque string next to a stack of components. Windows spells roots in ways
-/// `URL.pathComponents` cannot carry (`C:\`, `\\server\share`, `\\?\C:\`, `\\?\UNC\server\share`), and Foundation's
-/// `resolvingSymlinksInPath` turns `\\?\C:\...` into `/?/C:/...`, which no filesystem call accepts for long paths.
+/// Resolves links while preserving the opaque filesystem root and the spelling of missing components.
 public enum ExportDestinationPath {
     public static let maximumSymbolicLinkExpansions = 40
+    private enum Entry { case link(String), directory, regular, other }
 
     public static func resolve(_ path: String) throws -> URL {
-        var (root, resolved) = parse(path)
-        var pending = Array(resolved.reversed())
-        resolved = []
-        var expansions = 0
-        var exists = true
+        var (root, components) = try parse(path)
+        var pending = Array(components.reversed()), resolved: [String] = [], missingDepth = 0, expansions = 0
         while let component = pending.popLast() {
-            switch component {
-            case ".", "":
-                continue
-            case "..":
+            if component.isEmpty || component == "." { continue }
+            if component == ".." {
                 _ = resolved.popLast()
+                if missingDepth > 0 { missingDepth -= 1 }
                 continue
-            default:
-                break
             }
+            if missingDepth > 0 { resolved.append(component); missingDepth += 1; continue }
             let candidate = join(root, resolved + [component])
-            guard exists, let attributes = try? FileManager.default.attributesOfItem(atPath: candidate) else {
-                if exists { (root, resolved) = parse(canonicalExisting(join(root, resolved))) }
-                exists = false
-                resolved.append(component)
+            guard let entry = try typedEntry(candidate) else {
+                resolved.append(component); missingDepth = 1; continue
+            }
+            if case .link(let target) = entry {
+                expansions += 1
+                guard expansions <= maximumSymbolicLinkExpansions else {
+                    throw ExportDestinationPathError.tooManySymbolicLinks(path: path)
+                }
+                if isRootSpecifier(target) {
+                    let parsed = try parse(target, relativeRoot: root)
+                    root = parsed.root; resolved = []; pending.append(contentsOf: parsed.components.reversed())
+                } else if isAbsolute(target) {
+                    let parsed = try parse(target)
+                    root = parsed.root; resolved = []; pending.append(contentsOf: parsed.components.reversed())
+                } else {
+                    pending.append(contentsOf: target.split(whereSeparator: separators.contains).map(String.init).reversed())
+                }
                 continue
             }
-            guard attributes[.type] as? FileAttributeType == .typeSymbolicLink else {
-                resolved.append(component)
-                continue
+            if !pending.isEmpty {
+                guard case .directory = entry else { throw pathError(candidate) }
+            } else if case .other = entry {
+                throw pathError(candidate)
             }
-            expansions += 1
-            guard expansions <= maximumSymbolicLinkExpansions else {
-                throw ExportDestinationPathError.tooManySymbolicLinks(path: path)
-            }
-            let target = try FileManager.default.destinationOfSymbolicLink(atPath: candidate)
-            if isAbsolute(target) {
-                let parsed = parse(target)
-                root = parsed.root
-                resolved = []
-                pending.append(contentsOf: parsed.components.reversed())
-            } else {
-                pending.append(contentsOf: target.split(whereSeparator: separators.contains).map(String.init).reversed())
-            }
+            resolved.append(component)
         }
-        let joined = join(root, resolved)
-        return URL(fileURLWithPath: exists ? canonicalExisting(joined) : joined, isDirectory: true)
+        return URL(fileURLWithPath: join(root, resolved), isDirectory: true)
     }
 
     #if os(Windows)
     private static let separators: Set<Character> = ["/", "\\"]
-
+    private static func isRootSpecifier(_ path: String) -> Bool {
+        guard let first = path.first, separators.contains(first) else { return false }
+        return path.dropFirst().first.map { !separators.contains($0) } ?? true
+    }
     private static func isAbsolute(_ path: String) -> Bool {
-        path.hasPrefix("/") || path.hasPrefix("\\") || path.dropFirst().first == ":"
+        drivePrefix(path) != nil || path.hasPrefix("\\\\") || path.hasPrefix("//")
     }
-
-    /// Splits a path into its root and the components below it. Relative and drive-relative spellings are made
-    /// absolute against the current directory first; a native `\??\` target is the same namespace as `\\?\`.
-    private static func parse(_ path: String) -> (root: String, components: [String]) {
-        let native = path.hasPrefix("\\??\\") ? "\\\\?\\" + path.dropFirst(4) : path
-        let parts = native.split(omittingEmptySubsequences: false, whereSeparator: separators.contains).map(String.init)
-        func below(_ count: Int) -> [String] { parts.dropFirst(count).filter { !$0.isEmpty } }
-        if parts.count > 3, parts[0].isEmpty, parts[1].isEmpty {
+    private static func drivePrefix(_ path: String) -> String? {
+        let chars = Array(path)
+        guard chars.count >= 2, chars[1] == ":", chars[0].isASCII,
+              ("A"..."Z").contains(String(chars[0]).uppercased()) else { return nil }
+        return String(chars.prefix(2))
+    }
+    private static func parse(_ input: String, relativeRoot: String? = nil) throws -> (root: String, components: [String]) {
+        let path = input.hasPrefix("\\??\\") ? "\\\\?\\" + input.dropFirst(4) : input
+        let parts = path.split(omittingEmptySubsequences: false, whereSeparator: separators.contains).map(String.init)
+        let leading = path.prefix(while: separators.contains).count
+        if leading >= 2 {
+            guard leading == 2, parts.count >= 4 else { throw winError(ERROR_BAD_PATHNAME, path) }
+            let prefix = String(path.prefix(4))
             if parts[2] == "?" || parts[2] == "." {
-                let isUNC = parts[3].caseInsensitiveCompare("UNC") == .orderedSame && parts.count > 5
-                let count = isUNC ? 6 : 4
-                return ("\\\\?\\" + parts[3..<count].joined(separator: "\\"), below(count))
+                if parts[3].caseInsensitiveCompare("UNC") == .orderedSame {
+                    guard parts.count >= 6, !parts[4].isEmpty, !parts[5].isEmpty else { throw winError(ERROR_BAD_PATHNAME, path) }
+                    return (prefix + parts[3] + "\\" + parts[4] + "\\" + parts[5], parts.dropFirst(6).filter { !$0.isEmpty })
+                }
+                if drivePrefix(parts[3]) != nil { return (prefix + parts[3] + "\\", parts.dropFirst(4).filter { !$0.isEmpty }) }
+                return (prefix + parts[3], parts.dropFirst(4).filter { !$0.isEmpty })
             }
-            return ("\\\\" + parts[2] + "\\" + parts[3], below(4))
+            guard !parts[2].isEmpty, !parts[3].isEmpty else { throw winError(ERROR_BAD_PATHNAME, path) }
+            return ("\\\\" + parts[2] + "\\" + parts[3], parts.dropFirst(4).filter { !$0.isEmpty })
         }
-        if parts.count > 1, parts[0].count == 2, parts[0].last == ":" {
-            return (parts[0], below(1))
+        if let drive = drivePrefix(path) {
+            if path.count > 2, path.dropFirst(2).first.map({ separators.contains($0) }) == true {
+                return (drive + "\\", Array(parts.dropFirst(1)))
+            }
+            var buffer = [WCHAR](repeating: 0, count: 32_768)
+            let length = drive.withCString(encodedAs: UTF16.self) { GetFullPathNameW($0, DWORD(buffer.count), &buffer, nil) }
+            guard length != 0 else { throw winError(GetLastError(), path) }
+            guard length < DWORD(buffer.count) else { throw winError(ERROR_FILENAME_EXCED_RANGE, path) }
+            let base = try parse(String(decoding: buffer.prefix(Int(length)), as: UTF16.self))
+            return (base.root, base.components + path.dropFirst(2).split(whereSeparator: separators.contains).map(String.init))
         }
-        let base = parse(FileManager.default.currentDirectoryPath)
-        if parts.count > 1, parts[0].isEmpty { return (base.root, below(1)) }
-        return (base.root, base.components + below(0))
+        let base = try parse(FileManager.default.currentDirectoryPath)
+        if leading == 1 { return (relativeRoot ?? base.root, Array(parts.dropFirst(0))) }
+        return (base.root, base.components + parts)
     }
-
     private static func join(_ root: String, _ components: [String]) -> String {
-        root + "\\" + components.joined(separator: "\\")
+        guard !components.isEmpty else { return root }
+        return root + (root.last.map { separators.contains($0) } == true ? "" : "\\") + components.joined(separator: "\\")
     }
-
-    // Windows reports no alternative spelling of an existing prefix, so it is already canonical.
-    private static func canonicalExisting(_ path: String) -> String { path }
+    private static func typedEntry(_ path: String) throws -> Entry? {
+        let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
+        guard attributes != INVALID_FILE_ATTRIBUTES else {
+            let code = GetLastError()
+            if code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND { return nil }
+            throw winError(code, path)
+        }
+        if attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            var data = WIN32_FIND_DATAW()
+            let handle = path.withCString(encodedAs: UTF16.self) { FindFirstFileW($0, &data) }
+            guard handle != INVALID_HANDLE_VALUE else { throw winError(GetLastError(), path) }
+            FindClose(handle)
+            if data.dwReserved0 == IO_REPARSE_TAG_SYMLINK || data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT {
+                return .link(try FileManager.default.destinationOfSymbolicLink(atPath: path))
+            }
+            return .other
+        }
+        return attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 ? .directory : .regular
+    }
+    private static func winError<Code: BinaryInteger>(_ code: Code, _ path: String) -> NSError {
+        NSError(domain: "NSWin32ErrorDomain", code: Int(code), userInfo: [NSFilePathErrorKey: path])
+    }
+    private static func pathError(_ path: String) -> NSError { winError(ERROR_DIRECTORY, path) }
     #else
     private static let separators: Set<Character> = ["/"]
-
+    private static func isRootSpecifier(_ path: String) -> Bool { path.hasPrefix("/") }
     private static func isAbsolute(_ path: String) -> Bool { path.hasPrefix("/") }
-
-    private static func parse(_ path: String) -> (root: String, components: [String]) {
-        let components = URL(fileURLWithPath: path, isDirectory: true).pathComponents
-        return (components[0], Array(components.dropFirst()))
+    private static func parse(_ path: String, relativeRoot: String? = nil) throws -> (root: String, components: [String]) {
+        let current = path.hasPrefix("/") ? [] : FileManager.default.currentDirectoryPath.split(separator: "/").map(String.init)
+        return ("/", current + path.split(separator: "/").map(String.init))
     }
-
     private static func join(_ root: String, _ components: [String]) -> String {
-        root + components.joined(separator: "/")
+        components.isEmpty ? root : root + components.joined(separator: "/")
     }
-
-    // The existing prefix is already free of links and `..`; Foundation's pass over it only fixes the platform's
-    // spelling of the root (Darwin reports `/var`, not `/private/var`), so every caller names a directory one way.
-    private static func canonicalExisting(_ path: String) -> String {
-        URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().path
+    private static func typedEntry(_ path: String) throws -> Entry? {
+        var info = stat()
+        let result = path.withCString { lstat($0, &info) }
+        guard result == 0 else {
+            let code = errno
+            if code == ENOENT { return nil }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: path])
+        }
+        let type = info.st_mode & mode_t(S_IFMT)
+        if type == mode_t(S_IFLNK) { return .link(try FileManager.default.destinationOfSymbolicLink(atPath: path)) }
+        if type == mode_t(S_IFDIR) { return .directory }
+        if type == mode_t(S_IFREG) { return .regular }
+        return .other
     }
+    private static func pathError(_ path: String) -> NSError { NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTDIR), userInfo: [NSFilePathErrorKey: path]) }
     #endif
 }

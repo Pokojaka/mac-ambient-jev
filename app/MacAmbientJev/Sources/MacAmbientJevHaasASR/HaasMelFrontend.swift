@@ -1,4 +1,5 @@
 import Foundation
+import MacAmbientJevCore
 
 struct HaasMelFeatures: Equatable {
     /// 128 bin-major rows of `paddedFrames` values; frames after `validFrames` are zero.
@@ -8,7 +9,7 @@ struct HaasMelFeatures: Equatable {
 }
 
 enum HaasMelFrontend {
-    static let sampleRate = 16_000
+    static let sampleRate = Int(CanonicalAudio.sampleRate)
     static let fftSize = 512
     static let windowLength = 400
     static let hop = 160
