@@ -802,6 +802,124 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
+    @Test(arguments: [ProcessingMetadata.State.paused, .failed])
+    func sessionsThatCannotExportSkipTheDestinationProbe(state: ProcessingMetadata.State) async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        try await saveStatus(at: recorded.folder, state: state, reason: state == .failed ? "ASR failed" : nil)
+        let invalidDestination = root.appending(path: "export-destination-file")
+        try Data([0x01]).write(to: invalidDestination)
+        try await harness.replaceSettings(
+            try engineTestSettings(exportPath: invalidDestination.path), expectedRevision: 1
+        )
+
+        let summary = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+
+        #expect(summary.exportDisabledReason == "処理が完了していないため書き出せません")
+        #expect(summary.error == nil)
+        #expect(summary.exportPath == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func corruptedTranscriptSkipsTheDestinationProbe() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        try Data("{not-json}\n".utf8).write(to: SessionLayout(sessionURL: recorded.folder).eventsURL)
+        let invalidDestination = root.appending(path: "export-destination-file")
+        try Data([0x01]).write(to: invalidDestination)
+        try await harness.replaceSettings(
+            try engineTestSettings(exportPath: invalidDestination.path), expectedRevision: 1
+        )
+
+        let summary = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+
+        #expect(summary.exportDisabledReason == "文字起こしデータが破損しているため書き出せません")
+        #expect(summary.error == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+#if !os(Windows)
+    @Test func destinationIdentityAppliesDotDotAfterExpandingASymlink() throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let realParent = root.appending(path: "real", directoryHint: .isDirectory)
+        let realSub = realParent.appending(path: "sub", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: realSub, withIntermediateDirectories: true)
+        let link = root.appending(path: "link", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realSub)
+
+        let viaLink = link.path + "/../missing"
+        #expect(try ExportDestinationIdentity.isSame(viaLink, realParent.appending(path: "missing").path))
+        #expect(try !ExportDestinationIdentity.isSame(viaLink, root.appending(path: "missing").path))
+    }
+
+    @Test func destinationIdentityExpandsADanglingSymlink() throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let realParent = root.appending(path: "real", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: realParent, withIntermediateDirectories: true)
+        let realTarget = realParent.appending(path: "dest", directoryHint: .isDirectory)
+        let link = root.appending(path: "dest-link", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realTarget)
+
+        #expect(try ExportDestinationIdentity.isSame(link.path, realTarget.path))
+        #expect(try ExportDestinationIdentity.isSame(link.path + "/nested", realTarget.path + "/nested"))
+    }
+
+    @Test func exportThroughDotDotOverASymlinkIsNotCachedForAnUnrelatedConfiguredDestination() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let realParent = root.appending(path: "real", directoryHint: .isDirectory)
+        let realSub = realParent.appending(path: "sub", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: realSub, withIntermediateDirectories: true)
+        let link = root.appending(path: "link", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realSub)
+        let unrelated = root.appending(path: "missing", directoryHint: .isDirectory)
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+        try await harness.replaceSettings(try engineTestSettings(exportPath: unrelated.path), expectedRevision: 1)
+
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: link.path + "/../missing")
+        _ = try await harness.call("session.export", payload: String(decoding: try JSONEncoder().encode(payload), as: UTF8.self))
+
+        let folderName = recorded.folder.lastPathComponent
+        #expect(FileManager.default.fileExists(atPath: realParent.appending(path: "missing/\(folderName)").path))
+        #expect(!FileManager.default.fileExists(atPath: unrelated.appending(path: folderName).path))
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+        #expect(try await inspect(harness, folderID: folderName).exportPath == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func summaryProbesTheDestinationTheExporterWritesTo() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let realParent = root.appending(path: "real", directoryHint: .isDirectory)
+        let realSub = realParent.appending(path: "sub", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: realSub, withIntermediateDirectories: true)
+        let link = root.appending(path: "link", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realSub)
+        let configured = link.path + "/../missing"
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: configured), expectedRevision: 1)
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: configured)
+        _ = try await harness.call("session.export", payload: String(decoding: try JSONEncoder().encode(payload), as: UTF8.self))
+        harness.app.core.savedSessionOperations.resetExportDestination()
+
+        let summary = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+
+        let exportPath = try #require(summary.exportPath)
+        #expect(URL(fileURLWithPath: exportPath).deletingLastPathComponent().resolvingSymlinksInPath().path
+            == realParent.appending(path: "missing").resolvingSymlinksInPath().path)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+    #endif
+
     @Test func settingsDestinationChangesInvalidateCachedExportProbes() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1561,7 +1679,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         )
         try FileManager.default.createSymbolicLink(at: parentLink, withDestinationURL: parentReal)
         let configured = parentLink.path + parentSuffix + "/dest/nested"
-        #expect(ExportDestinationIdentity.isSame(configured, realDestination.path))
+        #expect(try ExportDestinationIdentity.isSame(configured, realDestination.path))
         let harness = try await failingExportHarness(root, exportPath: configured)
         let recorded = try await recordAndProcess(in: harness)
         let sessionID = try #require(UUID(uuidString: recorded.id))

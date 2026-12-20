@@ -95,6 +95,11 @@ public struct SavedSessionOperations: Sendable {
         exportWrites = exportWrites.mapValues { .discarded($0.attempt) }
     }
 
+    /// Drops the cached results of finished exports and probes; running writes stay tracked.
+    public mutating func clearExportResults() {
+        exportResults.removeAll()
+    }
+
     public mutating func forgetExport(sessionID: UUID) {
         exportResults[sessionID] = nil
         if let write = exportWrites[sessionID] {

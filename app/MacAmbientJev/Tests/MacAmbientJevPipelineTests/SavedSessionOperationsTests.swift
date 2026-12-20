@@ -118,6 +118,27 @@ func resettingExportDestinationClearsExportStates() {
     #expect(operations.exports.isEmpty)
 }
 
+@Test
+func clearingExportResultsKeepsRunningWritesTracked() {
+    var operations = SavedSessionOperations()
+    let finished = makeSavedSession()
+    let running = makeSavedSession()
+    guard case .ready(let finishedAttempt) = operations.beginExport(
+        finished, isMaintainingStorage: false, cacheable: true
+    ), case .ready(let runningAttempt) = operations.beginExport(
+        running, isMaintainingStorage: false, cacheable: true
+    ) else { Issue.record("expected exports to start"); return }
+    operations.completeExport(finishedAttempt, result: SessionExportResult(folder: URL(fileURLWithPath: "/exports/a"), warning: nil))
+
+    operations.clearExportResults()
+
+    #expect(operations.exports[finished.sessionID] == nil)
+    #expect(operations.exports[running.sessionID] == .exporting)
+    let didFinish = operations.completeExport(runningAttempt, result: SessionExportResult(folder: URL(fileURLWithPath: "/exports/b"), warning: nil))
+    #expect(didFinish)
+    #expect(operations.exports[running.sessionID] != nil)
+}
+
 @Test(arguments: [false, true])
 func resettingExportDestinationKeepsTheWriteBusyAndDiscardsItsResult(failed: Bool) {
     var operations = SavedSessionOperations()

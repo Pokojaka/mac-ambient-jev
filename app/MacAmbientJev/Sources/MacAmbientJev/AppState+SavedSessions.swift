@@ -329,7 +329,11 @@ extension AppState {
     ) async throws -> T {
         defer {
             let path = exportDestination.path
-            if exportDirectoryPath != path { exportDirectoryPath = path }
+            if exportDirectoryPath != path {
+                exportDirectoryPath = path
+                savedSessionOperations.clearExportResults()
+                exportProbeFailures.removeAll()
+            }
         }
         return try await exportDestination.withAccess(snapshot, body)
     }
