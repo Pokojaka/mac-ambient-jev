@@ -30,9 +30,9 @@ def fetch() -> Path:
             repository, (models / file["name"]).parent
         )
         url = f"https://huggingface.co/{entry['repository']}/resolve/{entry['commit']}/{file['name']}"
-        downloaded = pinned_download.download_verified(url, file["sha256"], parent / Path(file["name"]).name)
-        if downloaded.stat().st_size != file["byteCount"]:
-            raise ValueError(f"サイズが一致しません: {downloaded}")
+        pinned_download.download_verified(
+            url, file["byteCount"], file["sha256"], parent / Path(file["name"]).name
+        )
     return root
 
 

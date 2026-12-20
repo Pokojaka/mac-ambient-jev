@@ -93,13 +93,13 @@ class DownloadVerifiedPathTests(unittest.TestCase):
 
     def test_rejects_relative_destination(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "絶対パス"):
-            pinned_download.download_verified("https://example.invalid/model", "unused", Path("model.bin"))
+            pinned_download.download_verified("https://example.invalid/model", 0, "unused", Path("model.bin"))
 
     def test_rejects_directory_destination(self) -> None:
         self.destination.mkdir()
         with mock.patch.object(pinned_download.urllib.request, "urlopen") as download:
             with self.assertRaisesRegex(RuntimeError, "通常ファイル"):
-                pinned_download.download_verified("https://example.invalid/model", "unused", self.destination)
+                pinned_download.download_verified("https://example.invalid/model", 0, "unused", self.destination)
         download.assert_not_called()
 
     def test_rejects_in_root_and_dangling_file_symlinks(self) -> None:
@@ -108,7 +108,7 @@ class DownloadVerifiedPathTests(unittest.TestCase):
         self.make_symlink(self.destination, target, False)
         with mock.patch.object(pinned_download.urllib.request, "urlopen") as download:
             with self.assertRaisesRegex(RuntimeError, "通常ファイル"):
-                pinned_download.download_verified("https://example.invalid/model", "unused", self.destination)
+                pinned_download.download_verified("https://example.invalid/model", 0, "unused", self.destination)
         download.assert_not_called()
         self.assertEqual(target.read_bytes(), b"keep")
 
@@ -116,7 +116,7 @@ class DownloadVerifiedPathTests(unittest.TestCase):
         self.make_symlink(self.destination, self.root / "missing-target.bin", False)
         with mock.patch.object(pinned_download.urllib.request, "urlopen") as download:
             with self.assertRaisesRegex(RuntimeError, "通常ファイル"):
-                pinned_download.download_verified("https://example.invalid/model", "unused", self.destination)
+                pinned_download.download_verified("https://example.invalid/model", 0, "unused", self.destination)
         download.assert_not_called()
 
     def test_publication_failure_cleans_temporary_file_and_preserves_exception(self) -> None:
@@ -129,7 +129,7 @@ class DownloadVerifiedPathTests(unittest.TestCase):
             return_value=contextlib.closing(io.BytesIO(payload)),
         ), mock.patch.object(pinned_download.os, "replace", side_effect=failure):
             with self.assertRaises(OSError) as raised:
-                pinned_download.download_verified("https://example.invalid/model", expected, self.destination)
+                pinned_download.download_verified("https://example.invalid/model", len(payload), expected, self.destination)
 
         self.assertIs(raised.exception, failure)
         self.assertFalse(self.destination.exists())
@@ -155,7 +155,7 @@ class DownloadVerifiedPathTests(unittest.TestCase):
             "urlopen",
             return_value=contextlib.closing(io.BytesIO(payload)),
         ), mock.patch.object(pinned_download.os, "replace", side_effect=verify_and_replace):
-            result = pinned_download.download_verified("https://example.invalid/model", expected, self.destination)
+            result = pinned_download.download_verified("https://example.invalid/model", len(payload), expected, self.destination)
 
         self.assertEqual(result, self.destination)
         self.assertEqual(len(replace_calls), 1)

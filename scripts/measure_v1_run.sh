@@ -63,7 +63,7 @@ set -e
 finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 python3 - "$repo" "$run_dir" "$id" "$run_id" "$audio" "$resume" "$root" "$output" "$started" "$finished" "$exit_code" "$available_bytes" "${args[@]}" <<'PY'
-import datetime, hashlib, json, pathlib, platform, re, statistics, subprocess, sys, shutil, unicodedata, uuid
+import datetime, hashlib, json, math, pathlib, platform, re, statistics, subprocess, sys, shutil, unicodedata, uuid
 repo, folder, recording, run, audio, resume, root, output, started, finished, exit_code, disk_before, *args = sys.argv[1:]
 folder = pathlib.Path(folder)
 def command(*argv):
@@ -91,7 +91,8 @@ asr_keys = ('modelLoadSeconds', 'asrCallSeconds', 'processedAudioSeconds', 'paci
             'pacingWaitCount', 'initialPendingCount', 'maximumPendingCount', 'oldestPendingAgeSeconds')
 if 'asr' in metric:
     asr = metric['asr']
-    missing = [k for k in asr_keys if not isinstance(asr.get(k), (int, float))]
+    if not isinstance(asr, dict): fail(f'engine-metrics.json asr must be an object: {asr!r}')
+    missing = [k for k in asr_keys if isinstance(asr.get(k), bool) or not isinstance(asr.get(k), (int, float)) or not math.isfinite(asr[k])]
     if missing: fail(f'engine-metrics.json asr lacks {", ".join(missing)}')
 else:
     asr = None
@@ -234,9 +235,10 @@ else:
     reason['recording_duration_seconds'] = 'the session has no single original audio file'
 event_lines = []
 if events and events.exists():
-    try: event_lines = [json.loads(line) for line in events.read_text().splitlines() if line.strip()]
-    except ValueError as error: reason['event_log'] = str(error)
-    if any(type(event.get('schema_version')) is not int or event['schema_version'] != 4 for event in event_lines):
+    def reject_constant(name): raise ValueError(f'non-finite JSON constant {name}')
+    try: event_lines = [json.loads(line, parse_constant=reject_constant) for line in events.read_text().splitlines() if line.strip()]
+    except (OSError, ValueError) as error: fail(f'{events.name} is unreadable: {error}')
+    if any(not isinstance(event, dict) or type(event.get('schema_version')) is not int or event['schema_version'] != 4 for event in event_lines):
         fail('events.jsonl requires schema_version 4')
 else:
     reason['event_log'] = 'no session event log was found'

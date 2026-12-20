@@ -39,7 +39,7 @@ class FetchTests(unittest.TestCase):
     def fetch_fixture(self) -> Path:
         with mock.patch.object(fetcher, "__file__", self.script_path), mock.patch.object(
             fetcher, "SHA256", self.expected
-        ):
+        ), mock.patch.object(fetcher, "BYTES", len(self.payload)):
             return fetcher.fetch()
 
     def test_downloads_pinned_model_to_repository_cache(self) -> None:
@@ -77,14 +77,15 @@ class FetchTests(unittest.TestCase):
 
     def test_existing_hash_mismatch_fails_without_download(self) -> None:
         self.destination.parent.mkdir(parents=True)
-        self.destination.write_bytes(b"corrupt existing model")
+        corrupt = b"x" * len(self.payload)
+        self.destination.write_bytes(corrupt)
 
         with mock.patch.object(fetcher.pinned_download.urllib.request, "urlopen") as download:
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 self.fetch_fixture()
 
         download.assert_not_called()
-        self.assertEqual(self.destination.read_bytes(), b"corrupt existing model")
+        self.assertEqual(self.destination.read_bytes(), corrupt)
 
     def test_downloaded_hash_mismatch_is_not_published_and_temp_is_removed(self) -> None:
         wrong_sha256 = hashlib.sha256(b"different model").hexdigest()
@@ -94,7 +95,7 @@ class FetchTests(unittest.TestCase):
             return_value=contextlib.closing(io.BytesIO(self.payload)),
         ), mock.patch.object(fetcher, "__file__", self.script_path), mock.patch.object(
             fetcher, "SHA256", wrong_sha256
-        ):
+        ), mock.patch.object(fetcher, "BYTES", len(self.payload)):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 fetcher.fetch()
 
