@@ -112,6 +112,23 @@ func reprocessIsRefusedWhileManualExportIsInProgress() async throws {
 }
 
 @MainActor
+@Test func beginningAnExportClearsTheStaleProbeFailureEvenWhenTheWriteIsCancelled() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, _) = try makeState(root: root)
+    let session = exportableSession(status: .complete)
+    state.savedSessionOperations.replaceSessions([.readable(session)])
+    state.exportProbeFailures[session.sessionID] = "書き出し先を確認できません: stale"
+
+    let export = Task { await state.export(session) }
+    export.cancel()
+    await export.value
+
+    #expect(state.exportProbeFailures[session.sessionID] == nil)
+    #expect(state.sessionExports[session.sessionID] == nil)
+}
+
+@MainActor
 @Test func beginningADecisionRetryForgetsTheSessionsExportState() async throws {
     let root = tempRoot()
     defer { try? FileManager.default.removeItem(at: root) }

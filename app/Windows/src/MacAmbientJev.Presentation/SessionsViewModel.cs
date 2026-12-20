@@ -32,7 +32,7 @@ public sealed class SessionsViewModel : ScreenViewModel
     public bool CanSelectSession => ShellStore.CanUseSavedSelection(Context.Store.State);
     public bool IsBusy => Snapshot.IsPending(EngineCommandName.SessionList) || Snapshot.IsPending(EngineCommandName.SessionInspect) || Snapshot.IsPending(EngineCommandName.SessionReprocess) || Snapshot.IsPending(EngineCommandName.SessionRetryDecisions) || Snapshot.IsPending(EngineCommandName.SessionExport);
     public string? EngineFailureText => Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason : null;
-    public string? ModelPreparationFailureText => Snapshot is { Phase: ShellPhase.Running, Engine.Presentation.PreparationPhase: EnginePreparationPhase.Failed } ? ModelPreparationFailureReason : null;
+    public string? ModelPreparationFailureText => ModelPreparationFailureReasonFor(Snapshot);
     public string? SelectionDisabledReason => SelectionDisabledReasonFor(Snapshot);
     public string? SelectionReasonBarText => EngineFailureText is not null ? null : SelectionDisabledReason;
     public string? ReprocessDisabledReason => ActionDisabledReasonFor(Snapshot, true);
@@ -56,9 +56,13 @@ public sealed class SessionsViewModel : ScreenViewModel
     private static EngineSessionSummary? SelectedInspection(ShellState state) =>
         state.SessionInspection is { } inspection && inspection.FolderID == state.SelectedFolderID ? inspection : null;
 
+    private static string? ModelPreparationFailureReasonFor(ShellState state) =>
+        state is { Phase: ShellPhase.Running, Engine.Presentation.PreparationPhase: EnginePreparationPhase.Failed } ? ModelPreparationFailureReason : null;
+
     private static string? ActionDisabledReasonFor(ShellState state, bool reprocess)
     {
         if (state.Phase != ShellPhase.Running) return SelectionDisabledReasonFor(state);
+        if (ModelPreparationFailureReasonFor(state) is { } preparationFailure) return preparationFailure;
         var inspection = SelectedInspection(state);
         if (inspection is null) return SelectionDisabledReasonFor(state) ?? "操作する録音を選択してください。";
         return (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason) ?? SelectionDisabledReasonFor(state);
@@ -117,7 +121,7 @@ public sealed class SessionsViewModel : ScreenViewModel
         if (parameter is not null) return false;
         var state = Context.Store.State;
         var inspection = state.SessionInspection;
-        if (state.Engine?.Presentation.PreparationPhase == EnginePreparationPhase.Failed) return false;
+        if (ModelPreparationFailureReasonFor(state) is not null) return false;
         return ShellStore.CanUseSavedSelection(state) && state.SelectedFolderID is { } folderID &&
             inspection is { SessionID: not null } && inspection.FolderID == folderID &&
             (reprocess ? inspection.ReprocessDisabledReason : inspection.RetryDecisionsDisabledReason) is null;

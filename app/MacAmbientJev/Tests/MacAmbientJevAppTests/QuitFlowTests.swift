@@ -35,6 +35,10 @@ private final class FakeQuitEnvironment: QuitFlowEnvironment {
         events.append("failure:\(message)")
         return failureAnswer
     }
+
+    func resumeAfterCancelledQuit() {
+        events.append("resume")
+    }
 }
 
 @Test(arguments: [
@@ -88,7 +92,9 @@ func failedStopNeedsASecondConfirmation() async {
         environment.stopError = QuitStopError.recordingNotSaved("disk full")
         environment.failureAnswer = answer
         #expect(await QuitFlow(environment: environment).shouldTerminate() == answer)
-        #expect(environment.events.last == "failure:\(QuitStopError.recordingNotSaved("disk full").localizedDescription)")
+        let failure = "failure:\(QuitStopError.recordingNotSaved("disk full").localizedDescription)"
+        #expect(environment.events.last == (answer ? failure : "resume"))
+        #expect(environment.events.contains(failure))
     }
 }
 
@@ -154,6 +160,88 @@ func stopForQuitSavesTheRecording() async throws {
     #expect(engine.events == ["start", "stop"])
     #expect(state.recordingPhase == .idle)
     #expect(state.processingQueue.summaries.contains { $0.sessionID == sessionID })
+}
+
+@MainActor
+@Test("quit pauses admission before the recording stops and hands the recording off without running it", .timeLimit(.minutes(10)))
+func stopForQuitPausesBeforeStoppingTheRecording() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    var startedSessionID: UUID?
+    let engine = FakeAppCaptureEngine()
+    engine.onStart = { startedSessionID = $0 }
+    engine.stopResult = cleanStopResult(testCheckpoint())
+    let state = AppState(
+        paths: paths, captureEngine: engine, microphoneAccess: { true }, pausesProcessing: false,
+        userDefaults: defaults, engines: productionEngines(paths: paths), modelProvisioning: ReadyModelProvisioning(),
+        makeLiveVADSession: idleLiveVADFactory(), thermalMonitor: TestThermalMonitor(.nominal),
+        liveTranscriptionSleep: { try await Task.sleep(for: $0) }
+    )
+    await state.startRecording()
+    let sessionID = try #require(startedSessionID)
+    var pausedWhenCaptureStopped = false
+    engine.onStop = { pausedWhenCaptureStopped = state.isStoppingForQuit && state.pausesProcessing }
+
+    try await state.stopForQuit()
+
+    #expect(pausedWhenCaptureStopped)
+    #expect(!state.processingCoordinator.isDraining)
+    #expect(state.processingQueue.summaries.contains { $0.sessionID == sessionID })
+}
+
+@MainActor
+@Test("no export starts once the quit is confirmed, even while an import is still ending", .timeLimit(.minutes(10)))
+func stopForQuitRefusesNewExportsWhileWaitingForAnImport() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let state = makeQuitState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults)
+    let session = SavedSession(
+        sessionID: UUID(), sessionURL: URL(fileURLWithPath: "/sessions/s"), createdAt: .distantPast,
+        source: .imported(originalFilename: "s.wav"), duration: .seconds(1),
+        audio: .available(.importedOriginal(URL(fileURLWithPath: "/sessions/s/a.wav"), timeline: nil)),
+        hasTranscriptRows: true, processingStatus: .complete
+    )
+    state.savedSessionOperations.replaceSessions([.readable(session)])
+    state.recording.beginImport()
+    let quit = Task { @MainActor in try await state.stopForQuit() }
+    await Task.yield()
+    #expect(state.isStoppingForQuit)
+
+    await state.export(session)
+
+    #expect(state.savedSessionOperations.exportState(sessionID: session.sessionID) == nil)
+    state.recording.finish()
+    try await quit.value
+}
+
+@MainActor
+@Test("cancelling the quit after a failed stop resumes admission and processing", .timeLimit(.minutes(10)))
+func resumeAfterCancelledQuitRestoresNormalOperation() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let engine = FakeAppCaptureEngine()
+    engine.stopError = AudioCaptureStopFailure()
+    let state = AppState(
+        paths: paths, captureEngine: engine, microphoneAccess: { true }, pausesProcessing: false,
+        userDefaults: defaults, engines: productionEngines(paths: paths), modelProvisioning: ReadyModelProvisioning(),
+        makeLiveVADSession: idleLiveVADFactory(), thermalMonitor: TestThermalMonitor(.nominal),
+        liveTranscriptionSleep: { try await Task.sleep(for: $0) }
+    )
+    await state.startRecording()
+    await #expect(throws: QuitStopError.self) { try await state.stopForQuit() }
+    #expect(state.isStoppingForQuit)
+    #expect(state.pausesProcessing)
+
+    state.resumeAfterCancelledQuit()
+
+    #expect(!state.isStoppingForQuit)
+    #expect(!state.pausesProcessing)
 }
 
 @MainActor

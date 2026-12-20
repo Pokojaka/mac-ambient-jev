@@ -799,4 +799,50 @@ public sealed partial class ShellStoreTests
 
         Assert.Equal("インポート録音", store.State.Transcript.DisplayName);
     }
+
+    [Fact]
+    public async Task PreparationFailureGivesActionDisabledReasonEvenWhenAutoInspectFails()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher();
+        using var context = new ShellUiContext(store, dispatcher, clock);
+        var vm = new SessionsViewModel(context, new TestFolderRevealer());
+
+        var initialSummary = WithoutTranscript(Readable("folder-1", "session-1", true, true, "完了"));
+        engine.AutoResponse = command => command switch
+        {
+            EngineCommand.SessionInspect => new EngineResult.SessionInspect(initialSummary),
+            _ => throw new NotSupportedException($"Unexpected command: {command.Name}.")
+        };
+        Assert.True(await store.SelectSavedSessionAsync(initialSummary));
+        await RenderAsync(dispatcher, clock);
+        Assert.True(vm.Reprocess.CanExecute(null));
+        Assert.True(vm.RetryDecisions.CanExecute(null));
+
+        engine.AutoResponse = null;
+        var current = store.State.Engine!;
+        var failed = current with
+        {
+            Revision = new EngineID(current.Revision.Value + 1),
+            Presentation = current.Presentation with
+            {
+                PreparationPhase = EnginePreparationPhase.Failed,
+                PreparationStatusText = "準備できませんでした"
+            }
+        };
+        engine.EmitBatch(new EngineOutput(1, failed.Revision, null, new EngineEvent.State(failed)));
+        var inspectRequest = await engine.NextRequestAsync();
+        Assert.IsType<EngineCommand.SessionInspect>(inspectRequest.Command);
+        inspectRequest.Reject(Failure(EngineErrorCode.Filesystem, "一時的な読取失敗", EngineRecoveryAction.Retry));
+        await ChangedTo(store, state => state.Engine?.Revision == failed.Revision && state.LastError?.Message == "一時的な読取失敗");
+        await RenderAsync(dispatcher, clock);
+
+        Assert.False(vm.Reprocess.CanExecute(null));
+        Assert.False(vm.RetryDecisions.CanExecute(null));
+        Assert.Equal(vm.ModelPreparationFailureText, vm.ReprocessDisabledReason);
+        Assert.Equal(vm.ModelPreparationFailureText, vm.RetryDecisionsDisabledReason);
+        Assert.NotNull(vm.ModelPreparationFailureText);
+    }
 }
