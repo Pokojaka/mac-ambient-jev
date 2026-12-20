@@ -121,7 +121,7 @@ swift run --package-path app/MacAmbientJev MacAmbientJevProcessRecording \
 
 `--inspect-session` は読み取り専用で、JSON に `action`（`process`、`recoverDecisionRun`、`retryContentPriority`、`none`、`unrecoverable`）と `maintenance`（`compactRecording`、`removeTransients`、`null`）を出します。音声欠損は `unrecoverable`、その他の読取不整合はエラーになります。`--resume-session` は先に保存整理（`maintenance`）を実行し、もう一度調べた結果の `action` に従います。`process`（録音・読み込み）は再開します。CLI の `ContentPriorityAccess.disabled` は Core ML tagger による判定を無効にし、必須のローカル2段階だけを実行するため、`recoverDecisionRun` と `retryContentPriority` は判定せず公開済みの結果を書き出します。通常処理・再開とも `--low-heat` で ASR 区間の間に 2 秒の待機を入れられます。
 
-ID は manifest の完全 UUID から実フォルダー URL に解決します。不在・複数一致・フォルダー名の不整合はエラーで、`none` は存在する正常セッションの action がない場合に限ります。resume は実行時に実フォルダーを解決して出力先を検査し、symlink と大文字小文字の違いを考慮してセッション内部への出力を production engine の処理前に拒否します。
+ID は manifest の完全 UUID から実フォルダー URL に解決します。不在・複数一致・フォルダー名の不整合はエラーで、`none` は存在する正常セッションの action がない場合に限ります。resume は実行時に実フォルダーを解決して出力先を検査し、出力先のパスを先頭から 1 要素ずつ解決して（symlink はその場で辿り、`..` は解決済みの親へ戻す。symlink を辿る前に `..` を文字列として畳まない）、大文字小文字の違いも考慮してセッション内部への出力を production engine の処理前に拒否します。
 
 ## ASR 区間
 

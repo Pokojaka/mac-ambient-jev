@@ -179,39 +179,42 @@ public struct SessionFileProcessingService: Sendable {
         return sessionURL
     }
 
-    /// Resolves symlinks through the deepest existing ancestor and appends the components that do not exist
-    /// yet, so a not-yet-created path cannot hide a symlink. A dangling symlink is followed to its target.
+    /// Resolves the path one component at a time: a symlink is replaced by its target where it appears,
+    /// and `..` removes the already-resolved parent, never a component that a later symlink would replace.
+    /// Components that do not exist yet are appended as they are, so a not-yet-created path cannot hide
+    /// a symlink. A dangling symlink is followed to its target.
     private static func resolvedPathComponents(_ url: URL) throws -> [String] {
         let fileManager = FileManager.default
-        var pending = url.standardizedFileURL
-        for _ in 0..<40 {
-            var ancestor = pending
-            var missing: [String] = []
-            while (try? fileManager.attributesOfItem(atPath: ancestor.path)) == nil {
-                let parent = ancestor.deletingLastPathComponent()
-                guard parent.path != ancestor.path else { break }
-                missing.append(ancestor.lastPathComponent)
-                ancestor = parent
+        var pending = Array(url.pathComponents.dropFirst())
+        var resolved: [String] = []
+        var hops = 0
+        while !pending.isEmpty {
+            let component = pending.removeFirst()
+            switch component {
+            case ".":
+                continue
+            case "..":
+                if !resolved.isEmpty { resolved.removeLast() }
+                continue
+            default:
+                break
             }
-            let resolved = ancestor.resolvingSymlinksInPath().standardizedFileURL
-            let isDanglingLink = (try? fileManager.attributesOfItem(atPath: resolved.path))?[.type] as? FileAttributeType
-                == .typeSymbolicLink
-            var next = resolved
-            if isDanglingLink {
-                let destination = try fileManager.destinationOfSymbolicLink(atPath: resolved.path)
-                next = URL(
-                    fileURLWithPath: destination,
-                    relativeTo: resolved.deletingLastPathComponent()
-                ).standardizedFileURL
+            let candidate = "/" + (resolved + [component]).joined(separator: "/")
+            let type = (try? fileManager.attributesOfItem(atPath: candidate))?[.type] as? FileAttributeType
+            guard type == .typeSymbolicLink else {
+                resolved.append(component)
+                continue
             }
-            for component in missing.reversed() { next.appendPathComponent(component) }
-            next = next.standardizedFileURL
-            if !isDanglingLink {
-                return next.pathComponents.map { $0.lowercased() }
+            hops += 1
+            guard hops <= 40 else {
+                throw SessionFileProcessingError.invalidOutput("too many symbolic links resolving \(url.path)")
             }
-            pending = next
+            let destination = try fileManager.destinationOfSymbolicLink(atPath: candidate)
+            let destinationComponents = (destination as NSString).pathComponents
+            if destination.hasPrefix("/") { resolved = [] }
+            pending = destinationComponents.filter { $0 != "/" } + pending
         }
-        throw SessionFileProcessingError.invalidOutput("too many symbolic links resolving \(url.path)")
+        return resolved.map { $0.lowercased() }
     }
 
     public func importFile(
