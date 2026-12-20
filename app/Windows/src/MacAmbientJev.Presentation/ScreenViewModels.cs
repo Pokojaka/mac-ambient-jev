@@ -23,7 +23,8 @@ public sealed partial class LiveViewModel : ScreenViewModel
             new EngineCommand.RecordingStart(CreateRecordingStartPayload())));
         StopRecording = Command(CanStopRecording, _ =>
         {
-            var recording = Context.Store.State.Engine?.Recording ?? throw new InvalidOperationException("There is no authoritative recording session to stop.");
+            // The recording can end between CanExecute and here. That is a legitimate race, so do nothing.
+            if (!CanStopRecording(null) || Context.Store.State.Engine?.Recording is not { } recording) return Task.CompletedTask;
             return Context.Store.ExecuteAsync(new EngineCommand.RecordingStop(new EngineSessionPayload(recording.SessionID)));
         });
         ToggleRecording = Command(_ => StartRecording.CanExecute(null) || StopRecording.CanExecute(null),
@@ -137,19 +138,14 @@ public sealed partial class LiveViewModel : ScreenViewModel
     public string RecordingToggleLabel => IsRecordingToggleStop ? StopLabel : StartLabel;
     private const string StartLabel = "録音を開始"; private const string StopLabel = "録音を停止";
     public string ImportLabel => "音声ファイルを読み込む";
-    public string? ImportDisabledReason
-    {
-        get
-        {
-            var state = Snapshot;
-            return state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
-                state.Phase != ShellPhase.Running ? "エンジンの起動後に音声ファイルを読み込めます。" :
-                state.Engine is null ? "エンジンの状態を確認してから音声ファイルを読み込んでください。" :
-                state.Engine.Recording is not null ? "録音中は音声ファイルを読み込めません。" :
-                state.IsPending(EngineCommandName.RecordingStart) || state.IsPending(EngineCommandName.RecordingStop) ? "録音の開始・停止中は音声ファイルを読み込めません。" :
-                state.IsPending(EngineCommandName.SessionImport) || ImportAudio.Execution is { IsCompleted: false } ? ImportInProgressText : null;
-        }
-    }
+    public string? ImportDisabledReason => ImportDisabledReasonFor(Snapshot);
+    private string? ImportDisabledReasonFor(ShellState state) =>
+        state.Phase == ShellPhase.EngineFailed ? ShellNotice.EngineStoppedReason :
+        state.Phase != ShellPhase.Running ? "エンジンの起動後に音声ファイルを読み込めます。" :
+        state.Engine is null ? "エンジンの状態を確認してから音声ファイルを読み込んでください。" :
+        state.Engine.Recording is not null ? "録音中は音声ファイルを読み込めません。" :
+        state.IsPending(EngineCommandName.RecordingStart) || state.IsPending(EngineCommandName.RecordingStop) ? "録音の開始・停止中は音声ファイルを読み込めません。" :
+        state.IsPending(EngineCommandName.SessionImport) || ImportAudio.Execution is { IsCompleted: false } ? ImportInProgressText : null;
     public string ReturnToLatestLabel => "最新へ戻る"; public string ReadFromStartLabel => "最初から読む"; public string PreviousPageLabel => "前のページ"; public string NextPageLabel => "次のページ"; public string EmptyTitle => IsLoadingTranscript ? "文字起こしを読み込んでいます" : "文字起こしはまだありません";
     public string EmptyDescription => IsLoadingTranscript ? "しばらくお待ちください。" : Snapshot.Transcript.UnavailableReason ?? (Snapshot.Transcript.SessionID is null
         ? "録音を開始するか、音声ファイルを読み込むか、保存済み録音を選ぶとここに文字起こしが表示されます。"
@@ -195,7 +191,7 @@ public sealed partial class LiveViewModel : ScreenViewModel
         _ => throw new InvalidOperationException($"Unknown engine source: {source}.")
     };
 
-    private bool CanImportAudio(object? parameter) => parameter is IPathPicker && ImportDisabledReason is null;
+    private bool CanImportAudio(object? parameter) => parameter is IPathPicker && ImportDisabledReasonFor(Context.Store.State) is null;
 
     private async Task ImportAudioAsync(object? parameter)
     {

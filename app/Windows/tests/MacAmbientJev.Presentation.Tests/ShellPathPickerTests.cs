@@ -350,4 +350,38 @@ public sealed partial class ShellStoreTests
         Assert.Equal(ShellPhase.Running, store.State.Phase);
         Assert.Null(store.State.StoreFailure);
     }
+
+    [Fact]
+    public async Task ImportAudioCommandRejectsClickWhenRecordingStartedBeforeThrottledRefresh()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher();
+        using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context);
+        // Trigger an initial rendered refresh so the next store update falls inside the 100 ms throttle window.
+        context.RequestRefresh();
+        dispatcher.Run();
+
+        var picker = new TestPathPicker(@"C:\audio\sample.wav", null);
+        Assert.True(live.ImportAudio.CanExecute(picker));
+
+        // Recording starts inside the 100 ms UI throttle window (do NOT advance clock/render yet).
+        var current = store.State.Engine!;
+        EmitSessionState(engine, current with
+        {
+            Revision = new EngineID(current.Revision.Value + 1),
+            Screen = EngineScreen.Live,
+            Recording = new EngineRecordingState("rec-1", EngineSource.Microphone, new EngineDevice.Default(), EngineRecordingPhase.Recording)
+        });
+        await ChangedTo(store, state => state.Engine?.Recording?.SessionID == "rec-1");
+
+        // Expected: CanImportAudio checks live store state (like SessionsViewModel.CanExport), so it is false
+        // and does not open the file picker while recording is active.
+        Assert.False(live.ImportAudio.CanExecute(picker));
+        live.ImportAudio.Execute(picker);
+        if (live.ImportAudio.Execution is { } execution) await execution;
+        Assert.Equal(0, picker.AudioCalls);
+    }
 }

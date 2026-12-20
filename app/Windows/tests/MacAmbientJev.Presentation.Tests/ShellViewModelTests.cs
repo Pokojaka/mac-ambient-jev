@@ -684,4 +684,49 @@ public sealed partial class ShellStoreTests
             return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
         }
     }
+
+    [Fact]
+    public async Task StopRecordingRaceWithRecordingClearingDoesNotFailStore()
+    {
+        var engine = NewEngine();
+        var clock = new ManualClock();
+        await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher();
+        using var context = new ShellUiContext(store, dispatcher, clock);
+        var live = new LiveViewModel(context);
+        engine.AutoResponse = command => command switch
+        {
+            EngineCommand.RecordingStop => new EngineResult.RecordingStop(new EngineSessionPayload("rec-1")),
+            _ => new EngineResult.StateGet(store.State.Engine!)
+        };
+
+        var rev = store.State.Engine!.Revision.Value;
+        for (var i = 0; i < 300 && store.State.Phase == ShellPhase.Running; i++)
+        {
+            var recordingState = store.State.Engine! with
+            {
+                Revision = new EngineID(++rev),
+                Screen = EngineScreen.Live,
+                Recording = new EngineRecordingState("rec-1", EngineSource.Microphone, new EngineDevice.Default(), EngineRecordingPhase.Recording)
+            };
+            EmitSessionState(engine, recordingState);
+            await ChangedTo(store, state => state.Engine?.Revision == recordingState.Revision);
+
+            var clearedState = recordingState with
+            {
+                Revision = new EngineID(++rev),
+                Screen = EngineScreen.Idle,
+                Recording = null
+            };
+            // Race clearing Recording on the background reducer thread against StopRecording.ExecuteAsync.
+            var emitTask = Task.Run(() => EmitSessionState(engine, clearedState), TestContext.Current.CancellationToken);
+            live.StopRecording.Execute(null);
+            if (live.StopRecording.Execution is { } stopExec) await stopExec;
+            await emitTask;
+            await ChangedTo(store, state => state.Engine?.Revision == clearedState.Revision || state.Phase == ShellPhase.EngineFailed);
+        }
+
+        Assert.Null(store.State.StoreFailure);
+        Assert.Equal(ShellPhase.Running, store.State.Phase);
+    }
 }
