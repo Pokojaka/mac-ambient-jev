@@ -73,6 +73,35 @@ private actor PresentationDecisionProvider: DecisionProvider {
         return (started.sessionID, folder)
     }
 
+    @Test func explicitExportSucceedsWhenConfiguredDestinationCannotResolve() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let loop = root.appending(path: "loop", directoryHint: .isDirectory)
+        #if os(Windows)
+        let loopPath = loop.path.replacingOccurrences(of: "/", with: "\\")
+        #else
+        let loopPath = loop.path
+        #endif
+        try FileManager.default.createSymbolicLink(atPath: loopPath, withDestinationPath: loopPath)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: loopPath), expectedRevision: 1)
+
+        let destination = root.appending(path: "valid-export", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        guard case let .sessionExport(exported) = try await harness.call("session.export", payload: json) else {
+            Issue.record("session.export did not return a result")
+            return
+        }
+        let bundle = URL(fileURLWithPath: exported.destinationPath, isDirectory: true)
+        #expect(bundle.deletingLastPathComponent().path == (try ExportDestinationPath.resolve(destination.path)).path)
+        #expect(FileManager.default.fileExists(atPath: bundle.path))
+        #expect(harness.app.core.savedSessionOperations.exports[try #require(UUID(uuidString: recorded.id))] == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
     private func createSession(
         in harness: ApplicationHarness,
         source: SessionSource,
@@ -261,7 +290,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         let bundle = URL(fileURLWithPath: exported.destinationPath, isDirectory: true)
-        #expect(bundle.standardizedFileURL.path == destination.appending(path: recorded.folder.lastPathComponent).standardizedFileURL.path)
+        let expectedBundle = try ExportDestinationPath.resolve(destination.path).appending(path: recorded.folder.lastPathComponent)
+        #expect(bundle.standardizedFileURL.path == expectedBundle.standardizedFileURL.path)
         #expect(FileManager.default.fileExists(atPath: bundle.appending(path: "transcript.txt").path))
         #expect(FileManager.default.fileExists(atPath: bundle.appending(path: "audio.flac").path))
 
@@ -658,7 +688,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         await gate.release()
         let result = try await export.value
-        let oldBundle = destinationA.resolvingSymlinksInPath().appending(path: recorded.folder.lastPathComponent)
+        let oldBundle = try ExportDestinationPath.resolve(destinationA.path).appending(path: recorded.folder.lastPathComponent)
         #expect(result.destinationPath == oldBundle.path)
         #expect(FileManager.default.fileExists(atPath: oldBundle.appending(path: "transcript.txt").path))
 
@@ -820,6 +850,22 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(summary.exportDisabledReason == "処理が完了していないため書き出せません")
         #expect(summary.error == nil)
         #expect(summary.exportPath == nil)
+
+        let destination = root.appending(path: "explicit-export", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        var failure: EngineFailure?
+        do {
+            _ = try await harness.call("session.export", payload: json)
+            Issue.record("session.export must be refused for an incomplete session")
+        } catch let error as CommandFailure {
+            failure = error.failure
+        }
+        #expect(failure?.code == .exportFailure)
+        #expect(failure?.message == summary.exportDisabledReason)
+        #expect(!FileManager.default.fileExists(atPath: destination.appending(path: recorded.folder.lastPathComponent).path))
+        #expect(harness.app.core.savedSessionOperations.exports[try #require(UUID(uuidString: recorded.id))] == nil)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
@@ -917,6 +963,43 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(URL(fileURLWithPath: exportPath).deletingLastPathComponent().resolvingSymlinksInPath().path
             == realParent.appending(path: "missing").resolvingSymlinksInPath().path)
         #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+    #endif
+
+    #if os(Windows)
+    @Test func destinationIdentityMatchesExtendedDriveAndJunctionSpellings() throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = root.appending(path: "destination", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let path = destination.withUnsafeFileSystemRepresentation { String(cString: $0!) }
+        #expect(path.count > 2 && path.dropFirst(1).first == ":")
+        #expect(try ExportDestinationIdentity.isSame(path, "\\\\?\\" + path))
+        #expect(try ExportDestinationIdentity.isSame(path, "\\??\\" + path))
+
+        let junction = root.appending(path: "junction", directoryHint: .isDirectory)
+        let nativeJunction = junction.withUnsafeFileSystemRepresentation { String(cString: $0!) }
+        let systemRoot = try #require(ProcessInfo.processInfo.environment["SystemRoot"])
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: systemRoot).appending(path: "System32/cmd.exe")
+        process.arguments = ["/d", "/c", "mklink", "/J", nativeJunction, path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let text = String(decoding: try output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "\(text)")
+        #expect(try ExportDestinationIdentity.isSame(path, nativeJunction))
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MAC_AMBIENT_JEV_TEST_UNC_EXPORT_DIRECTORY"] != nil))
+    func destinationIdentityMatchesExtendedUNCSpelling() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["MAC_AMBIENT_JEV_TEST_UNC_EXPORT_DIRECTORY"])
+        try #require(path.hasPrefix("\\\\"))
+        _ = try FileManager.default.contentsOfDirectory(atPath: path)
+        let extended = "\\\\?\\UNC\\" + String(path.dropFirst(2))
+        #expect(try ExportDestinationIdentity.isSame(path, extended))
     }
     #endif
 
@@ -1174,13 +1257,16 @@ private actor PresentationDecisionProvider: DecisionProvider {
             in: harness, source: .imported(originalFilename: "unreadable.wav"), createdAt: Date(timeIntervalSince1970: 1_700_200_101), includeImportedOriginal: false
         )
         try await saveStatus(at: unreadable, state: .failed, reason: "failure hidden by unreadable audio")
-        #expect(try await inspect(harness.app.core, context: requestContext(for: harness), folderID: missing.lastPathComponent).statusText == "保存済み音声がありません")
+        let missingSummary = try await inspect(harness.app.core, context: requestContext(for: harness), folderID: missing.lastPathComponent)
+        #expect(missingSummary.statusText == "保存済み音声がありません")
+        #expect(missingSummary.exportDisabledReason == missingSummary.statusText)
         let unreadableSummary = try await inspect(harness.app.core, context: requestContext(for: harness), folderID: unreadable.lastPathComponent)
         guard case let .readable(_, _, .unreadable(reason), false) = unreadableSummary.metadata else {
             Issue.record("missing import must be unreadable audio")
             return
         }
         #expect(unreadableSummary.statusText == "音声を読めません: \(reason)")
+        #expect(unreadableSummary.exportDisabledReason == unreadableSummary.statusText)
 
         let recorded = try await recordAndProcess(in: harness)
         let layout = SessionLayout(sessionURL: recorded.folder)
@@ -1213,6 +1299,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         #expect(withoutAudio.retryDecisionsDisabledReason != nil)
+        #expect(withoutAudio.exportDisabledReason == withoutAudio.statusText)
 
         try recordedAudioData.write(to: recordedAudioURL)
         recordedAudioRestored = true
