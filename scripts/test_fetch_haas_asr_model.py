@@ -102,7 +102,7 @@ class FetchTests(unittest.TestCase):
             "urlopen",
             return_value=contextlib.closing(io.BytesIO(payload)),
         ):
-            with self.assertRaisesRegex(ValueError, "ファイルサイズが一致しません"):
+            with self.assertRaisesRegex(ValueError, "サイズが一致しません"):
                 fetcher.fetch(self.root)
 
 

@@ -130,9 +130,7 @@ def fetch() -> Path:
         if not stat.S_ISREG(temporary.lstat().st_mode):
             raise RuntimeError(f"一時アーカイブが通常ファイルではありません: {temporary}")
         temporary.unlink()
-    archive = pinned_download.download_verified(PACKAGE_URL, PACKAGE_SHA256, cache / PACKAGE_NAME)
-    if archive.stat().st_size != PACKAGE_BYTES:
-        raise ValueError(f"NuGet package のサイズが一致しません: {archive.stat().st_size} bytes")
+    archive = pinned_download.download_verified(PACKAGE_URL, PACKAGE_BYTES, PACKAGE_SHA256, cache / PACKAGE_NAME)
     staging = Path(tempfile.mkdtemp(prefix=".extract-", dir=cache))
     try:
         _extract(archive, staging, platform_name)

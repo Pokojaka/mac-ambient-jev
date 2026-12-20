@@ -8,6 +8,7 @@ import pinned_download
 
 COMMIT = "5cd7945676eb32225748052e2e6a0580e4686a08"
 MODEL_FILENAME = "silero_vad_16k_op15.onnx"
+BYTES = 1289603
 SHA256 = "7ed98ddbad84ccac4cd0aeb3099049280713df825c610a8ed34543318f1b2c49"
 MODEL_URL = f"https://raw.githubusercontent.com/snakers4/silero-vad/{COMMIT}/src/silero_vad/data/{MODEL_FILENAME}"
 
@@ -17,7 +18,7 @@ def fetch() -> Path:
     cache = pinned_download.ensure_repository_directory(
         repository, repository / ".build" / "silero-vad" / COMMIT
     )
-    return pinned_download.download_verified(MODEL_URL, SHA256, cache / MODEL_FILENAME)
+    return pinned_download.download_verified(MODEL_URL, BYTES, SHA256, cache / MODEL_FILENAME)
 
 
 def main() -> int:

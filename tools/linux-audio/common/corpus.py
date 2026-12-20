@@ -11,6 +11,8 @@ from typing import Any
 from common.files import sha256_file
 
 
+# urlopen's timeout bounds each connect and each blocking read, not the whole transfer.
+DOWNLOAD_TIMEOUT_SECONDS = 60
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
 
@@ -86,12 +88,20 @@ def prepare_resource(
     temp_path = pathlib.Path(temp_name)
     try:
         with os.fdopen(fd, "wb") as output:
-            with urllib.request.urlopen(url) as response:
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    output.write(chunk)
+            try:
+                with urllib.request.urlopen(
+                    url, timeout=DOWNLOAD_TIMEOUT_SECONDS
+                ) as response:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        output.write(chunk)
+            except TimeoutError as error:
+                raise TimeoutError(
+                    f"download of {resource.get('name', filename)} made no progress "
+                    f"for {DOWNLOAD_TIMEOUT_SECONDS}s: {url}"
+                ) from error
         actual = sha256_file(temp_path)
         if actual != expected:
             raise ValueError(

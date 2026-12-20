@@ -28,16 +28,48 @@ class VoiceStyle:
         }
 
 
+CONNECT_TIMEOUT_SECONDS = 5
+PROBE_MAX_TIME_SECONDS = 15
+AUDIO_QUERY_MAX_TIME_SECONDS = 60
+SYNTHESIS_MAX_TIME_SECONDS = 300
+CURL_OPERATION_TIMEOUT_EXIT_CODE = 28
+
+
+def _curl(
+    options: list[str],
+    url: str,
+    *,
+    max_time: int,
+    **run_arguments: Any,
+) -> subprocess.CompletedProcess:
+    command = [
+        "curl",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--connect-timeout",
+        str(CONNECT_TIMEOUT_SECONDS),
+        "--max-time",
+        str(max_time),
+        *options,
+        url,
+    ]
+    try:
+        return subprocess.run(command, check=True, **run_arguments)
+    except subprocess.CalledProcessError as error:
+        if error.returncode == CURL_OPERATION_TIMEOUT_EXIT_CODE:
+            raise TimeoutError(
+                f"VOICEVOX request timed out "
+                f"(connect {CONNECT_TIMEOUT_SECONDS}s, total {max_time}s): {url}"
+            ) from error
+        raise
+
+
 def _get(base_url: str, path: str) -> bytes:
-    return subprocess.run(
-        [
-            "curl",
-            "--fail",
-            "--silent",
-            "--show-error",
-            f"{base_url.rstrip('/')}{path}",
-        ],
-        check=True,
+    return _curl(
+        [],
+        f"{base_url.rstrip('/')}{path}",
+        max_time=PROBE_MAX_TIME_SECONDS,
         stdout=subprocess.PIPE,
     ).stdout
 
@@ -72,12 +104,8 @@ def synthesize(
 ) -> dict[str, Any]:
     """Synthesizes text and returns the audio_query the engine used."""
     base = base_url.rstrip("/")
-    query = subprocess.run(
+    query = _curl(
         [
-            "curl",
-            "--fail",
-            "--silent",
-            "--show-error",
             "-X",
             "POST",
             "--get",
@@ -85,9 +113,9 @@ def synthesize(
             f"text={text}",
             "--data-urlencode",
             f"speaker={style_id}",
-            f"{base}/audio_query",
         ],
-        check=True,
+        f"{base}/audio_query",
+        max_time=AUDIO_QUERY_MAX_TIME_SECONDS,
         stdout=subprocess.PIPE,
     ).stdout
     audio_query = json.loads(query)
@@ -101,23 +129,19 @@ def synthesize(
     temporary = pathlib.Path(temp_name)
     try:
         with os.fdopen(fd, "wb") as wav:
-            subprocess.run(
+            _curl(
                 [
-                    "curl",
-                    "--fail",
-                    "--silent",
-                    "--show-error",
                     "-X",
                     "POST",
                     "-H",
                     "Content-Type: application/json",
                     "--data-binary",
                     "@-",
-                    f"{base}/synthesis?speaker={style_id}",
                 ],
+                f"{base}/synthesis?speaker={style_id}",
+                max_time=SYNTHESIS_MAX_TIME_SECONDS,
                 input=query,
                 stdout=wav,
-                check=True,
             )
         temporary.replace(output)
     except BaseException:

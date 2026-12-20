@@ -17,6 +17,8 @@ export PYTHONPATH="$PWD/tools/linux-audio${PYTHONPATH:+:$PYTHONPATH}"
 bash scripts/verify_linux_audio.sh --smoke
 ```
 
+corpus の取得（`urlopen`）と VOICEVOX CLI の curl 呼び出しには明示的な timeout があり（corpus 取得は接続・読み取りごとに60秒、VOICEVOX は接続5秒、version / speakers 15秒、`audio_query` 60秒、`synthesis` 300秒）、timeout は再試行せず明確なタイムアウトエラーにします。
+
 `tools/linux-audio/run_suite.py` の smoke は portable package 検証、Python unit test、ffmpeg と Swift の有無を確認し、モデル推論を実行しません。full は必要入力の preflight が成功した後に同じ4 checks を実行します。
 
 | 全体状態 | 終了コード | 意味 |
