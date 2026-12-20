@@ -14,11 +14,12 @@ public enum SessionExportLayout {
         }
     }
 
-    /// An export is complete when its folder holds `transcript.txt` and the audio file.
+    /// An export is complete when its folder holds `transcript.txt` and the audio file as regular
+    /// files. A symbolic link, a directory or anything unreadable in either place is not complete.
     public static func isCompleteExport(folder: URL, audioSource: SessionAudioSource) -> Bool {
-        let fileManager = FileManager.default
-        return fileManager.fileExists(atPath: folder.appending(path: transcriptFilename).path)
-            && fileManager.fileExists(atPath: folder.appending(path: audioFilename(for: audioSource)).path)
+        [transcriptFilename, audioFilename(for: audioSource)].allSatisfy {
+            (try? SessionFileAccess.isDirectoryIfPresent(folder.appending(path: $0), relativeTo: folder)) == false
+        }
     }
 
     /// Whether the export folder is known to hold the session's current transcript.
@@ -35,7 +36,7 @@ public enum SessionExportLayout {
               isCompleteExport(folder: folder, audioSource: audioSource) else {
             return .none
         }
-        guard let exported = try? Data(contentsOf: folder.appending(path: transcriptFilename)),
+        guard let exported = try? SessionFileAccess.read(folder.appending(path: transcriptFilename), relativeTo: folder),
               let current = try? SessionExporter.currentTranscript(session: session),
               exported == current else {
             return .unconfirmed
@@ -145,6 +146,28 @@ public struct SessionExporter: Sendable {
             audioSourceURL = originalURL
         }
 
+        do {
+            return try writeBundle(
+                transcript: transcript, audioSource: audioSource, audioSourceURL: audioSourceURL,
+                session: session, layout: layout, to: directory
+            )
+        } catch {
+            if DurableAudioWriterError.isOutOfSpace(error) {
+                throw SessionExportError.outOfSpace(osError: error.localizedDescription)
+            }
+            throw error
+        }
+    }
+
+    /// Every filesystem step of an export, from creating the destination directory to publishing.
+    private func writeBundle(
+        transcript: Data,
+        audioSource: SessionAudioSource,
+        audioSourceURL: URL,
+        session: SavedSession,
+        layout: SessionLayout,
+        to directory: URL
+    ) throws -> SessionExportResult {
         let folderName = session.sessionURL.lastPathComponent
         let sessionID = session.sessionID.uuidString.lowercased()
         // Symbolic links in the chosen destination resolve once here; everything below it must be real.
@@ -179,9 +202,6 @@ public struct SessionExporter: Sendable {
                     exportFailure: error.localizedDescription,
                     cleanupFailure: cleanupError.localizedDescription
                 )
-            }
-            if DurableAudioWriterError.isOutOfSpace(error) {
-                throw SessionExportError.outOfSpace(osError: error.localizedDescription)
             }
             throw error
         }

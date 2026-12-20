@@ -277,12 +277,7 @@ def fetch(manifest: Manifest) -> Path:
             local_path = staging.joinpath(*member.name.split("/"))
             try:
                 local_path.parent.mkdir(parents=True, exist_ok=True)
-                downloaded = pinned_download.download_verified(url, member.sha256, local_path)
-                actual_size = downloaded.stat().st_size
-                if actual_size != member.byte_count:
-                    raise ValueError(
-                        f"byteCount が一致しません: 期待値 {member.byte_count}、実際 {actual_size}"
-                    )
+                pinned_download.download_verified(url, member.byte_count, member.sha256, local_path)
             except Exception as error:
                 raise RuntimeError(f"取得または検証に失敗しました: {url} ({member.name}): {error}") from error
 

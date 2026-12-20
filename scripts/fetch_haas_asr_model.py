@@ -27,13 +27,7 @@ def fetch(destination: Path) -> Path:
             f"https://huggingface.co/{MODEL_METADATA['repository']}/resolve/"
             f"{MODEL_METADATA['commit']}/{name}"
         )
-        downloaded = pinned_download.download_verified(url, file["sha256"], target)
-        actual_size = downloaded.stat().st_size
-        if actual_size != file["byteCount"]:
-            raise ValueError(
-                f"ファイルサイズが一致しません: {downloaded}。"
-                f"期待値 {file['byteCount']}、実際 {actual_size}。"
-            )
+        pinned_download.download_verified(url, file["byteCount"], file["sha256"], target)
     return root
 
 

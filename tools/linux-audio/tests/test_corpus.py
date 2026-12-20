@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from common.corpus import load_manifest, prepare_resource
+from common.corpus import DOWNLOAD_TIMEOUT_SECONDS, load_manifest, prepare_resource
 
 
 def test_manifest_rejects_unknown_schema(tmp_path):
@@ -90,7 +90,7 @@ def _open_fd_count():
 
 
 def test_prepare_resource_closes_fd_when_urlopen_fails(tmp_path, monkeypatch):
-    def failing_urlopen(url):
+    def failing_urlopen(url, timeout):
         raise urllib.error.URLError("simulated network failure")
 
     monkeypatch.setattr(urllib.request, "urlopen", failing_urlopen)
@@ -160,3 +160,17 @@ def test_manifest_rejects_unsafe_id(tmp_path, manifest_id):
     )
     with pytest.raises(ValueError, match="manifest id"):
         load_manifest(path)
+
+
+def test_prepare_resource_gives_urlopen_a_timeout(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_urlopen(url, timeout=None):
+        seen["timeout"] = timeout
+        raise TimeoutError("simulated stall")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(TimeoutError, match="made no progress"):
+        prepare_resource(_resource(), cache_root=tmp_path / "cache")
+    assert seen["timeout"] == DOWNLOAD_TIMEOUT_SECONDS
+    assert list((tmp_path / "cache").iterdir()) == []

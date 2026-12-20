@@ -832,6 +832,23 @@ func win32DiskFullDuringPublicationReportsExportDiskSpaceAndRemovesStaging(code:
     #expect(!FileManager.default.fileExists(atPath: destination.path))
 }
 
+@Test(arguments: [112, 39])
+func win32DiskFullBeforeTheStagingFolderExistsReportsExportDiskSpace(code: Int) async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    try FileManager.default.createDirectory(
+        at: fixture.exportRoot.appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory),
+        withIntermediateDirectories: true
+    )
+    let failure = windowsRenameError(for: fixture.exportRoot, code: code)
+    let exporter = SessionExporter(operations: operations(throwRename: { _, _ in failure }))
+
+    #expect(throws: SessionExportError.outOfSpace(osError: failure.localizedDescription)) {
+        try exporter.export(session: session, to: fixture.exportRoot)
+    }
+}
+
 @Test
 func posixNoSpaceDuringReplacementReportsExportDiskSpaceAndKeepsPreviousBundle() async throws {
     let fixture = try ExportFixture()
@@ -1095,6 +1112,36 @@ func staleStagingThatCannotBeRemovedIsReportedAsAWarning() async throws {
     let stalePath = root.resolvingSymlinksInPath().appending(path: name).path
     #expect(result.warning == .staleStagingNotRemoved(path: stalePath, cleanupFailure: "cleanup refused"))
     #expect(FileManager.default.fileExists(atPath: result.folder.appending(path: "transcript.txt").path))
+}
+
+@Test
+func existingExportIgnoresASymlinkedTranscriptAndADirectoryNamedLikeTheAudio() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
+    let transcript = folder.appending(path: "transcript.txt")
+    let audio = folder.appending(path: "audio.flac")
+    let outside = fixture.root.appending(path: "outside.txt")
+    let outsideAudio = fixture.root.appending(path: "outside.flac")
+    try FileManager.default.moveItem(at: transcript, to: outside)
+    try FileManager.default.moveItem(at: audio, to: outsideAudio)
+
+    try FileManager.default.createSymbolicLink(at: transcript, withDestinationURL: outside)
+    try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .none)
+
+    try FileManager.default.removeItem(at: audio)
+    try FileManager.default.createSymbolicLink(at: audio, withDestinationURL: outsideAudio)
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .none)
+
+    try FileManager.default.removeItem(at: transcript)
+    try FileManager.default.copyItem(at: outside, to: transcript)
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .none)
+
+    try FileManager.default.removeItem(at: audio)
+    try FileManager.default.copyItem(at: outsideAudio, to: audio)
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .current)
 }
 
 @Test

@@ -70,7 +70,22 @@ def remove_tree(path: Path) -> None:
     shutil.rmtree(path)
 
 
-def download_verified(url: str, expected_sha256: str, destination: Path) -> Path:
+def _verify(path: Path, expected_bytes: int, expected_sha256: str) -> None:
+    actual_bytes = path.stat().st_size
+    if actual_bytes != expected_bytes:
+        raise ValueError(
+            f"サイズが一致しません: {path}。期待値 {expected_bytes}、実際 {actual_bytes}。"
+        )
+    actual = sha256(path)
+    if actual != expected_sha256:
+        raise ValueError(
+            f"SHA-256 が一致しません: {path}。期待値 {expected_sha256}、実際 {actual}。"
+        )
+
+
+def download_verified(
+    url: str, expected_bytes: int, expected_sha256: str, destination: Path
+) -> Path:
     if not destination.is_absolute():
         raise RuntimeError(f"ダウンロード先が絶対パスではありません: {destination}")
 
@@ -81,11 +96,7 @@ def download_verified(url: str, expected_sha256: str, destination: Path) -> Path
     else:
         if not stat.S_ISREG(metadata.st_mode):
             raise RuntimeError(f"既存のダウンロード先が通常ファイルではありません: {destination}")
-        actual = sha256(destination)
-        if actual != expected_sha256:
-            raise ValueError(
-                f"SHA-256 が一致しません: {destination}。期待値 {expected_sha256}、実際 {actual}。"
-            )
+        _verify(destination, expected_bytes, expected_sha256)
         return destination
 
     descriptor, temporary_name = tempfile.mkstemp(
@@ -96,11 +107,7 @@ def download_verified(url: str, expected_sha256: str, destination: Path) -> Path
         with os.fdopen(descriptor, "wb") as output:
             with urllib.request.urlopen(url, timeout=60) as response:
                 shutil.copyfileobj(response, output, length=1024 * 1024)
-        actual = sha256(temporary)
-        if actual != expected_sha256:
-            raise ValueError(
-                f"SHA-256 が一致しません: {temporary}。期待値 {expected_sha256}、実際 {actual}。"
-            )
+        _verify(temporary, expected_bytes, expected_sha256)
         os.replace(temporary, destination)
         return destination
     finally:

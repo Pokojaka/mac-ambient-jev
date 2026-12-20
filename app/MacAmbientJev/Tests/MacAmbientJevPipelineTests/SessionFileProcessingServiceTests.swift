@@ -629,6 +629,49 @@ struct SessionFileProcessingServiceTests {
         ) == sessionURL)
     }
 
+    @Test
+    func resumeOutputIsRejectedWhenASymlinkFollowedByDotDotReachesTheSession() throws {
+        let environment = try ServiceEnvironment()
+        defer { environment.remove() }
+        let sessionID = UUID()
+        let sessionURL = try SessionBootstrapper(fileManager: .default).createSession(
+            paths: environment.paths,
+            sessionID: sessionID,
+            source: .recording(.microphone),
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            timeZone: TimeZone(secondsFromGMT: 0)!
+        )
+        let sub = sessionURL.appending(path: "sub", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let alias = environment.root.appending(path: "alias-sub")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: sub)
+        let dangling = environment.root.appending(path: "dangling-dotdot.json")
+        try FileManager.default.createSymbolicLink(atPath: dangling.path, withDestinationPath: "alias-sub/../out.json")
+
+        for output in [
+            URL(fileURLWithPath: alias.path + "/../out.json"),
+            dangling,
+        ] {
+            #expect(throws: SessionFileProcessingError.self) {
+                _ = try SessionFileProcessingService.resolveResumeSession(
+                    sessionID: sessionID,
+                    root: environment.paths.sessionsRoot,
+                    outputURL: output
+                )
+            }
+        }
+
+        let outsideDeep = environment.root.appending(path: "outside/deep", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: outsideDeep, withIntermediateDirectories: true)
+        let outsideAlias = environment.root.appending(path: "alias-outside")
+        try FileManager.default.createSymbolicLink(at: outsideAlias, withDestinationURL: outsideDeep)
+        #expect(try SessionFileProcessingService.resolveResumeSession(
+            sessionID: sessionID,
+            root: environment.paths.sessionsRoot,
+            outputURL: URL(fileURLWithPath: outsideAlias.path + "/../out.json")
+        ) == sessionURL)
+    }
+
     @Test(arguments: [false, true])
     func decisionOnlyResumeRetriesPublishedTargetsAndRecoversUnpublishedRuns(
         recoverUnpublishedRun: Bool

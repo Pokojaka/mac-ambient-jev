@@ -26,7 +26,10 @@ def main(argv: list[str]) -> int:
         print("usage: report_build_size.py <directory>", file=sys.stderr)
         return 2
     root = argv[0]
-    if os.path.islink(root) or os.path.isjunction(root):
+    separators = os.sep + (os.altsep if os.altsep is not None else "")
+    drive, anchor, tail = os.path.splitroot(root)
+    link_path = drive + anchor + tail.rstrip(separators)
+    if os.path.islink(link_path) or os.path.isjunction(link_path):
         print(f"ERROR: refusing to follow a symlink or junction: {root}", file=sys.stderr)
         return 1
     if not os.path.isdir(root):
