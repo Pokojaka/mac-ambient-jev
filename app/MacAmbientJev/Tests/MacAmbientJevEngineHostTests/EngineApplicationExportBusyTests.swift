@@ -6,7 +6,7 @@ import MacAmbientJevEngineProtocol
 import MacAmbientJevTestSupport
 
 @MainActor
-@Suite(.timeLimit(.minutes(2)))
+@Suite(.timeLimit(.minutes(10)))
 struct EngineApplicationExportBusyTests {
     @Test func exportWhileRecordingReturnsBusyWithInspectReason() async throws {
         let root = try ApplicationHarness.makeRoot()

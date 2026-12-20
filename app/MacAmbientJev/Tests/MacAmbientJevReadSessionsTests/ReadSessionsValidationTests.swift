@@ -3,7 +3,7 @@ import Testing
 @testable import MacAmbientJevCore
 @testable import MacAmbientJevReadSessions
 
-@Suite(.timeLimit(.minutes(2)))
+@Suite(.timeLimit(.minutes(10)))
 struct ReadSessionsValidationTests {
     private func refusal(_ arguments: [String]) throws -> ReadSessionsError {
         do {

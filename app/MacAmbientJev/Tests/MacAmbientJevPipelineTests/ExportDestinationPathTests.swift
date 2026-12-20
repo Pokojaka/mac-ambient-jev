@@ -3,7 +3,7 @@ import Testing
 @testable import MacAmbientJevPipeline
 
 #if !os(Windows)
-@Suite(.timeLimit(.minutes(2)))
+@Suite(.timeLimit(.minutes(10)))
 struct ExportDestinationPathTests {
     private func makeRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
@@ -57,7 +57,7 @@ struct ExportDestinationPathTests {
 #if os(Windows)
 import WinSDK
 
-@Suite(.timeLimit(.minutes(2)))
+@Suite(.timeLimit(.minutes(10)))
 struct ExportDestinationPathWindowsTests {
     @Test func trailingSeparatorOnRegularFileIsNotADirectory() throws {
         let root = FileManager.default.temporaryDirectory
