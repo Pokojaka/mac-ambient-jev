@@ -34,14 +34,14 @@ public sealed partial class ShellStoreTests
         const string folder = "failed-model-folder";
         engine.AutoResponse = command => command switch
         {
-            EngineCommand.SessionInspect inspect => new EngineResult.SessionInspect(WithoutTranscript(Readable(inspect.Payload.FolderID, "failed-model-session", false, false, "通常の検査状態"))),
+            EngineCommand.SessionInspect inspect => new EngineResult.SessionInspect(WithoutTranscript(Readable(inspect.Payload.FolderID, "failed-model-session", false, false, "通常の検査状態") with { ReprocessDisabledReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。", RetryDecisionsDisabledReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。" })),
             _ => throw new NotSupportedException($"Unexpected command: {command.Name}.")
         };
         var current = store.State.Engine!;
         var failed = current with { Revision = new EngineID(current.Revision.Value + 1), Presentation = current.Presentation with { PreparationPhase = EnginePreparationPhase.Failed, PreparationStatusText = "raw model error" } };
         engine.EmitBatch(new EngineOutput(1, failed.Revision, null, new EngineEvent.State(failed)));
         await ChangedTo(store, state => state.Engine?.Revision == failed.Revision); await RenderAsync(dispatcher, clock);
-        var session = WithoutTranscript(Readable(folder, "failed-model-session", false, false, "通常の検査状態"));
+        var session = WithoutTranscript(Readable(folder, "failed-model-session", false, false, "通常の検査状態") with { ReprocessDisabledReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。", RetryDecisionsDisabledReason = "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。" });
         Assert.True(await store.SelectSavedSessionAsync(session)); await RenderAsync(dispatcher, clock);
         Assert.Null(vm.LastError); Assert.Equal("通常の検査状態", vm.Inspection!.StatusText);
         Assert.False(vm.Reprocess.CanExecute(null)); Assert.False(vm.RetryDecisions.CanExecute(null));
@@ -55,7 +55,7 @@ public sealed partial class ShellStoreTests
         var engine = new SessionInspectClient(NewEngine()); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var summary = new EngineSessionSummary("opaque-folder", null, EngineSessionStatus.Unreadable,
             Failure(EngineErrorCode.InvalidSettings, "読み取り不能の理由", EngineRecoveryAction.Retry), "一覧の名前", "一覧の状態",
-            "/engine/actual/session", null, null, false, false, false, new EngineSessionMetadata.Unreadable("一覧の理由"));
+            "/engine/actual/session", null, null, "読み取れません", "読み取れません", "読み取れません", new EngineSessionMetadata.Unreadable("一覧の理由"));
         var response = summary with { DisplayName = "engine response name", StatusText = "エンジン検査状態" };
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
         var sentBeforeSelection = engine.SentCount;
@@ -105,7 +105,7 @@ public sealed partial class ShellStoreTests
             allowReprocess = !retry; allowRetry = retry; status = retry ? "再試行可能" : "再処理可能";
             Assert.True(await store.SelectSavedSessionAsync(candidate)); await RenderAsync(dispatcher, clock);
             Assert.Equal(!retry, vm.Reprocess.CanExecute(null)); Assert.Equal(retry, vm.RetryDecisions.CanExecute(null));
-            if (!retry) Assert.Null(vm.ActionDisabledReason);
+            Assert.Equal(retry ? "処理待ちが上限に達しているため処理を開始できません" : "保留中の判定がありません", vm.ActionDisabledReason);
             allowReprocess = false; allowRetry = false; status = "操作後の新しい検査";
             var before = requests.Count; var action = retry ? vm.RetryDecisions : vm.Reprocess;
             action.Execute(null); action.Execute(null); await action.Execution!;
@@ -115,10 +115,37 @@ public sealed partial class ShellStoreTests
             else Assert.Equal(session, Assert.IsType<EngineCommand.SessionReprocess>(requests[before]).Payload.SessionID);
             Assert.Equal(folder, Assert.IsType<EngineCommand.SessionInspect>(requests[before + 1]).Payload.FolderID);
             Assert.Equal("操作後の新しい検査", vm.Inspection!.StatusText);
-            Assert.False(vm.Inspection.CanReprocess); Assert.False(vm.Inspection.CanRetryDecisions);
+            Assert.NotNull(vm.Inspection.ReprocessDisabledReason); Assert.NotNull(vm.Inspection.RetryDecisionsDisabledReason);
             var name = retry ? EngineCommandName.SessionRetryDecisions : EngineCommandName.SessionReprocess;
             Assert.Contains(pending, observation => observation.Name == name && !observation.Select && !observation.Reprocess && !observation.Retry);
         }
+    }
+
+    [Fact]
+    public async Task SavedSessionActionsShowEngineReasonsInsteadOfStatusText()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
+        const string processingReason = "処理待ちが上限に達しているため処理を開始できません";
+        const string exportReason = "このセッションは書き出し中です";
+        var summary = WithoutTranscript(Readable("folder", "session", false, false, "文字起こしあり"));
+        var inspect = store.SelectSavedSessionAsync(summary); var request = await engine.NextRequestAsync();
+        request.Complete(new EngineResult.SessionInspect(summary)); await inspect; await RenderAsync(dispatcher, clock);
+        Assert.Equal((processingReason, exportReason, processingReason, exportReason),
+            (vm.ActionDisabledReason, vm.ExportDisabledReason, vm.ActionReasonBarText, vm.ExportReasonBarText));
+    }
+
+    [Fact]
+    public async Task RetryReasonIsShownWhenReprocessingIsAllowed()
+    {
+        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
+        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var vm = new SessionsViewModel(context, new TestFolderRevealer());
+        const string reason = "保留中の判定がありません";
+        var summary = WithoutTranscript(Readable("folder", "session", true, false, "文字起こしあり"));
+        var inspect = store.SelectSavedSessionAsync(summary); var request = await engine.NextRequestAsync();
+        request.Complete(new EngineResult.SessionInspect(summary)); await inspect; await RenderAsync(dispatcher, clock);
+        Assert.True(vm.Reprocess.CanExecute(null)); Assert.False(vm.RetryDecisions.CanExecute(null));
+        Assert.Equal(reason, vm.ActionDisabledReason); Assert.Equal(reason, vm.ActionReasonBarText);
     }
 
     [Fact]
@@ -183,7 +210,9 @@ public sealed partial class ShellStoreTests
 
     private static EngineSessionSummary Readable(string folder, string session, bool reprocess, bool retry, string status) =>
         new(folder, session, EngineSessionStatus.Complete, null, "Engine display", status, "/engine/actual/session", null, null,
-            reprocess, retry, false, new EngineSessionMetadata.Readable(1, new EngineSessionSource.Microphone(), new EngineSessionAudio.Available(), true));
+            reprocess ? null : "処理待ちが上限に達しているため処理を開始できません",
+            retry ? null : reprocess ? "保留中の判定がありません" : "処理待ちが上限に達しているため処理を開始できません",
+            "このセッションは書き出し中です", new EngineSessionMetadata.Readable(1, new EngineSessionSource.Microphone(), new EngineSessionAudio.Available(), true));
 
     private static EngineSessionSummary WithoutTranscript(EngineSessionSummary summary)
     {

@@ -126,9 +126,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
     private func expectRecordingWithoutPublishedAudio(_ summary: EngineSessionSummary) {
         #expect(summary.status == .recording)
         #expect(summary.statusText == "保存済み音声がありません")
-        #expect(!summary.canReprocess)
-        #expect(!summary.canRetryDecisions)
-        #expect(!summary.canExport)
+        #expect(summary.reprocessDisabledReason != nil)
+        #expect(summary.retryDecisionsDisabledReason != nil)
+        #expect(summary.exportDisabledReason != nil)
         guard case let .readable(_, source, audio, hasTranscript) = summary.metadata else {
             Issue.record("live recording metadata should be readable")
             return
@@ -241,9 +241,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
             manifest.createdAt, timeZone: harness.app.core.timeZone
         ))
         #expect(listed.statusText == "文字起こしあり")
-        #expect(listed.canReprocess)
-        #expect(!listed.canRetryDecisions)
-        #expect(listed.canExport)
+        #expect(listed.reprocessDisabledReason == nil)
+        #expect(listed.retryDecisionsDisabledReason == "判定が無効のため再試行できません")
+        #expect(listed.exportDisabledReason == nil)
         #expect(listed.status == .complete)
         #expect(listed.metadata == .readable(
             createdAt: manifest.createdAt.timeIntervalSince1970,
@@ -367,9 +367,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
             let duringCommittedCapture = try await listedSession(harness, sessionID: started.sessionID)
             #expect(duringCommittedCapture.status == .recording)
             #expect(duringCommittedCapture.statusText == "処理中")
-            #expect(!duringCommittedCapture.canReprocess)
-            #expect(!duringCommittedCapture.canRetryDecisions)
-            #expect(!duringCommittedCapture.canExport)
+            #expect(duringCommittedCapture.reprocessDisabledReason != nil)
+            #expect(duringCommittedCapture.retryDecisionsDisabledReason != nil)
+            #expect(duringCommittedCapture.exportDisabledReason != nil)
             guard case let .readable(_, source, audio, hasTranscript) = duringCommittedCapture.metadata else {
                 Issue.record("live recording metadata should be readable")
                 throw TestTimeout(description: "live recording metadata was unreadable")
@@ -649,8 +649,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(missing.metadata == .readable(
             createdAt: epoch.timeIntervalSince1970, source: .systemAudio, audio: .missing, hasTranscript: false
         ))
-        #expect(!missing.canReprocess)
-        #expect(!missing.canExport)
+        #expect(missing.reprocessDisabledReason != nil)
+        #expect(missing.exportDisabledReason != nil)
 
         let retained = try await inspect(harness, folderID: imported.lastPathComponent)
         #expect(retained.metadata == .readable(
@@ -658,12 +658,12 @@ private actor PresentationDecisionProvider: DecisionProvider {
             source: .imported(originalFilename: "lecture.wav"), audio: .available, hasTranscript: false
         ))
         #expect(retained.statusText == "未処理")
-        #expect(retained.canReprocess)
+        #expect(retained.reprocessDisabledReason == nil)
 
         let corrupted = try await inspect(harness, folderID: corruptMetadata.lastPathComponent)
         #expect(corrupted.statusText == "文字起こしデータが破損しています（音声から再処理できます）")
-        #expect(corrupted.canReprocess)
-        #expect(!corrupted.canExport)
+        #expect(corrupted.reprocessDisabledReason == nil)
+        #expect(corrupted.exportDisabledReason != nil)
 
         let missingOriginal = try await inspect(harness, folderID: missingImportedOriginal.lastPathComponent)
         guard case let .readable(_, _, audio, false) = missingOriginal.metadata,
@@ -672,8 +672,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         #expect(missingOriginal.statusText == "音声を読めません: \(reason)")
-        #expect(!missingOriginal.canReprocess)
-        #expect(!missingOriginal.canExport)
+        #expect(missingOriginal.reprocessDisabledReason != nil)
+        #expect(missingOriginal.exportDisabledReason != nil)
 
         let unreadable = try await inspect(harness, folderID: brokenFolder.lastPathComponent)
         #expect(unreadable.status == .unreadable)
@@ -684,7 +684,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(unreadable.folderPath == brokenFolder.path)
         #expect(unreadable.error != nil)
         #expect(unreadable.metadata == .unreadable(reason: unreadable.error!.message))
-        #expect(!unreadable.canReprocess && !unreadable.canRetryDecisions && !unreadable.canExport)
+        #expect(unreadable.reprocessDisabledReason != nil && unreadable.retryDecisionsDisabledReason != nil && unreadable.exportDisabledReason != nil)
 
         let knownUnreadable = try await inspect(harness, folderID: mismatchedFolder.lastPathComponent)
         #expect(knownUnreadable.status == .unreadable)
@@ -695,7 +695,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         #expect(knownUnreadable.error?.message == knownReason)
-        #expect(!knownUnreadable.canReprocess && !knownUnreadable.canRetryDecisions && !knownUnreadable.canExport)
+        #expect(knownUnreadable.reprocessDisabledReason != nil && knownUnreadable.retryDecisionsDisabledReason != nil && knownUnreadable.exportDisabledReason != nil)
 
         guard case let .sessionList(page) = try await harness.call(
             "session.list", payload: "{\"cursor\":null,\"limit\":100}"
@@ -710,7 +710,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let listedKnownUnreadable = try #require(page.sessions.first { $0.folderID == mismatchedFolder.lastPathComponent })
         #expect(listedKnownUnreadable.sessionID == EngineFailures.wireID(mismatchedSessionID))
         #expect(listedKnownUnreadable.error?.sessionID == EngineFailures.wireID(mismatchedSessionID))
-        #expect(!listedUnreadable.canReprocess && !listedUnreadable.canRetryDecisions && !listedUnreadable.canExport)
+        #expect(listedUnreadable.reprocessDisabledReason != nil && listedUnreadable.retryDecisionsDisabledReason != nil && listedUnreadable.exportDisabledReason != nil)
         do {
             _ = try await inspect(harness, folderID: "not-a-session")
             Issue.record("unknown session folder should fail")
@@ -757,7 +757,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             harness.app.core, context: requestContext(for: harness), folderID: emptyComplete.lastPathComponent
         )
         #expect(completeSummary.statusText == "処理完了")
-        #expect(!completeSummary.canExport)
+        #expect(completeSummary.exportDisabledReason != nil)
         let withRows = try createSession(
             in: harness, source: .imported(originalFilename: "rows-complete.wav"),
             createdAt: Date(timeIntervalSince1970: 1_700_200_002), includeImportedOriginal: true
@@ -791,8 +791,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         await harness.awaitModels()
         let pending = try await inspect(harness.app.core, context: requestContext(for: harness), folderID: recorded.folder.lastPathComponent)
         #expect(pending.statusText == "文字起こしあり・判定を再試行")
-        #expect(pending.canRetryDecisions)
-        #expect(pending.canReprocess)
+        #expect(pending.retryDecisionsDisabledReason == nil)
+        #expect(pending.reprocessDisabledReason == nil)
         let manifest = try layout.loadManifest()
         #expect(pending.metadata == .readable(
             createdAt: manifest.createdAt.timeIntervalSince1970, source: .microphone,
@@ -815,7 +815,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             Issue.record("missing recorded FLAC must preserve the pending transcript and report unreadable audio")
             return
         }
-        #expect(!withoutAudio.canRetryDecisions)
+        #expect(withoutAudio.retryDecisionsDisabledReason != nil)
 
         try recordedAudioData.write(to: recordedAudioURL)
         recordedAudioRestored = true
@@ -827,11 +827,11 @@ private actor PresentationDecisionProvider: DecisionProvider {
             Issue.record("restored recorded FLAC must retain the pending transcript")
             return
         }
-        #expect(restoredAudio.canRetryDecisions)
+        #expect(restoredAudio.retryDecisionsDisabledReason == nil)
 
         try await harness.replaceSettings(try engineTestSettings(decisions: false), expectedRevision: 2)
         let disabled = try await inspect(harness.app.core, context: requestContext(for: harness), folderID: recorded.folder.lastPathComponent)
-        #expect(!disabled.canRetryDecisions)
+        #expect(disabled.retryDecisionsDisabledReason == "判定が無効のため再試行できません")
         #expect(disabled.statusText == "文字起こしあり・判定を再試行")
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
@@ -847,21 +847,21 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let sessionID = try #require(UUID(uuidString: recorded.id))
         let readable = try #require(core.savedSessionOperations.readableSession(sessionID))
         let initial = try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)
-        #expect(initial.canExport)
+        #expect(initial.exportDisabledReason == nil)
         #expect(initial.exportPath == nil)
-        #expect(initial.canReprocess)
-        #expect(initial.canRetryDecisions)
+        #expect(initial.reprocessDisabledReason == nil)
+        #expect(initial.retryDecisionsDisabledReason == nil)
 
         core.recording.beginImport()
-        #expect(!(try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canReprocess)
+        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).reprocessDisabledReason == "音声ファイルを読み込んでいるため処理を開始できません")
         core.recording.finish()
 
         core.isPreparingModels = true
-        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canReprocess)
+        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).reprocessDisabledReason == nil)
         core.isPreparingModels = false
 
         core.processingCoordinator.beginStorageMaintenance()
-        #expect(!(try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canReprocess)
+        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).reprocessDisabledReason == "起動時の保存データの整理が終わるまで処理を開始できません")
         await core.processingCoordinator.recoverPendingSessions(
             effects: core,
             scan: { SessionRecoveryScan(candidates: [], maintenance: [], failures: []) },
@@ -870,12 +870,13 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         let installedInference = try #require(core.inference)
         core.inference = nil
-        #expect(!(try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canReprocess)
+        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).reprocessDisabledReason == "モデルを構成できません")
         core.inference = installedInference
 
         core.isShuttingDown = true
         let shuttingDown = try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)
-        #expect(!shuttingDown.canReprocess && !shuttingDown.canExport)
+        #expect(shuttingDown.reprocessDisabledReason == "終了処理中のため処理を開始できません")
+        #expect(shuttingDown.exportDisabledReason == "終了処理中のため書き出しを開始できません")
         core.isShuttingDown = false
 
         guard case .ready = core.savedSessionOperations.beginExport(
@@ -885,9 +886,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
             Issue.record("expected export to start")
             return
         }
-        #expect(!(try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canExport)
+        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).exportDisabledReason == "このセッションは書き出し中です")
         core.savedSessionOperations.resetExportDestination()
-        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).canExport)
+        #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).exportDisabledReason == nil)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
@@ -933,8 +934,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         let summary = try await inspect(h, folderID: other.folder.lastPathComponent)
         #expect(summary.statusText == "文字起こしあり・判定を再試行")
-        #expect(!summary.canReprocess)
-        #expect(!summary.canRetryDecisions)
+        #expect(summary.reprocessDisabledReason == "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。")
+        #expect(summary.retryDecisionsDisabledReason == "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。")
         #expect(!h.app.core.processingQueue.containsProcessing(try #require(UUID(uuidString: other.id))))
         #expect(try await h.shutdown() == .shutdownRequested)
     }

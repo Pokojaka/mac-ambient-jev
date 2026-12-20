@@ -63,6 +63,7 @@ extension EngineApplicationCore: EngineSessionHandling {
     func sessionSummary(_ summary: SavedSessionSummary) throws -> EngineSessionSummary {
         switch summary {
         case let .unreadable(sessionURL, sessionID, reason):
+            let disabledReason = "保存済み録音が見つからないか、読み取れません"
             return try EngineSessionSummary(
                 folderID: sessionURL.lastPathComponent,
                 sessionID: sessionID.map(EngineFailures.wireID),
@@ -83,21 +84,25 @@ extension EngineApplicationCore: EngineSessionHandling {
                 folderPath: sessionURL.path,
                 exportPath: nil,
                 exportWarning: nil,
-                canReprocess: false,
-                canRetryDecisions: false,
-                canExport: false,
+                reprocessDisabledReason: disabledReason,
+                retryDecisionsDisabledReason: disabledReason,
+                exportDisabledReason: disabledReason,
                 metadata: .unreadable(reason: reason)
             )
 
         case let .readable(session):
             let audio: EngineSessionAudio
+            let audioDisabledReason: String?
             switch session.audio {
             case .available:
                 audio = .available
+                audioDisabledReason = nil
             case .missing:
                 audio = .missing
+                audioDisabledReason = "保存済み音声がありません"
             case .unreadable(let reason):
                 audio = .unreadable(reason: reason)
+                audioDisabledReason = "音声を読めません: \(reason)"
             }
 
             let source: EngineSessionSource
@@ -111,12 +116,9 @@ extension EngineApplicationCore: EngineSessionHandling {
             }
 
             let statusText: String
-            switch session.audio {
-            case .missing:
-                statusText = "保存済み音声がありません"
-            case .unreadable(let reason):
-                statusText = "音声を読めません: \(reason)"
-            case .available:
+            if let audioDisabledReason {
+                statusText = audioDisabledReason
+            } else {
                 statusText = switch session.processingStatus {
                 case .notProcessed: "未処理"
                 case .running: "処理中"
@@ -130,19 +132,32 @@ extension EngineApplicationCore: EngineSessionHandling {
 
             let sessionID = session.sessionID
             let busySession = isSessionBusy(sessionID)
-            let processingCount = processingQueue.summaries.count
-            let processingAdmissible = !isShuttingDown
-                && !processingQueue.isMaintainingStorage
-                && recording.phase == .idle
-                && settings != nil
-                && inference != nil
-                && processingCount < Self.queueLimit
-            let canProcessSession = processingAdmissible && !busySession && session.audioSource != nil
-                && modelPreparationError(sessionID: sessionID) == nil
-            let canRetryDecisions = canProcessSession
-                && settings?.decisionsEnabled == true
-                && session.processingStatus == .classificationPending
-                && session.hasTranscriptRows
+            let reprocessDisabledReason: String?
+            if let error = processingAdmissionError(stage: .processing) {
+                reprocessDisabledReason = error.message
+            } else if recording.phase == .importing {
+                reprocessDisabledReason = "音声ファイルを読み込んでいるため処理を開始できません"
+            } else if recording.phase != .idle {
+                reprocessDisabledReason = "録音または取り込みを実行中です"
+            } else if settings == nil {
+                reprocessDisabledReason = "設定を保存してから処理を開始してください"
+            } else if inference == nil {
+                reprocessDisabledReason = "モデルを構成できません"
+            } else if processingQueue.containsProcessing(sessionID) || recording.sessionID == sessionID {
+                reprocessDisabledReason = "このセッションは処理待ちまたは処理中です"
+            } else if liveCoordinator.hasWork(sessionID: sessionID) {
+                reprocessDisabledReason = "このセッションのライブ文字起こし処理中です"
+            } else if let audioDisabledReason {
+                reprocessDisabledReason = audioDisabledReason
+            } else if modelPreparationFailure != nil {
+                reprocessDisabledReason = Self.failedPreparationGuide
+            } else {
+                reprocessDisabledReason = nil
+            }
+            let retryDecisionsDisabledReason = reprocessDisabledReason
+                ?? (settings?.decisionsEnabled != true ? "判定が無効のため再試行できません"
+                    : !session.hasTranscriptRows ? "文字起こしがないため判定を再試行できません"
+                    : session.processingStatus != .classificationPending ? "保留中の判定がありません" : nil)
 
             var exportState = savedSessionOperations.exports[sessionID]
             var exportPath: String?
@@ -192,19 +207,24 @@ extension EngineApplicationCore: EngineSessionHandling {
             } else {
                 needsFLAC = false
             }
-            let isCorrupted: Bool
-            if case .corrupted = session.processingStatus {
-                isCorrupted = true
+            let exportDisabledReason: String?
+            if isShuttingDown {
+                exportDisabledReason = "終了処理中のため書き出しを開始できません"
+            } else if busySession {
+                exportDisabledReason = "このセッションは処理中のため書き出せません"
+            } else if exportState == .exporting {
+                exportDisabledReason = "このセッションは書き出し中です"
+            } else if case .corrupted(let reason) = session.processingStatus {
+                exportDisabledReason = SessionExportError.transcriptCorrupted(reason).localizedDescription
+            } else if let audioDisabledReason {
+                exportDisabledReason = audioDisabledReason
+            } else if !session.hasTranscriptRows {
+                exportDisabledReason = SessionExportError.noTranscript.localizedDescription
+            } else if needsFLAC {
+                exportDisabledReason = SessionExportError.recordingNotCompacted.localizedDescription
             } else {
-                isCorrupted = false
+                exportDisabledReason = nil
             }
-            let canExport = !isShuttingDown
-                && !busySession
-                && exportState != .exporting
-                && session.hasTranscriptRows
-                && session.audioSource != nil
-                && !isCorrupted
-                && !needsFLAC
 
             let status = status(of: session)
             return try EngineSessionSummary(
@@ -219,9 +239,9 @@ extension EngineApplicationCore: EngineSessionHandling {
                 folderPath: session.sessionURL.path,
                 exportPath: exportPath,
                 exportWarning: exportWarning,
-                canReprocess: canProcessSession,
-                canRetryDecisions: canRetryDecisions,
-                canExport: canExport,
+                reprocessDisabledReason: reprocessDisabledReason,
+                retryDecisionsDisabledReason: retryDecisionsDisabledReason,
+                exportDisabledReason: exportDisabledReason,
                 metadata: .readable(
                     createdAt: session.createdAt.timeIntervalSince1970,
                     source: source,
@@ -499,21 +519,26 @@ extension EngineApplicationCore: EngineSessionHandling {
         return payload
     }
 
-    private func requireAcceptingProcessing(stage: EngineStage) throws {
+    private func processingAdmissionError(stage: EngineStage) -> EngineCommandError? {
         guard !isShuttingDown else {
-            throw EngineFailures.commandError(.cancelled, "終了処理中のため処理を開始できません", stage: stage)
+            return EngineFailures.commandError(.cancelled, "終了処理中のため処理を開始できません", stage: stage)
         }
         guard !processingQueue.isMaintainingStorage else {
-            throw EngineFailures.commandError(
+            return EngineFailures.commandError(
                 .busy, "起動時の保存データの整理が終わるまで処理を開始できません", stage: stage, recoveryAction: .retry
             )
         }
         let processingCount = processingQueue.summaries.count
         guard processingCount < EngineApplicationCore.queueLimit else {
-            throw EngineFailures.commandError(
+            return EngineFailures.commandError(
                 .busy, "処理待ちが上限に達しているため処理を開始できません", stage: stage, recoveryAction: .retry
             )
         }
+        return nil
+    }
+
+    private func requireAcceptingProcessing(stage: EngineStage) throws {
+        if let error = processingAdmissionError(stage: stage) { throw error }
     }
 
     private func awaitCompletion(
