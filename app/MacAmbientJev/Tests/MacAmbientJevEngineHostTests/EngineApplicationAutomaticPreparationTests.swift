@@ -350,6 +350,29 @@ private let microphone = "{\"source\":\"microphone\",\"device\":{\"kind\":\"defa
         #expect(try await h.shutdown() == .shutdownRequested)
     }
 
+    @Test func explicitPrepareClearsTheOldFailureBeforeReadyIsPublished() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let h = try await started(root, failingPrepare: true)
+        await h.awaitModels()
+        #expect(h.app.core.modelPreparationFailure != nil)
+
+        h.inference.failPrepare(with: nil)
+        h.inference.holdPrepare()
+        let prepare = Task { try await h.call("models.prepare") }
+        try await h.inference.calls.changes.wait("explicit preparation started") {
+            h.inference.calls.count("prepare") == 2
+        }
+        let failureAtReady = Task { @MainActor in
+            while h.app.core.presentation.preparationPhase != .ready { await Task.yield() }
+            return h.app.core.modelPreparationFailure
+        }
+        h.inference.releasePrepare()
+        #expect(await failureAtReady.value == nil)
+        try await prepare.value
+        #expect(try await h.shutdown() == .shutdownRequested)
+    }
+
     @Test func failedPreparationResolvesReprocessWaiterAndExplicitRetryResumesHeldWork() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }

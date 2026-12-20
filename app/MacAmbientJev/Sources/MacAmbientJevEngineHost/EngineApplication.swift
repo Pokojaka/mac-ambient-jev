@@ -728,7 +728,6 @@ extension EngineApplicationCore: EngineModelsHandling {
         }
         preparationTask = task
         try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-        modelPreparationFailure = nil
     }
 
     /// Starts an automatic preparation when there is something to prepare and nothing has stopped trying.
@@ -847,6 +846,7 @@ extension EngineApplicationCore: EngineModelsHandling {
 
             try checkModelPreparationCanContinue()
             modelsPrepared = true
+            modelPreparationFailure = nil
             automaticPreparationFailed = false
             presentation.preparationPhase = .ready
             presentation.preparationStatusText = nil

@@ -124,6 +124,40 @@ func resumeOutputCannotResolveInsideTheRecoveredSession() throws {
 }
 
 @Test
+func resumeOutputDotDotIsNotCollapsedBeforeSymlinkResolution() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let sessionsRoot = root.appending(path: "sessions", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: sessionsRoot, withIntermediateDirectories: true)
+    let sessionID = UUID()
+    let sessionURL = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: AppPaths(applicationSupportURL: root, cacheURL: root, sessionsRootOverride: sessionsRoot),
+        sessionID: sessionID,
+        source: .recording(.microphone),
+        createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+        timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    let sub = sessionURL.appending(path: "sub", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+    let alias = root.appending(path: "alias-sub")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: sub)
+
+    let parsed = try ProcessRecordingCommand.parseInput(
+        ["--resume-session", sessionID.uuidString, "--sessions-root", sessionsRoot.path, alias.path + "/../out.json"],
+        measured: false
+    )
+    guard case let .resume(parsedID, parsedRoot, parsedOutput, _) = parsed else {
+        Issue.record("expected resume input")
+        return
+    }
+    #expect(throws: ProcessRecordingError.self) {
+        _ = try ProcessRecordingCommand.resolveResumeSession(
+            sessionID: parsedID, root: parsedRoot, outputURL: parsedOutput
+        )
+    }
+}
+
+@Test
 func diskInspectUsesManifestIdentityAndRejectsMissingOrAmbiguousSessions() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

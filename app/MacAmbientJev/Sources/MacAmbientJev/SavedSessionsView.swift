@@ -11,6 +11,7 @@ struct SavedSessionsView: View {
     let modelHeldSessionIDs: Set<UUID>
     let modelWaitingText: String
     let sessionExports: [UUID: SessionExportState]
+    let exportProbeFailures: [UUID: String]
     let hasExportDestination: Bool
     let onRefresh: () -> Void
     let onSelect: (URL) -> Void
@@ -241,7 +242,12 @@ struct SavedSessionsView: View {
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         case .exporting, nil:
-            if modelHoldText(session.sessionID) == nil, let reason = session.exportUnavailableReason {
+            if state == nil, let message = exportProbeFailures[session.sessionID] {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if modelHoldText(session.sessionID) == nil, let reason = session.exportUnavailableReason {
                 Text(reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)

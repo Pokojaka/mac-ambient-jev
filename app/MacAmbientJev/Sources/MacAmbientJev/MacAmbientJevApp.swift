@@ -358,6 +358,7 @@ private struct SavedSessionsWindow: View {
             modelHeldSessionIDs: Set(appState.processingQueue.modelHeld.map(\.sessionID)),
             modelWaitingText: appState.modelPreparation.waitingText,
             sessionExports: appState.sessionExports,
+            exportProbeFailures: appState.exportProbeFailures,
             hasExportDestination: appState.exportDirectoryPath != nil,
             onRefresh: appState.refreshSavedSessions,
             onSelect: appState.selectSavedSession(sessionURL:),

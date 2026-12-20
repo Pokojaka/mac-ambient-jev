@@ -48,6 +48,9 @@ enum QuitStopError: Error, LocalizedError, Equatable {
 @MainActor
 protocol QuitFlowEnvironment: AnyObject {
     var quitActivities: [QuitActivity] { get }
+    /// Called before the confirmation is shown, so a recording failure that happened earlier is not mistaken for
+    /// one that happened after the user chose to quit.
+    func beginQuit()
     /// Shows what is in progress; true when the user chose to quit.
     func confirmQuit(_ activities: [QuitActivity]) -> Bool
     /// Stops recording through the Stop path and pauses import and processing so the next launch resumes them.
@@ -66,6 +69,7 @@ struct QuitFlow {
     func shouldTerminate() async -> Bool {
         let activities = environment.quitActivities
         guard !activities.isEmpty else { return true }
+        environment.beginQuit()
         guard environment.confirmQuit(activities) else { return false }
         do {
             try await environment.stopForQuit()
@@ -85,6 +89,10 @@ final class AppQuitEnvironment: QuitFlowEnvironment {
     }
 
     var quitActivities: [QuitActivity] { appState.quitActivities }
+
+    func beginQuit() {
+        appState.discardRecordingFailureForQuit()
+    }
 
     func confirmQuit(_ activities: [QuitActivity]) -> Bool {
         let alert = NSAlert()
