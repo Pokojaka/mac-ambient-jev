@@ -170,6 +170,8 @@ final class AppState: ObservableObject {
     var failureStopTask: Task<Void, Never>?
     var startupMaintenanceTask: Task<Void, Never>?
     var terminationObserver: TerminationObservation?
+    /// The failure message of the last recording that could not be saved, cleared when a stop for quit begins.
+    var lastRecordingFailureMessage: String?
 
     init(
         paths: AppPaths,
@@ -263,6 +265,14 @@ final class AppState: ObservableObject {
         case .idle, .complete, .partialFailure:
             false
         }
+    }
+
+    /// Work a quit would interrupt: a recording, an import, or processing that runs or waits to run.
+    var quitActivities: [QuitActivity] {
+        QuitPolicy.activities(
+            recordingPhase: recordingPhase,
+            hasProcessing: processingCoordinator.isDraining || !processingQueue.pending.isEmpty
+        )
     }
 
     var queuedProcessingSessionIDs: Set<UUID> {

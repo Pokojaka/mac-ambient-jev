@@ -39,6 +39,7 @@ private final class RecoveryCoordinatorEffects: SessionProcessingEffects, Sessio
     private(set) var recoveryEvents: [SessionRecoveryEvent] = []
     private(set) var processingEvents: [SessionProcessingEvent] = []
     private(set) var exportedSessionIDs: [UUID] = []
+    var exportGate: (@MainActor () async -> Void)?
     private var idleReleased = false
     private var idleContinuation: CheckedContinuation<Void, Never>?
 
@@ -90,6 +91,7 @@ private final class RecoveryCoordinatorEffects: SessionProcessingEffects, Sessio
 
     func autoExportIfEnabled(sessionID: UUID) async {
         exportedSessionIDs.append(sessionID)
+        await exportGate?()
     }
 
     func processingQueueDidChange(_ snapshot: ProcessingQueueSnapshot) {
@@ -361,6 +363,50 @@ func launchExportsOnlySessionsWhoseStorageMaintenanceCompleted(pausesProcessing:
         maintain: { _, _ in [compactionFailed: .failed("compaction failed")] }
     )
 
+    await coordinator.waitUntilIdle()
+    #expect(effects.exportedSessionIDs == [compacted])
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(10)))
+func recoveryOpensTheMaintenanceGateBeforeLaunchExportsFinish() async {
+    let compacted = UUID()
+    let effects = RecoveryCoordinatorEffects(
+        pausesProcessing: false,
+        recordingSessionID: nil,
+        recoveryStatusSnapshot: SessionRecoveryStatusSnapshot(processing: nil, transcript: "idle")
+    )
+    let coordinator = makeRecoveryCoordinator(
+        effects: effects, executor: RecoveryTestExecutor(processingIDs: [], retryIDs: [])
+    )
+    var recoveryReturned = false
+    var gateWasOpenWhileExportRan = false
+    effects.exportGate = {
+        for _ in 0..<500 where !recoveryReturned { try? await Task.sleep(for: .milliseconds(10)) }
+        gateWasOpenWhileExportRan = recoveryReturned && !effects.processingQueue.isMaintainingStorage
+    }
+
+    let recovery = Task { @MainActor in
+        await coordinator.recoverPendingSessions(
+            effects: effects,
+            scan: {
+                SessionRecoveryScan(
+                    candidates: [],
+                    maintenance: [SessionMaintenanceCandidate(
+                        sessionID: compacted, sessionURL: URL(fileURLWithPath: "/maintenance/\(compacted.uuidString)"),
+                        maintenance: .compactRecording
+                    )],
+                    failures: []
+                )
+            },
+            maintain: { _, _ in [:] }
+        )
+        recoveryReturned = true
+    }
+    await recovery.value
+    await coordinator.waitUntilIdle()
+
+    #expect(gateWasOpenWhileExportRan)
     #expect(effects.exportedSessionIDs == [compacted])
 }
 

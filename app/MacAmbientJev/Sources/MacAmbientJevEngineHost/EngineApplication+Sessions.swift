@@ -147,6 +147,8 @@ extension EngineApplicationCore: EngineSessionHandling {
                 reprocessDisabledReason = "このセッションは処理待ちまたは処理中です"
             } else if liveCoordinator.hasWork(sessionID: sessionID) {
                 reprocessDisabledReason = "このセッションのライブ文字起こし処理中です"
+            } else if processingCoordinator.isAutoExporting(sessionID: sessionID) {
+                reprocessDisabledReason = "このセッションは書き出し中のため再処理できません"
             } else if let audioDisabledReason {
                 reprocessDisabledReason = audioDisabledReason
             } else if modelPreparationFailure != nil {
@@ -212,7 +214,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                 exportDisabledReason = "終了処理中のため書き出しを開始できません"
             } else if busySession {
                 exportDisabledReason = "このセッションは処理中のため書き出せません"
-            } else if exportState == .exporting {
+            } else if exportState == .exporting || processingCoordinator.isAutoExporting(sessionID: sessionID) {
                 exportDisabledReason = "このセッションは書き出し中です"
             } else if case .corrupted(let reason) = session.processingStatus {
                 exportDisabledReason = SessionExportError.transcriptCorrupted(reason).localizedDescription
