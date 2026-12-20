@@ -156,8 +156,9 @@ final class EngineApplicationCore {
     /// `models.prepare` (requested or automatic) succeeded for the current profile.
     var modelsPrepared = false
     var isPreparingModels = false
-    /// The running automatic preparation. `awaitModelPreparation()` awaits it.
-    var preparationTask: Task<Void, Never>?
+    /// The running preparation, automatic or requested by `models.prepare`. `awaitModelPreparation()` and
+    /// `shutdown()` await it.
+    var preparationTask: Task<Void, any Error>?
     /// Stage of the running preparation, for `modelPhase`.
     var preparationStage: EngineModelProgress.Stage?
     /// An automatic preparation failed; automatic attempts stop until `models.prepare` or a profile change.
@@ -721,7 +722,12 @@ extension EngineApplicationCore: EngineModelsHandling {
         }
         automaticPreparationFailed = false
         isPreparingModels = true
-        try await runPreparation(settings: settings, requestID: context.requestID)
+        let requestID = context.requestID
+        let task = Task { @MainActor [self] in
+            try await runPreparation(settings: settings, requestID: requestID)
+        }
+        preparationTask = task
+        try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         modelPreparationFailure = nil
     }
 
@@ -730,7 +736,7 @@ extension EngineApplicationCore: EngineModelsHandling {
         guard let settings, inference != nil, !modelsPrepared, !isPreparingModels,
               !automaticPreparationFailed, modelPreparationFailure == nil, !isShuttingDown else { return }
         isPreparingModels = true
-        preparationTask = Task { @MainActor [weak self] in
+        preparationTask = Task<Void, any Error> { @MainActor [weak self] in
             guard let self else { return }
             do {
                 try await self.runPreparation(settings: settings, requestID: nil)
@@ -937,7 +943,7 @@ extension EngineApplicationCore: EngineShutdownHandling {
         startupTask?.cancel()
         await startupTask?.value
         preparationTask?.cancel()
-        await preparationTask?.value
+        _ = await preparationTask?.result
         startTask?.cancel()
         await startTask?.value
         await stopTask?.value

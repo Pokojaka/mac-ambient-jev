@@ -403,7 +403,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
-    @Test func exportProbeFailuresAreCachedOnSummariesWithoutFailingListOrInspect() async throws {
+    @Test func exportProbeFailuresAreReportedOnSummariesWithoutCachingOrFailingListOrInspect() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
@@ -427,11 +427,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         }
         let listed = try #require(listedPage.sessions.first { $0.folderID == recorded.folder.lastPathComponent })
         let unrelated = try #require(listedPage.sessions.first { $0.folderID == other.lastPathComponent })
-        let cachedFailure = try #require(harness.app.core.savedSessionOperations.exports[sessionID])
-        guard case let .failed(message) = cachedFailure else {
-            Issue.record("the failed export probe should be cached")
-            return
-        }
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+        let message = try #require(listed.error?.message)
         #expect(message.hasPrefix("書き出し先を確認できません: "))
         #expect(listed.error?.code == .exportFailure)
         #expect(listed.error?.message == message)
@@ -475,11 +472,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let symlinkListed = try #require(
             symlinkPage.sessions.first { $0.folderID == recorded.folder.lastPathComponent }
         )
-        let symlinkCachedFailure = try #require(harness.app.core.savedSessionOperations.exports[sessionID])
-        guard case let .failed(symlinkMessage) = symlinkCachedFailure else {
-            Issue.record("the symlink probe failure should be cached")
-            return
-        }
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+        let symlinkMessage = try #require(symlinkListed.error?.message)
         #expect(symlinkMessage.hasPrefix("書き出し先を確認できません: "))
         #expect(symlinkListed.error?.code == .exportFailure)
         #expect(symlinkListed.error?.message == symlinkMessage)
@@ -487,6 +481,102 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(try await inspect(harness, folderID: recorded.folder.lastPathComponent) == symlinkListed)
         #endif
         #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func exportDestinationRecoveryClearsAnEarlierProbeFailure() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+        let destination = root.appending(path: "exports", directoryHint: .isDirectory)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: 1)
+        let exportPayload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
+        let exportJSON = String(decoding: try JSONEncoder().encode(exportPayload), as: UTF8.self)
+        guard case let .sessionExport(exported) = try await harness.call("session.export", payload: exportJSON) else {
+            Issue.record("session.export did not return a result")
+            return
+        }
+
+        // The destination becomes unreadable: a file stands where the folder was.
+        let away = root.appending(path: "exports-away", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: destination, to: away)
+        try Data([0x01]).write(to: destination)
+        harness.app.core.savedSessionOperations.resetExportDestination()
+        let during = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(during.error?.code == .exportFailure)
+        #expect(during.exportPath == nil)
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+
+        // The destination comes back; the next inspect and list probe it again.
+        try FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: away, to: destination)
+        let afterInspect = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(afterInspect.error == nil)
+        #expect(afterInspect.exportPath == exported.destinationPath)
+        #expect(try await listedSession(harness, sessionID: recorded.id) == afterInspect)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func reprocessForgetsTheCachedExportSoItIsProbedAgainstTheNewTranscript() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let destination = root.appending(path: "exports", directoryHint: .isDirectory)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: destination.path), expectedRevision: 1)
+        let exportPayload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
+        let exportJSON = String(decoding: try JSONEncoder().encode(exportPayload), as: UTF8.self)
+        guard case let .sessionExport(exported) = try await harness.call("session.export", payload: exportJSON) else {
+            Issue.record("session.export did not return a result")
+            return
+        }
+        let before = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(before.exportPath == exported.destinationPath)
+
+        // The bundle on disk no longer holds the transcript that reprocessing is about to write.
+        try Data("an older version".utf8).write(
+            to: URL(fileURLWithPath: exported.destinationPath, isDirectory: true).appending(path: "transcript.txt")
+        )
+        _ = try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(recorded.id)\"}")
+        await harness.app.core.processingCoordinator.waitUntilIdle()
+
+        let after = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(after.exportPath == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func decisionRetryRejectsWhenModelPreparationFailed() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let h = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: h)
+
+        let failure = EngineAdapterError(
+            code: .modelMissing, message: "判定用モデルを準備できません", recoveryAction: .prepareModels, details: []
+        )
+        h.inference.failPrepare(with: failure)
+        try await h.replaceSettings(
+            try EngineSettings(
+                schemaVersion: 1, source: .microphone, device: .default,
+                threads: 2, lowHeat: false, decisionsEnabled: true, automaticExport: false, exportDestinationPath: nil
+            ),
+            expectedRevision: 1
+        )
+        await h.awaitModels()
+        let inspected = try await inspect(h, folderID: recorded.folder.lastPathComponent)
+        #expect(inspected.retryDecisionsDisabledReason == "モデルの準備に失敗しました。「設定」の「モデルを準備」で再試行してください。")
+
+        do {
+            _ = try await h.call("session.retry_decisions", payload: "{\"session_id\":\"\(recorded.id)\"}")
+            Issue.record("session.retry_decisions must be refused after model preparation failed")
+        } catch let error as CommandFailure {
+            #expect(error.failure.code == .modelMissing)
+            #expect(error.failure.message == failure.message)
+            #expect(error.failure.recoveryAction == .prepareModels)
+        }
+        #expect(!h.app.core.processingQueue.containsProcessing(try #require(UUID(uuidString: recorded.id))))
+        #expect(try await h.shutdown() == .shutdownRequested)
     }
 
     @Test func oldExportCompletionDoesNotRestoreThePreviousDestination() async throws {
@@ -536,11 +626,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let failedProbe = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
         #expect(failedProbe.error?.code == .exportFailure)
         #expect(failedProbe.exportPath == nil)
-        let failedState = try #require(core.savedSessionOperations.exports[sessionID])
-        guard case let .failed(failureMessage) = failedState else {
-            Issue.record("the bad destination probe should be cached as a failure")
-            return
-        }
+        #expect(core.savedSessionOperations.exports[sessionID] == nil, "A failed probe is reported, not cached.")
+        let failureMessage = try #require(failedProbe.error?.message)
 
         do {
             try await harness.replaceSettings(
@@ -550,12 +637,12 @@ private actor PresentationDecisionProvider: DecisionProvider {
         } catch let error as CommandFailure {
             #expect(error.failure.code == .staleRevision)
         }
-        #expect(core.savedSessionOperations.exports[sessionID] == failedState)
+        #expect(core.savedSessionOperations.exports[sessionID] == nil)
 
         try await harness.replaceSettings(
             try engineTestSettings(automaticExport: true, exportPath: invalidDestination.path), expectedRevision: 2
         )
-        #expect(core.savedSessionOperations.exports[sessionID] == failedState)
+        #expect(core.savedSessionOperations.exports[sessionID] == nil)
         let unchangedDestinationProbe = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
         #expect(unchangedDestinationProbe.error?.message == failureMessage)
         #expect(unchangedDestinationProbe.exportPath == nil)

@@ -571,6 +571,50 @@ private final class DecisionRetryFailureApplicationHarness {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
+    @Test func successfulRetryForgetsTheCachedExportSoItIsProbedAgainstTheNewTranscript() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { removeRoot(root) }
+        let inference = try DecisionRetryFailureInference()
+        let harness = DecisionRetryFailureApplicationHarness(root: root, inference: inference)
+        harness.start()
+        _ = try await harness.call("hello")
+        let destination = root.appending(path: "exports", directoryHint: .isDirectory)
+        _ = try await harness.call(
+            "settings.replace",
+            payload: settingsPayload(try engineTestSettings(decisions: true, exportPath: destination.path))
+        )
+        await harness.awaitModels()
+        let audio = root.appending(path: "pending-decisions-export.wav")
+        try Data("RIFF-not-decoded-by-the-fake-timeline".utf8).write(to: audio)
+        guard case let .sessionImport(imported) = try await harness.call(
+            "session.import", payload: "{\"input_path\":\(try jsonString(audio.path))}"
+        ) else {
+            Issue.record("session.import did not return a session")
+            return
+        }
+        _ = try await harness.waitForSession(status: .complete)
+        let exportJSON = String(
+            decoding: try JSONEncoder().encode(
+                try EngineExportPayload(sessionID: imported.sessionID, destinationPath: destination.path)
+            ), as: UTF8.self
+        )
+        guard case let .sessionExport(exported) = try await harness.call("session.export", payload: exportJSON) else {
+            Issue.record("session.export did not return a result")
+            return
+        }
+        #expect(try await harness.sessions().first?.exportPath == exported.destinationPath)
+
+        // The bundle on disk no longer holds the transcript that the retry is about to write.
+        try Data("an older version".utf8).write(
+            to: URL(fileURLWithPath: exported.destinationPath, isDirectory: true).appending(path: "transcript.txt")
+        )
+        await inference.tagger.configureRetrySuccess()
+        _ = try await harness.call("session.retry_decisions", payload: "{\"session_id\":\(try jsonString(imported.sessionID))}")
+
+        #expect(try await harness.sessions().first?.exportPath == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
     @Test func cancelledRetryDiscardsLatePriorityResponseAndHoldsRequest() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { removeRoot(root) }

@@ -159,6 +159,9 @@ final class FakeInferenceProvider: EngineInferenceProviding, @unchecked Sendable
     private let failure = LockedBox<EngineAdapterError?>(nil)
     private let cancelNextPrepare = LockedBox(false)
     private let isPrepareHeld = LockedBox(false)
+    /// Suspends an armed `prepare` like a native model load; only cancelling the task or `release()` resumes it.
+    let prepareGate = EngineApplicationTestGate()
+    let prepareExits = CallCounter()
     /// The settings of every `prepare` call, in order.
     let preparedSettings = LockedBox<[EngineSettings]>([])
 
@@ -177,7 +180,11 @@ final class FakeInferenceProvider: EngineInferenceProviding, @unchecked Sendable
     func prepare(settings: EngineSettings, onProgress: @escaping @Sendable (EngineModelProgress) -> Void) async throws {
         calls.increment("prepare")
         preparedSettings.set(preparedSettings.get() + [settings])
+        defer { prepareExits.increment("prepare") }
         while isPrepareHeld.get() { try await Task.sleep(for: .milliseconds(5)) }
+        let gate = prepareGate
+        await withTaskCancellationHandler { await gate.suspendIfArmed() } onCancel: { Task { await gate.release() } }
+        try Task.checkCancellation()
         if cancelNextPrepare.get() {
             cancelNextPrepare.set(false)
             throw CancellationError()
