@@ -72,8 +72,11 @@ struct ExportDestinationStore {
         return ExportDestinationSnapshot(bookmark: bookmark)
     }
 
+    /// `didRefresh` runs right after a stale bookmark is stored again and before `body`, so the caller can drop
+    /// state tied to the old path before anything is written through the refreshed directory.
     func withAccess<T>(
         _ snapshot: ExportDestinationSnapshot,
+        didRefresh: () -> Void,
         _ body: (URL) async throws -> T
     ) async throws -> T {
         let bookmark = snapshot.bookmark
@@ -111,6 +114,7 @@ struct ExportDestinationStore {
             } catch {
                 throw ExportDestinationError.bookmarkRefreshFailed(error.localizedDescription)
             }
+            didRefresh()
         }
         return try await body(directory)
     }

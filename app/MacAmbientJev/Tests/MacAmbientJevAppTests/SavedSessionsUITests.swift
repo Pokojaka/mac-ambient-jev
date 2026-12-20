@@ -474,3 +474,75 @@ func staleBookmarkRefreshDropsCachedExportResultsForTheOldPath() async throws {
         return
     }
 }
+
+@MainActor
+@Test("a probe that refreshes a stale bookmark keeps the export result it records", .timeLimit(.minutes(10)))
+func staleBookmarkRefreshDuringProbeKeepsItsOwnExportResult() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (id, url) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    let session = try #require(state.readableSavedSession(id))
+    let oldDirectory = root.appending(path: "export-old", directoryHint: .isDirectory)
+    let newDirectory = root.appending(path: "export-new", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: oldDirectory, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: oldDirectory)
+    state.exportDirectoryPath = state.exportDestination.path
+
+    await state.export(session)
+    state.savedSessionOperations.clearExportResults()
+    try #require(state.sessionExports[id] == nil)
+    try FileManager.default.moveItem(at: oldDirectory, to: newDirectory)
+    try #require(FileManager.default.fileExists(atPath: newDirectory.appending(path: url.lastPathComponent).path))
+
+    await state.probeExistingExport(sessionID: id)
+
+    #expect(state.exportDirectoryPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        == newDirectory.resolvingSymlinksInPath().path)
+    guard case .exported(let probed)? = state.sessionExports[id] else {
+        Issue.record("expected the probe to keep the export it found, got \(String(describing: state.sessionExports[id]))")
+        return
+    }
+    #expect(probed.folder.resolvingSymlinksInPath().deletingLastPathComponent().path
+        == newDirectory.resolvingSymlinksInPath().path)
+}
+
+@MainActor
+@Test("a stale bookmark refresh discards an in-flight write that targets the old path", .timeLimit(.minutes(10)))
+func staleBookmarkRefreshDiscardsInFlightWritesToTheOldPath() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (idA, _) = try await completeImportedSession(paths: paths, root: root)
+    let (idB, _) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    let sessionA = try #require(state.readableSavedSession(idA))
+    let sessionB = try #require(state.readableSavedSession(idB))
+    let oldDirectory = root.appending(path: "export-old", directoryHint: .isDirectory)
+    let newDirectory = root.appending(path: "export-new", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: oldDirectory, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: oldDirectory)
+    state.exportDirectoryPath = state.exportDestination.path
+
+    guard case .ready(let attemptA) = state.savedSessionOperations.beginExport(
+        sessionA, isMaintainingStorage: false, cacheable: true
+    ) else {
+        Issue.record("expected session A export to begin")
+        return
+    }
+    let resultA = try SessionExporter().export(session: sessionA, to: oldDirectory)
+    try FileManager.default.moveItem(at: oldDirectory, to: newDirectory)
+
+    await state.export(sessionB)
+    try #require(state.exportDirectoryPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        == newDirectory.resolvingSymlinksInPath().path)
+
+    let cached = state.savedSessionOperations.completeExport(attemptA, result: resultA)
+    #expect(!cached)
+    #expect(state.sessionExports[idA] == nil)
+    guard case .exported? = state.sessionExports[idB] else {
+        Issue.record("expected the export that triggered the refresh to stay cached")
+        return
+    }
+}

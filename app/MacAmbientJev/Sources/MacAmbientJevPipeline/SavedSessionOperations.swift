@@ -90,9 +90,11 @@ public struct SavedSessionOperations: Sendable {
         return session
     }
 
-    public mutating func resetExportDestination() {
+    /// Drops every cached result and stops caching every running write, except `keeping`: the write that already
+    /// targets the new destination.
+    public mutating func resetExportDestination(keeping attempt: SessionExportAttempt? = nil) {
         exportResults.removeAll()
-        exportWrites = exportWrites.mapValues { .discarded($0.attempt) }
+        exportWrites = exportWrites.mapValues { $0.attempt == attempt ? $0 : .discarded($0.attempt) }
     }
 
     /// Drops the cached results of finished exports and probes; running writes stay tracked.

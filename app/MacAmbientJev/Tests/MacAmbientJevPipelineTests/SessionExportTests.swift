@@ -1,5 +1,10 @@
 import Foundation
 import Testing
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 @testable import MacAmbientJevCore
 @testable import MacAmbientJevPipeline
 
@@ -766,8 +771,9 @@ func windowsAccessDeniedDuringFreshPublicationExplainsFolderProtectionAndRemoves
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let destination = fixture.exportRoot.appending(path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory)
-    let staging = fixture.exportRoot.appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
+    let resolvedRoot = try ExportDestinationPath.resolve(fixture.exportRoot.path)
+    let destination = resolvedRoot.appending(path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory)
+    let staging = resolvedRoot.appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
     let originalError = windowsAccessDeniedError(for: destination).localizedDescription
     let expected = SessionExportError.windowsStagingPublicationAccessDenied(
         staging: staging.path, destination: destination.path, originalError: originalError
@@ -792,7 +798,7 @@ func windowsAccessDeniedDuringReplacementExplainsFolderProtectionAndRestoresPrev
     let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
     let destination = prior
-    let staging = fixture.exportRoot.appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
+    let staging = prior.deletingLastPathComponent().appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
     let originalError = windowsAccessDeniedError(for: destination).localizedDescription
     let expected = SessionExportError.windowsStagingPublicationAccessDenied(
         staging: staging.path, destination: destination.path, originalError: originalError
@@ -875,7 +881,7 @@ func windowsAccessDeniedMovingExistingExportAsideExplainsOpenFilesFirst() async 
     let session = try await fixture.writeLiveSession()
     let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     let priorBytes = try fileBytes(in: prior)
-    let previous = fixture.exportRoot.appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
+    let previous = prior.deletingLastPathComponent().appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
     let originalError = windowsAccessDeniedError(for: previous).localizedDescription
     let expected = SessionExportError.windowsPreviousExportMoveAccessDenied(
         existingExport: prior.path, previous: previous.path, originalError: originalError
@@ -967,7 +973,7 @@ func unrestorablePreviousBundleIsReportedWhereItWasLeft() async throws {
         if destination.lastPathComponent == prior.lastPathComponent { return "restore refused" }
         return nil
     }))
-    let previous = fixture.exportRoot.resolvingSymlinksInPath().appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
+    let previous = prior.deletingLastPathComponent().appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
     #expect(throws: SessionExportError.previousExportNotRestored(
         path: previous.path, exportFailure: "publish refused", restoreFailure: "restore refused"
     )) {
@@ -983,7 +989,8 @@ func failedPublicationReportsBothTheFailureAndTheStagingCleanupFailure() async t
     let fixture = try ExportFixture()
     defer { fixture.cleanUp() }
     let session = try await fixture.writeLiveSession()
-    let staging = fixture.exportRoot.resolvingSymlinksInPath().appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
+    let stagingRoot = try ExportDestinationPath.resolve(fixture.exportRoot.path)
+    let staging = stagingRoot.appending(path: hiddenName(session, "partial"), directoryHint: .isDirectory)
 
     let exporter = SessionExporter(operations: operations(
         failRemove: { $0.lastPathComponent.hasSuffix(".partial") ? "cleanup refused" : nil },
@@ -1004,7 +1011,7 @@ func publishedReplacementReturnsWarningWhenPreviousBundleCannotBeRemoved() async
     let session = try await fixture.writeLiveSession()
     let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
     try Data("edited".utf8).write(to: prior.appending(path: "transcript.txt"))
-    let previous = fixture.exportRoot.resolvingSymlinksInPath().appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
+    let previous = prior.deletingLastPathComponent().appending(path: hiddenName(session, "previous"), directoryHint: .isDirectory)
 
     let exporter = SessionExporter(operations: operations(failRemove: { url in
         url.lastPathComponent.hasSuffix(".previous") ? "cleanup refused" : nil
@@ -1142,7 +1149,7 @@ func staleStagingThatCannotBeRemovedIsReportedAsAWarning() async throws {
     }))
     let result = try exporter.export(session: session, to: root)
 
-    let stalePath = root.resolvingSymlinksInPath().appending(path: name).path
+    let stalePath = result.folder.deletingLastPathComponent().appending(path: name).path
     #expect(result.warning == .staleStagingNotRemoved(path: stalePath, cleanupFailure: "cleanup refused"))
     #expect(FileManager.default.fileExists(atPath: result.folder.appending(path: "transcript.txt").path))
 }
@@ -1221,7 +1228,11 @@ func destinationPathKeepsWindowsPathShapes() throws {
 #endif
 
 #if !os(Windows)
-private func canonicalPath(_ url: URL) -> String { url.resolvingSymlinksInPath().path }
+private func canonicalPath(_ url: URL) throws -> String {
+    let pointer = try #require(url.path.withCString { realpath($0, nil) })
+    defer { free(pointer) }
+    return String(cString: pointer)
+}
 
 @Test
 func destinationPathAppliesDotDotAfterExpandingAnExistingSymlink() throws {
@@ -1234,8 +1245,9 @@ func destinationPathAppliesDotDotAfterExpandingAnExistingSymlink() throws {
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: sub)
 
     let resolved = try ExportDestinationPath.resolve(link.path + "/../missing")
+    let realPath = try canonicalPath(real)
 
-    #expect(resolved.path == canonicalPath(real) + "/missing")
+    #expect(resolved.path == realPath + "/missing")
 }
 
 @Test
@@ -1248,9 +1260,10 @@ func destinationPathExpandsDanglingAndRelativeSymlinks() throws {
     try FileManager.default.createSymbolicLink(at: dangling, withDestinationURL: real.appending(path: "dest"))
     let relative = real.appending(path: "relative", directoryHint: .isDirectory)
     try FileManager.default.createSymbolicLink(atPath: relative.path, withDestinationPath: "dest/../other")
+    let realPath = try canonicalPath(real)
 
-    #expect(try ExportDestinationPath.resolve(dangling.path + "/nested").path == canonicalPath(real) + "/dest/nested")
-    #expect(try ExportDestinationPath.resolve(relative.path).path == canonicalPath(real) + "/other")
+    #expect(try ExportDestinationPath.resolve(dangling.path + "/nested").path == realPath + "/dest/nested")
+    #expect(try ExportDestinationPath.resolve(relative.path).path == realPath + "/other")
 }
 
 @Test
@@ -1275,8 +1288,131 @@ func exportThroughADanglingSymlinkDestinationWritesToItsTarget() async throws {
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
     let folder = try SessionExporter().export(session: session, to: link).folder
+    let rootPath = try canonicalPath(fixture.root)
 
-    #expect(folder.deletingLastPathComponent().path == canonicalPath(fixture.root) + "/target")
+    #expect(folder.deletingLastPathComponent().path == rootPath + "/target")
     #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .current)
+}
+#endif
+
+#if !os(Windows)
+@Test
+func destinationPathResumesResolvingLinksAfterLeavingMissingComponents() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let real = fixture.root.appending(path: "real", directoryHint: .isDirectory)
+    let target = fixture.root.appending(path: "target", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    let destLink = real.appending(path: "dest-link", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(at: destLink, withDestinationURL: target)
+    let missing = real.appending(path: "missing-one").appending(path: "missing-two")
+    let dangling = fixture.root.appending(path: "dangling", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(at: dangling, withDestinationURL: missing)
+    let relative = real.appending(path: "relative", directoryHint: .isDirectory)
+    try FileManager.default.createSymbolicLink(atPath: relative.path, withDestinationPath: "missing-one/missing-two/../../dest-link")
+    let expected = try ExportDestinationPath.resolve(target.path).path
+
+    #expect(try ExportDestinationPath.resolve(destLink.path).path == expected)
+    #expect(try ExportDestinationPath.resolve(dangling.path + "/../../dest-link").path == expected)
+    #expect(try ExportDestinationPath.resolve(relative.path).path == expected)
+    let folder = try SessionExporter().export(
+        session: session, to: URL(fileURLWithPath: dangling.path + "/../../dest-link", isDirectory: true)
+    ).folder
+    #expect(folder.deletingLastPathComponent().path == expected)
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .current)
+}
+#endif
+
+#if os(macOS)
+@Test
+func destinationPathKeepsThePhysicalTemporaryDirectory() throws {
+    let fromTemporary = try ExportDestinationPath.resolve("/tmp")
+    let fromPhysical = try ExportDestinationPath.resolve("/private/tmp")
+    #expect(fromTemporary.path == "/private/tmp")
+    #expect(fromPhysical.path == "/private/tmp")
+    let child = fromPhysical.appending(path: "destination-path-\(UUID())", directoryHint: .isDirectory)
+    #expect(try SessionFileAccess.isDirectoryIfPresent(child, relativeTo: fromPhysical) == nil)
+}
+#endif
+
+#if !os(Windows)
+@Test(.enabled(if: geteuid() != 0, "POSIX permission checks require a non-root process."))
+func destinationPathPropagatesPathSearchPermissionFailure() throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let locked = fixture.root.appending(path: "locked", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+    let error = try #require(throws: NSError.self) {
+        try ExportDestinationPath.resolve(locked.appending(path: "missing").path)
+    }
+    #expect(error.domain == NSPOSIXErrorDomain)
+    #expect(error.code == Int(EACCES))
+}
+#endif
+
+@Test(arguments: ["/child", "/../destination", "/."])
+func destinationPathRejectsARegularFileAsAnIntermediateComponent(_ suffix: String) throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let file = fixture.root.appending(path: "regular-file")
+    try Data("file".utf8).write(to: file)
+    #expect(throws: (any Error).self) { try ExportDestinationPath.resolve(file.path + suffix) }
+}
+
+#if os(Windows)
+@Test
+func destinationPathUsesTheSpecifiedDrivesCurrentDirectory() throws {
+    let current = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+    let drive = String(current.path.prefix(2))
+    let child = "missing-\(UUID())"
+    #expect(try ExportDestinationPath.resolve(drive).path == current.path)
+    #expect(try ExportDestinationPath.resolve(drive + child).path
+        == current.appending(path: child, directoryHint: .isDirectory).path)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MAC_AMBIENT_JEV_TEST_SECOND_DRIVE"] != nil))
+func destinationPathResolvesRootRelativeLinksOnTheLinkDrive() throws {
+    let rootPath = try #require(ProcessInfo.processInfo.environment["MAC_AMBIENT_JEV_TEST_SECOND_DRIVE"])
+    let root = URL(fileURLWithPath: rootPath, isDirectory: true)
+    try #require(FileManager.default.fileExists(atPath: root.path))
+    let drive = String(root.path.prefix(2))
+    let currentDrive = String(FileManager.default.currentDirectoryPath.prefix(2))
+    try #require(drive.caseInsensitiveCompare(currentDrive) != .orderedSame)
+    let fixture = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: fixture) }
+    try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+    let target = fixture.appending(path: "real-target", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    let marker = target.appending(path: "marker")
+    try Data("marker".utf8).write(to: marker)
+    let link = fixture.appending(path: "root-relative", directoryHint: .isDirectory)
+    let rootedTarget = String(target.path.replacingOccurrences(of: "/", with: "\\").dropFirst(2))
+    let nativeLink = link.path.replacingOccurrences(of: "/", with: "\\")
+    try createWindowsDirectorySymlink(nativeLink, target: rootedTarget)
+    #expect(FileManager.default.fileExists(atPath: link.appending(path: "marker").path))
+    #expect(try ExportDestinationPath.resolve(link.appending(path: "marker").path).path == marker.path)
+}
+
+@Test
+func destinationPathPreservesTheDosDeviceNamespace() throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let terminal = fixture.root.appending(path: "terminal", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: terminal, withIntermediateDirectories: true)
+    let root = fixture.root.path.replacingOccurrences(of: "/", with: "\\")
+    let device = "\\\\.\\" + root + "\\terminal."
+    let resolved = try ExportDestinationPath.resolve(device)
+    #expect(resolved.path.hasPrefix("//./"))
+    #expect(resolved.path == URL(fileURLWithPath: device, isDirectory: true).path)
+    #expect(FileManager.default.fileExists(atPath: resolved.path))
+}
+
+@Test(arguments: [#"\\localhost"#, #"\\\localhost\C$"#])
+func destinationPathRejectsMalformedUNCRoots(_ path: String) throws {
+    #expect(throws: (any Error).self) { try ExportDestinationPath.resolve(path) }
 }
 #endif

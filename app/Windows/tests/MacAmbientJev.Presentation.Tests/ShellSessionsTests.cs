@@ -230,8 +230,17 @@ public sealed partial class ShellStoreTests
 
     private static async Task RenderAsync(TestDispatcher dispatcher, ManualClock clock)
     {
-        if (dispatcher.PendingCount == 0) { await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); }
-        await dispatcher.RunAsync();
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        try
+        {
+            var post = dispatcher.WaitForPostAsync(wait.Token);
+            var registration = clock.WaitForTimerRegistrationAsync(wait.Token).AsTask();
+            if (await Task.WhenAny(post, registration) == registration && !post.IsCompleted && await registration)
+                clock.Advance(TimeSpan.FromMilliseconds(100));
+            await post;
+            dispatcher.Run();
+        }
+        finally { wait.Cancel(); }
     }
 
     private sealed class SessionInspectClient(Fake inner) : IEngineClient
