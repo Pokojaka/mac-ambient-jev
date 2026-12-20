@@ -534,11 +534,37 @@ private actor PresentationDecisionProvider: DecisionProvider {
         let before = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
         #expect(before.exportPath == exported.destinationPath)
 
-        // The bundle on disk no longer holds the transcript that reprocessing is about to write.
-        try Data("an older version".utf8).write(
-            to: URL(fileURLWithPath: exported.destinationPath, isDirectory: true).appending(path: "transcript.txt")
-        )
-        _ = try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(recorded.id)\"}")
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+        let prepareGate = harness.inference.prepareGate
+        await prepareGate.arm()
+        defer { Task { await prepareGate.release() } }
+        try await harness.replaceSettings(try EngineSettings(
+            schemaVersion: 1, source: .microphone, device: .default, threads: 2, lowHeat: false,
+            decisionsEnabled: false, automaticExport: false, exportDestinationPath: destination.path
+        ), expectedRevision: 2)
+        await prepareGate.waitUntilSuspended()
+        let reprocess = Task {
+            try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(recorded.id)\"}")
+        }
+        do {
+            try await harness.sink.changes.wait("reprocess held for model preparation") {
+                harness.app.core.processingQueue.modelHeld.contains { $0.sessionID == sessionID }
+            }
+            let during = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+            #expect(during.exportPath == nil)
+            #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+
+            try Data("an older version".utf8).write(
+                to: URL(fileURLWithPath: exported.destinationPath, isDirectory: true).appending(path: "transcript.txt")
+            )
+        } catch {
+            await prepareGate.release()
+            _ = await reprocess.result
+            _ = try? await harness.shutdown()
+            throw error
+        }
+        await prepareGate.release()
+        _ = try await reprocess.value
         await harness.app.core.processingCoordinator.waitUntilIdle()
 
         let after = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
@@ -584,12 +610,14 @@ private actor PresentationDecisionProvider: DecisionProvider {
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
         let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
         let destinationA = root.appending(path: "export-A", directoryHint: .isDirectory)
         let destinationB = root.appending(path: "export-B", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: destinationB, withIntermediateDirectories: false)
-        try await harness.replaceSettings(try engineTestSettings(exportPath: destinationA.path), expectedRevision: 1)
+        try await harness.replaceSettings(
+            try engineTestSettings(decisions: true, exportPath: destinationA.path), expectedRevision: 1
+        )
 
-        // Copying a long recording to a slow drive leaves time to change the destination in Settings.
         let gate = harness.sessionBundleExportGate
         let core = harness.app.core
         let context = try requestContext(for: harness)
@@ -598,15 +626,85 @@ private actor PresentationDecisionProvider: DecisionProvider {
         defer { Task { await gate.release() } }
         let export = Task { try await core.export(payload, context: context) }
         await gate.waitUntilSuspended()
-        try await harness.replaceSettings(try engineTestSettings(exportPath: destinationB.path), expectedRevision: 2)
+        try await harness.replaceSettings(
+            try engineTestSettings(decisions: true, exportPath: destinationB.path), expectedRevision: 2
+        )
+        let summary = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        let reprocessReason = "このセッションは書き出し中のため再処理できません"
+        let exportReason = "このセッションは書き出し中です"
+        #expect(summary.reprocessDisabledReason == reprocessReason)
+        #expect(summary.retryDecisionsDisabledReason == reprocessReason)
+        #expect(summary.exportDisabledReason == exportReason)
+
+        let sessionPayload = "{\"session_id\":\"\(recorded.id)\"}"
+        let manualExport = try EngineExportPayload(sessionID: recorded.id, destinationPath: destinationB.path)
+        let exportPayload = String(decoding: try JSONEncoder().encode(manualExport), as: UTF8.self)
+        let actions = [
+            ("session.reprocess", sessionPayload, reprocessReason),
+            ("session.retry_decisions", sessionPayload, reprocessReason),
+            ("session.export", exportPayload, exportReason)
+        ]
+        for (command, commandPayload, expectedReason) in actions {
+            var failure: EngineFailure?
+            do {
+                _ = try await harness.call(command, payload: commandPayload)
+                Issue.record("\(command) must be refused while its export is held")
+            } catch let error as CommandFailure {
+                failure = error.failure
+            }
+            #expect(failure?.code == .busy)
+            #expect(failure?.message == expectedReason)
+        }
+
         await gate.release()
         let result = try await export.value
         let oldBundle = destinationA.resolvingSymlinksInPath().appending(path: recorded.folder.lastPathComponent)
         #expect(result.destinationPath == oldBundle.path)
         #expect(FileManager.default.fileExists(atPath: oldBundle.appending(path: "transcript.txt").path))
 
-        let summary = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
-        #expect(summary.exportPath == nil, "The empty current destination B must not report the bundle in A.")
+        let after = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(after.exportPath == nil, "The empty current destination B must not report the bundle in A.")
+        #expect(core.savedSessionOperations.exports[sessionID] == nil)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func queuedAutoExportRejectsManualExport() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let first = try await recordAndProcess(in: harness)
+        let second = try await recordAndProcess(in: harness)
+        let destination = root.appending(path: "queued-exports", directoryHint: .isDirectory)
+        try await harness.replaceSettings(
+            try engineTestSettings(automaticExport: true, exportPath: destination.path), expectedRevision: 1
+        )
+
+        let gate = harness.sessionBundleExportGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        _ = try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(first.id)\"}")
+        await gate.waitUntilSuspended()
+        _ = try await harness.call("session.reprocess", payload: "{\"session_id\":\"\(second.id)\"}")
+
+        let secondID = try #require(UUID(uuidString: second.id))
+        #expect(harness.app.core.processingCoordinator.isAutoExporting(sessionID: secondID))
+        let summary = try await inspect(harness, folderID: second.folder.lastPathComponent)
+        let reason = "このセッションは書き出し中です"
+        #expect(summary.exportDisabledReason == reason)
+        let manualPayload = try EngineExportPayload(sessionID: second.id, destinationPath: destination.path)
+        let manualJSON = String(decoding: try JSONEncoder().encode(manualPayload), as: UTF8.self)
+        var manualFailure: EngineFailure?
+        do {
+            _ = try await harness.call("session.export", payload: manualJSON)
+            Issue.record("manual export must be refused while automatic export is queued")
+        } catch let error as CommandFailure {
+            manualFailure = error.failure
+        }
+        #expect(manualFailure?.code == .busy)
+        #expect(manualFailure?.message == reason)
+
+        await gate.release()
+        await harness.app.core.processingCoordinator.waitUntilIdle()
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
@@ -966,7 +1064,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
         #expect(shuttingDown.exportDisabledReason == "終了処理中のため書き出しを開始できません")
         core.isShuttingDown = false
 
-        guard case .ready = core.savedSessionOperations.beginExport(
+        guard case let .ready(attempt) = core.savedSessionOperations.beginExport(
             readable,
             isMaintainingStorage: false
         ) else {
@@ -974,7 +1072,11 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).exportDisabledReason == "このセッションは書き出し中です")
-        core.savedSessionOperations.resetExportDestination()
+        let completed = core.savedSessionOperations.completeExport(
+            attempt,
+            result: SessionExportResult(folder: root.appending(path: "synthetic-export", directoryHint: .isDirectory), warning: nil)
+        )
+        #expect(completed)
         #expect((try await inspect(core, context: context, folderID: recorded.folder.lastPathComponent)).exportDisabledReason == nil)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }

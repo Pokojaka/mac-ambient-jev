@@ -7,12 +7,14 @@ enum QuitActivity: Equatable {
     case recording
     case importing
     case processing
+    case exporting
 
     var inProgressText: String {
         switch self {
         case .recording: "録音中です。録音を保存してから終了します。"
         case .importing: "音声ファイルを読み込み中です。読み込みが終わるまで待ってから終了します。"
         case .processing: "文字起こし処理中です。処理を中断し、次回の起動時に再開します。"
+        case .exporting: "書き出し中です。書き出しを中断してから終了します。"
         }
     }
 }
@@ -53,7 +55,7 @@ protocol QuitFlowEnvironment: AnyObject {
     func beginQuit()
     /// Shows what is in progress; true when the user chose to quit.
     func confirmQuit(_ activities: [QuitActivity]) -> Bool
-    /// Stops recording through the Stop path and pauses import and processing so the next launch resumes them.
+    /// Stops recording through the Stop path, waits for import, pauses processing for next-launch recovery, and cancels and joins in-flight exports.
     func stopForQuit() async throws
     /// Shows the failure; true when the user chose to quit anyway.
     func confirmQuitAfterFailure(_ message: String) -> Bool

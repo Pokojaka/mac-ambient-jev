@@ -83,7 +83,7 @@ private func queuedRetry(_ state: AppState) -> ProcessingQueueItemSummary? {
 }
 
 @MainActor
-@Test("launch recovery leaves published decision pendings to the user's retry")
+@Test("launch recovery leaves published decision pendings to the user's retry", .timeLimit(.minutes(10)))
 func launchRecoveryLeavesPublishedDecisionPendingsToTheUser() async throws {
     let (root, paths) = temporaryRecordingPaths()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -101,16 +101,25 @@ func launchRecoveryLeavesPublishedDecisionPendingsToTheUser() async throws {
             await SessionStorageMaintainer.maintain(items, willMaintain: willMaintain)
         }
     )
+    await launched.processingCoordinator.waitUntilIdle()
 
     #expect(launched.processingQueue.summaries.isEmpty)
     #expect(launched.processingStatusText == nil)
 
-    await launched.processingCoordinator.retryDeferredDecisions(
-        effects: launched,
-        scan: {
-            try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).pendingSessions()
-        }
-    )
+    launched.refreshSavedSessions()
+    let session = try #require(launched.readableSavedSession(saved.sessionID))
+    guard case .ready(let attempt) = launched.savedSessionOperations.beginExport(
+        session, isMaintainingStorage: false
+    ) else {
+        Issue.record("Expected a tracked export attempt")
+        return
+    }
+    await launched.retryDeferredDecisions()
+    #expect(launched.processingQueue.summaries.isEmpty)
+    #expect(launched.processingStatusText == SavedSessionOperations.reprocessWhileExportingMessage)
+
+    launched.savedSessionOperations.cancelExport(attempt)
+    await launched.retryDeferredDecisions()
 
     let retry = try #require(queuedRetry(launched))
     #expect(retry.sessionID == saved.sessionID)

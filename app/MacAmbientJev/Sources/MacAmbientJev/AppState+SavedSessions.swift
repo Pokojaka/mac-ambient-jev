@@ -87,6 +87,7 @@ extension AppState {
             exportDirectoryPath = exportDestination.path
             exportDestinationMessage = nil
             savedSessionOperations.resetExportDestination()
+            exportProbeFailures.removeAll()
             return true
         } catch {
             exportDestinationMessage = "書き出し先フォルダを保存できませんでした: \(error.localizedDescription)"
@@ -150,11 +151,34 @@ extension AppState {
     }
 
     func exportSavedSession(sessionID: UUID) async {
-        guard exportDirectoryPath != nil || chooseExportDirectory(),
-              let session = readableSavedSession(sessionID) else {
-            return
+        guard canStartManualExport(sessionID: sessionID) else { return }
+        if exportDirectoryPath == nil {
+            guard chooseExportDirectory(),
+                  canStartManualExport(sessionID: sessionID) else {
+                return
+            }
         }
+        guard let session = readableSavedSession(sessionID) else { return }
         await export(session)
+    }
+
+    private func canStartManualExport(sessionID: UUID) -> Bool {
+        guard !isStoppingForQuit else {
+            processingStatusText = "終了処理中のため書き出しを開始できません"
+            return false
+        }
+        guard !isSessionExporting(sessionID) else {
+            processingStatusText = SavedSessionOperations.exportBusyMessage
+            return false
+        }
+        return true
+    }
+
+    func isSessionExporting(_ sessionID: UUID) -> Bool {
+        savedSessionOperations.isExporting(
+            sessionID: sessionID,
+            processingCoordinator: processingCoordinator
+        )
     }
 
     func readableSavedSession(_ sessionID: UUID) -> SavedSession? {
@@ -187,7 +211,7 @@ extension AppState {
     }
 
     func autoExportIfEnabled(sessionID: UUID) async {
-        guard exportDirectoryPath != nil else { return }
+        guard !isStoppingForQuit, exportDirectoryPath != nil else { return }
         do {
             guard try exportDestination.isAutoExportEnabled() else { return }
         } catch {
@@ -208,7 +232,7 @@ extension AppState {
     }
 
     func export(_ session: SavedSession) async {
-        let attempt: SessionExportAttempt
+        guard !isStoppingForQuit else { return }
         switch savedSessionOperations.beginExport(
             session,
             isMaintainingStorage: processingQueue.isMaintainingStorage
@@ -218,21 +242,30 @@ extension AppState {
         case .blocked(let message):
             processingStatusText = "書き出せませんでした: \(message)"
             return
-        case .ready(let started):
-            attempt = started
+        case .ready(let attempt):
+            let task = Task { await writeExport(session, attempt: attempt) }
+            exportTasks[session.sessionID] = task
+            await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         }
+    }
+
+    private func writeExport(_ session: SavedSession, attempt: SessionExportAttempt) async {
+        defer { exportTasks[session.sessionID] = nil }
         do {
+            try Task.checkCancellation()
             let result = try await exportDestination.withAccess { directory in
-                try await Task.detached {
-                    try SessionExporter().export(
-                        session: session,
-                        to: directory
-                    )
-                }.value
+                let writer = Task.detached {
+                    try SessionExporter().export(session: session, to: directory)
+                }
+                return try await withTaskCancellationHandler {
+                    try await writer.value
+                } onCancel: { writer.cancel() }
             }
             guard savedSessionOperations.completeExport(attempt, result: result) else { return }
             processingStatusText = result.warning?.localizedDescription
                 ?? "「\(result.folder.lastPathComponent)」に書き出しました"
+        } catch is CancellationError {
+            savedSessionOperations.cancelExport(attempt)
         } catch {
             let message = error.localizedDescription
             guard savedSessionOperations.failExport(attempt, message: message) else { return }
@@ -243,35 +276,49 @@ extension AppState {
     /// Marks the session exported only when its folder holds both files and `transcript.txt` matches
     /// the current transcript; a complete folder that cannot be confirmed is shown as an earlier export.
     func probeExistingExport(sessionID: UUID) async {
-        guard sessionExports[sessionID] == nil,
-              !queuedProcessingSessionIDs.contains(sessionID),
-              exportDirectoryPath != nil,
-              let session = readableSavedSession(sessionID),
-              let audioSource = session.audioSource else {
+        guard let destinationPath = exportDirectoryPath,
+              exportProbeSession(sessionID: sessionID) != nil else {
             return
         }
-        let folderName = session.sessionURL.lastPathComponent
-        let state: SessionExportState?
-        let probeFailure: String?
         do {
-            let existing = try await exportDestination.withAccess { directory -> SessionExportState? in
-                let folder = directory.appending(path: folderName, directoryHint: .isDirectory)
+            try await exportDestination.withAccess { directory in
+                guard exportDirectoryPath == destinationPath,
+                      let session = exportProbeSession(sessionID: sessionID) else {
+                    return
+                }
+                let folder = directory.appending(
+                    path: session.sessionURL.lastPathComponent,
+                    directoryHint: .isDirectory
+                )
+                let state: SessionExportState?
                 switch SessionExportLayout.existingExport(folder: folder, session: session) {
-                case .none: return nil
-                case .current: return .exported(SessionExportResult(folder: folder, warning: nil))
-                case .unconfirmed: return .unconfirmedExport(folder: folder)
+                case .none: state = nil
+                case .current: state = .exported(SessionExportResult(folder: folder, warning: nil))
+                case .unconfirmed: state = .unconfirmedExport(folder: folder)
+                }
+                exportProbeFailures[sessionID] = nil
+                if let state {
+                    savedSessionOperations.recordExistingExport(state, sessionID: sessionID)
                 }
             }
-            state = existing
-            probeFailure = nil
         } catch {
-            state = nil
-            probeFailure = "書き出し先を確認できません: \(error.localizedDescription)"
+            guard exportDirectoryPath == destinationPath,
+                  exportProbeSession(sessionID: sessionID) != nil else {
+                return
+            }
+            exportProbeFailures[sessionID] = "書き出し先を確認できません: \(error.localizedDescription)"
         }
-        exportProbeFailures[sessionID] = probeFailure
-        if let state {
-            savedSessionOperations.recordExistingExport(state, sessionID: sessionID)
+    }
+
+    private func exportProbeSession(sessionID: UUID) -> SavedSession? {
+        guard !isSessionExporting(sessionID),
+              !queuedProcessingSessionIDs.contains(sessionID),
+              savedSessionOperations.exportState(sessionID: sessionID) == nil,
+              let session = readableSavedSession(sessionID),
+              session.audioSource != nil else {
+            return nil
         }
+        return session
     }
 }
 

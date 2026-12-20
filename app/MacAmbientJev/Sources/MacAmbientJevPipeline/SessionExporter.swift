@@ -125,6 +125,7 @@ public struct SessionExporter: Sendable {
     /// so a failed export never deletes the old bundle.
     @discardableResult
     public func export(session: SavedSession, to directory: URL) throws -> SessionExportResult {
+        try Task.checkCancellation()
         if case .corrupted(let reason) = session.processingStatus {
             throw SessionExportError.transcriptCorrupted(reason)
         }
@@ -183,16 +184,22 @@ public struct SessionExporter: Sendable {
         try SessionFileAccess.createExclusiveDirectory(staging, relativeTo: root)
 
         do {
+            // Cancellation before publication leaves staging for the next export.
+            try Task.checkCancellation()
             try SessionFileAccess.writeAtomically(
                 transcript,
                 to: staging.appending(path: SessionExportLayout.transcriptFilename),
                 relativeTo: root
             )
+            try Task.checkCancellation()
             try SessionFileAccess.copy(
                 audioSourceURL, relativeTo: layout.sessionURL,
                 to: staging.appending(path: SessionExportLayout.audioFilename(for: audioSource)), relativeTo: root
             )
+            try Task.checkCancellation()
             try publish(staging: staging, destination: destination, previous: previous, root: root)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             do {
                 try operations.remove(staging, root)

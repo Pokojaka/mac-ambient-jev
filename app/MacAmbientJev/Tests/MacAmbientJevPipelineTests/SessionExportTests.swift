@@ -1094,6 +1094,39 @@ func exportClearsStagingLeftByAnInterruptedExportOfAnotherSession() async throws
     #expect(remaining == Set(keep + [session.sessionURL.lastPathComponent]))
 }
 
+@Test(.timeLimit(.minutes(10)))
+func cancelledExportLeavesOnlyStagingAndTheNextExportClearsIt() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let prior = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
+    let priorTranscript = "published version"
+    try Data(priorTranscript.utf8).write(to: prior.appending(path: "transcript.txt"))
+    let priorBytes = try fileBytes(in: prior)
+    let abandonedName = ".export-\(UUID().uuidString.lowercased()).partial"
+    try FileManager.default.createDirectory(at: fixture.exportRoot.appending(path: abandonedName), withIntermediateDirectories: true)
+    let exporter = SessionExporter(operations: .init(
+        remove: { url, root in
+            try SessionExporter.DirectoryOperations.live.remove(url, root)
+            if url.lastPathComponent == abandonedName { withUnsafeCurrentTask { $0?.cancel() } }
+        },
+        rename: { try SessionExporter.DirectoryOperations.live.rename($0, $1, $2) }
+    ))
+    let task = Task.detached { try exporter.export(session: session, to: fixture.exportRoot) }
+    do { _ = try await task.value; Issue.record("expected cancellation") }
+    catch is CancellationError {} catch { Issue.record("unexpected error: \(error)") }
+    let staging = fixture.exportRoot.appending(path: hiddenName(session, "partial"))
+    #expect(try fileBytes(in: prior) == priorBytes)
+    #expect(try String(contentsOf: prior.appending(path: "transcript.txt"), encoding: .utf8) == priorTranscript)
+    #expect(Set(try FileManager.default.contentsOfDirectory(atPath: fixture.exportRoot.path))
+        == Set([prior.lastPathComponent, staging.lastPathComponent]))
+    let published = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
+    #expect(!FileManager.default.fileExists(atPath: staging.path))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.exportRoot.path) == [prior.lastPathComponent])
+    #expect(try String(contentsOf: published.appending(path: "transcript.txt"), encoding: .utf8)
+        == "[00:00] こんにちは\n[01:05] 今日の議題です\n")
+}
+
 @Test
 func staleStagingThatCannotBeRemovedIsReportedAsAWarning() async throws {
     let fixture = try ExportFixture()

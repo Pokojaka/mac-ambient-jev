@@ -105,6 +105,33 @@ private func makeQuitState(
 }
 
 @MainActor
+@Test("an export in progress requires quit confirmation after destination changes")
+func exportInProgressRequiresQuitConfirmationAfterDestinationChange() throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let state = makeQuitState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults)
+    let session = SavedSession(
+        sessionID: UUID(), sessionURL: URL(fileURLWithPath: "/sessions/s"), createdAt: .distantPast,
+        source: .imported(originalFilename: "s.wav"), duration: .seconds(1),
+        audio: .available(.importedOriginal(URL(fileURLWithPath: "/sessions/s/a.wav"), timeline: nil)),
+        hasTranscriptRows: true, processingStatus: .complete
+    )
+    guard case .ready(let attempt) = state.savedSessionOperations.beginExport(session, isMaintainingStorage: false) else {
+        Issue.record("Expected a tracked export attempt")
+        return
+    }
+    state.savedSessionOperations.resetExportDestination()
+    let flow = QuitFlow(environment: AppQuitEnvironment(appState: state))
+
+    #expect(flow.needsConfirmation)
+    #expect(state.quitActivities.map(\.inProgressText) == ["書き出し中です。書き出しを中断してから終了します。"])
+    state.savedSessionOperations.cancelExport(attempt)
+    #expect(!flow.needsConfirmation)
+}
+
+@MainActor
 @Test("stopping for quit saves the recording through the Stop path", .timeLimit(.minutes(10)))
 func stopForQuitSavesTheRecording() async throws {
     let (root, paths) = temporaryRecordingPaths()

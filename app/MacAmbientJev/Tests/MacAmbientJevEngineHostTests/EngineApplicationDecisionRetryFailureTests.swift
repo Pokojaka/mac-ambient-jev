@@ -571,6 +571,59 @@ private final class DecisionRetryFailureApplicationHarness {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
+    @Test func autoExportRejectsDecisionRetry() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { removeRoot(root) }
+        let inference = try DecisionRetryFailureInference()
+        let harness = ApplicationHarness(root: root, provider: inference)
+        harness.start()
+        _ = try await harness.call("hello")
+        let destination = root.appending(path: "automatic-export", directoryHint: .isDirectory)
+        _ = try await harness.call(
+            "settings.replace",
+            payload: settingsPayload(try engineTestSettings(
+                decisions: true, automaticExport: true, exportPath: destination.path
+            ))
+        )
+        await harness.awaitModels()
+
+        let gate = harness.sessionBundleExportGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        let audio = root.appending(path: "pending-decisions-auto-export.wav")
+        try Data("RIFF-not-decoded-by-the-fake-timeline".utf8).write(to: audio)
+        guard case let .sessionImport(imported) = try await harness.call(
+            "session.import", payload: "{\"input_path\":\(try jsonString(audio.path))}"
+        ) else {
+            Issue.record("session.import did not return a session")
+            return
+        }
+        _ = try await harness.waitForSession(status: .complete)
+        await gate.waitUntilSuspended()
+        await inference.tagger.configureRetrySuccess()
+
+        let sessionID = try #require(UUID(uuidString: imported.sessionID))
+        #expect(harness.app.core.processingCoordinator.isAutoExporting(sessionID: sessionID))
+        let summary = try #require(try await harness.sessions().first { $0.sessionID == imported.sessionID })
+        let reason = "このセッションは書き出し中のため再処理できません"
+        #expect(summary.retryDecisionsDisabledReason == reason)
+        var retryFailure: EngineFailure?
+        do {
+            _ = try await harness.call(
+                "session.retry_decisions", payload: "{\"session_id\":\(try jsonString(imported.sessionID))}"
+            )
+            Issue.record("decision retry must be refused while automatic export is held")
+        } catch let error as CommandFailure {
+            retryFailure = error.failure
+        }
+        #expect(retryFailure?.code == .busy)
+        #expect(retryFailure?.message == reason)
+
+        await gate.release()
+        await harness.app.core.processingCoordinator.waitUntilIdle()
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
     @Test func successfulRetryForgetsTheCachedExportSoItIsProbedAgainstTheNewTranscript() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { removeRoot(root) }
@@ -604,14 +657,27 @@ private final class DecisionRetryFailureApplicationHarness {
         }
         #expect(try await harness.sessions().first?.exportPath == exported.destinationPath)
 
-        // The bundle on disk no longer holds the transcript that the retry is about to write.
+        let gate = DecisionRetryPriorityGate()
+        await inference.tagger.configureRetrySuspension(gate)
+        defer { Task { await gate.release() } }
+        let retry = Task {
+            try await harness.call(
+                "session.retry_decisions", payload: "{\"session_id\":\(try jsonString(imported.sessionID))}"
+            )
+        }
+        try await gate.waitUntilEntered()
+        let during = try #require(try await harness.sessions().first { $0.sessionID == imported.sessionID })
+        #expect(during.exportPath == nil)
+
         try Data("an older version".utf8).write(
             to: URL(fileURLWithPath: exported.destinationPath, isDirectory: true).appending(path: "transcript.txt")
         )
-        await inference.tagger.configureRetrySuccess()
-        _ = try await harness.call("session.retry_decisions", payload: "{\"session_id\":\(try jsonString(imported.sessionID))}")
+        await gate.release()
+        _ = try await retry.value
+        await harness.app.core.processingCoordinator.waitUntilIdle()
 
-        #expect(try await harness.sessions().first?.exportPath == nil)
+        let after = try #require(try await harness.sessions().first { $0.sessionID == imported.sessionID })
+        #expect(after.exportPath == nil)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 

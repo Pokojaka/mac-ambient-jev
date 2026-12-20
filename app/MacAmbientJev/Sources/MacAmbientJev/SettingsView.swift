@@ -163,12 +163,7 @@ struct SettingsView: View {
                     Button("保留中の判定を再試行") {
                         isRetryingDeferred = true
                         Task {
-                            await appState.processingCoordinator.retryDeferredDecisions(
-                                effects: appState,
-                                scan: {
-                                    try SessionRecoveryScanner(sessionsRoot: appState.paths.sessionsRoot).pendingSessions()
-                                }
-                            )
+                            await appState.retryDeferredDecisions()
                             isRetryingDeferred = false
                         }
                     }

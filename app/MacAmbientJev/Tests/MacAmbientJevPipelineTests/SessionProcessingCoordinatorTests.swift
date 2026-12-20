@@ -1713,3 +1713,88 @@ func reprocessIsRefusedWhileTheSessionsAutoExportRuns() async throws {
     try coordinator.enqueueReprocess(sessionID: sessionID)
     await coordinator.waitUntilIdle()
 }
+
+@MainActor
+@Test(.timeLimit(.minutes(10)))
+func pauseDropsEarlierQueuedExportsButRunsExportsScheduledAfterIt() async {
+    let eventLog = CoordinatorTestEventLog()
+    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
+    let processor = ScriptedSessionProcessingExecutor(
+        scriptedResults: [
+            makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult(),
+            makeCoordinatorTestCompletedResult()
+        ], eventLog: eventLog
+    )
+    let coordinator = SessionProcessingCoordinator(
+        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
+    )
+    let first = UUID(), second = UUID(), third = UUID()
+    let firstExportStarted = CoordinatorTestGate()
+    let releaseFirstExport = CoordinatorTestGate()
+    let beforePauseDrained = CoordinatorTestGate()
+    let afterPauseDrained = CoordinatorTestGate()
+    effects.exportGate = { sessionID in
+        guard sessionID == first else { return }
+        firstExportStarted.open()
+        await releaseFirstExport.wait()
+    }
+    effects.onEvent = { event in
+        if case .drained = event { beforePauseDrained.open() }
+    }
+
+    coordinator.enqueue(.process(sessionID: first, metadataPolicy: .reject))
+    coordinator.enqueue(.process(sessionID: second, metadataPolicy: .reject))
+    await firstExportStarted.wait()
+    await beforePauseDrained.wait()
+    #expect(coordinator.isAutoExporting(sessionID: second))
+
+    coordinator.requestPause()
+    #expect(!coordinator.isAutoExporting(sessionID: second))
+    #expect(coordinator.isAutoExporting(sessionID: first))
+    effects.onEvent = { event in
+        if case .drained = event { afterPauseDrained.open() }
+    }
+    coordinator.enqueue(.process(sessionID: third, metadataPolicy: .reject))
+    await afterPauseDrained.wait()
+    releaseFirstExport.open()
+    await coordinator.waitUntilIdle()
+
+    #expect(effects.exportedSessionIDs == [first, third])
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(10)))
+func manualDecisionRetrySkipsAnAutoExportingSession() async {
+    let eventLog = CoordinatorTestEventLog()
+    let effects = CoordinatorEffectsFake(pausesProcessing: false, liveFailure: nil, eventLog: eventLog)
+    let processor = ScriptedSessionProcessingExecutor(
+        scriptedResults: [makeCoordinatorTestCompletedResult(), makeCoordinatorTestCompletedResult()],
+        eventLog: eventLog
+    )
+    let coordinator = SessionProcessingCoordinator(
+        effects: effects, processor: processor, thermalMonitor: CoordinatorTestThermalMonitor(pressure: .fair)
+    )
+    let sessionID = UUID()
+    let exportStarted = CoordinatorTestGate()
+    let releaseExport = CoordinatorTestGate()
+    effects.exportGate = { _ in
+        exportStarted.open()
+        await releaseExport.wait()
+    }
+    coordinator.enqueue(.process(sessionID: sessionID, metadataPolicy: .reject))
+    await exportStarted.wait()
+
+    let candidate = makeRecoveryCandidate(
+        sessionID: sessionID,
+        action: .retryContentPriority(boundarySegments: [], clauses: [])
+    )
+    await coordinator.retryDeferredDecisions(
+        effects: effects,
+        scan: { SessionRecoveryScan(candidates: [candidate], maintenance: [], failures: []) }
+    )
+    releaseExport.open()
+    await coordinator.waitUntilIdle()
+
+    let operations = await processor.operations()
+    #expect(operations == ["processSession:\(sessionID.uuidString)"])
+}

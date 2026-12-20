@@ -58,6 +58,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
     }
 
     func reprocess(sessionID: UUID) async {
+        guard !isSessionExporting(sessionID) else {
+            reportReprocessingError(SavedSessionOperations.reprocessWhileExportingMessage)
+            return
+        }
         guard recordingPhase == .idle else {
             reportReprocessingError("録音中または録音・読み込み処理中は再処理できません")
             return
@@ -86,7 +90,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         selectSavedSession(sessionID: sessionID)
         do {
             try processingCoordinator.enqueueReprocess(sessionID: sessionID)
-            savedSessionOperations.forgetExport(sessionID: sessionID)
+            forgetSessionExport(sessionID)
             refreshSavedSessions()
         } catch {
             reportReprocessingError(error.localizedDescription)
@@ -97,6 +101,32 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         processingState = .partialFailure(message)
         processingStatusText = message
         transcriptViewModel.setStatus(message)
+    }
+
+    func retryDeferredDecisions() async {
+        var skippedExportingDecision = false
+        await processingCoordinator.retryDeferredDecisions(effects: self, scan: {
+            let scan = try SessionRecoveryScanner(sessionsRoot: paths.sessionsRoot).pendingSessions()
+            let candidates = scan.candidates.filter { candidate in
+                if case .process = candidate.action { return true }
+                guard isSessionExporting(candidate.manifest.sessionID) else { return true }
+                skippedExportingDecision = true
+                return false
+            }
+            return SessionRecoveryScan(
+                candidates: candidates,
+                maintenance: scan.maintenance,
+                failures: scan.failures
+            )
+        })
+        if skippedExportingDecision {
+            processingStatusText = SavedSessionOperations.reprocessWhileExportingMessage
+        }
+    }
+
+    private func forgetSessionExport(_ sessionID: UUID) {
+        savedSessionOperations.forgetExport(sessionID: sessionID)
+        exportProbeFailures[sessionID] = nil
     }
 
     func prepareModels() {
@@ -301,7 +331,7 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         case .began(let item):
             processingState = .running
             if item.kind == .decisionRetry {
-                savedSessionOperations.forgetExport(sessionID: item.sessionID)
+                forgetSessionExport(item.sessionID)
             } else {
                 processingSessionID = item.sessionID
             }
@@ -309,6 +339,10 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
             processingStatusText =
                 "ライブ文字起こしは停止しました: \(failure)"
         case .finished(let item, let result):
+            if (item.kind == .replacement || item.kind == .decisionRetry),
+               result?.disposition != .paused {
+                forgetSessionExport(item.sessionID)
+            }
             if let result {
                 reportFailedProcessing(result)
             }
