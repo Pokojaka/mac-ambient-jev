@@ -10,9 +10,10 @@ public sealed partial class ShellStoreTests
     [Fact]
     public async Task HistoryPagesReplaceTailRowsUntilReturnToLatest()
     {
-        var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
-        var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock); var live = new LiveViewModel(context);
-        await SelectReady(store, engine, "A", Page("A", 1, "tail", null, null)); var tailStart = clock.GetTimestamp(); await RenderAsync(dispatcher, clock);
+        var engine = NewEngine(); var storeClock = new ManualClock(); await using var store = await Start(engine, storeClock);
+        // Rendering must not advance the clock while the store arms its tail timer.
+        var uiClock = new ManualClock(); var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, uiClock); var live = new LiveViewModel(context);
+        await SelectReady(store, engine, "A", Page("A", 1, "tail", null, null)); await RenderAsync(dispatcher, uiClock);
         Assert.Equal(new[] { "tail" }, live.Rows.Select(row => row.Text));
         Assert.True(live.ShowsReadFromStart); Assert.False(live.IsShowingHistory);
         Assert.True(live.ReadFromStart.CanExecute(null)); Assert.False(live.PreviousPage.CanExecute(null)); Assert.False(live.NextPage.CanExecute(null));
@@ -20,28 +21,28 @@ public sealed partial class ShellStoreTests
         live.ReadFromStart.Execute(null); var first = await engine.NextRequestAsync();
         var read = Assert.IsType<EngineCommand.TranscriptRead>(first.Command).Payload; Assert.Null(read.Cursor); Assert.Null(read.Revision);
         Assert.False(live.ReadFromStart.CanExecute(null));
-        first.Complete(new EngineResult.TranscriptRead(Page("A", 44, "p1", "next-1", null))); await live.ReadFromStart.Execution!; await RenderAsync(dispatcher, clock);
+        first.Complete(new EngineResult.TranscriptRead(Page("A", 44, "p1", "next-1", null))); await live.ReadFromStart.Execution!; await RenderAsync(dispatcher, uiClock);
         Assert.Equal(new[] { "p1" }, live.Rows.Select(row => row.Text)); Assert.True(live.IsShowingHistory); Assert.False(live.IsFollowing);
         Assert.Equal("過去のページを表示中", live.BadgeText); Assert.False(live.ShowsReadFromStart);
         Assert.False(live.PreviousPage.CanExecute(null)); Assert.True(live.NextPage.CanExecute(null));
 
         live.NextPage.Execute(null); var second = await engine.NextRequestAsync();
         read = Assert.IsType<EngineCommand.TranscriptRead>(second.Command).Payload; Assert.Equal("next-1", read.Cursor); Assert.Equal(new EngineID(44), read.Revision);
-        second.Complete(new EngineResult.TranscriptRead(Page("A", 44, "p2", null, "prev-1"))); await live.NextPage.Execution!; await RenderAsync(dispatcher, clock);
+        second.Complete(new EngineResult.TranscriptRead(Page("A", 44, "p2", null, "prev-1"))); await live.NextPage.Execution!; await RenderAsync(dispatcher, uiClock);
         Assert.Equal(new[] { "p2" }, live.Rows.Select(row => row.Text));
         Assert.True(live.PreviousPage.CanExecute(null)); Assert.False(live.NextPage.CanExecute(null));
 
         var progress = new EngineProgressPayload(EngineStage.ValidatingModels, 1, 2, null);
         engine.EmitBatch(Rows("A", EngineRowsKind.Changes), new EngineOutput(1, new EngineID(1), null, new EngineEvent.Progress(progress)));
-        await ChangedTo(store, s => s.Progress == progress); await clock.WaitForTimerDueAtAsync(tailStart + TimeSpan.FromMilliseconds(250).Ticks); clock.Advance(TimeSpan.FromMilliseconds(250));
-        var watch = await engine.NextRequestAsync(); tailStart = clock.GetTimestamp(); watch.Complete(new EngineResult.TranscriptWatch(Page("A", 2, "tail2", null, null)));
-        await ChangedTo(store, s => s.Transcript.Tail?.Revision == new EngineID(2)); await RenderAsync(dispatcher, clock);
+        await ChangedTo(store, s => s.Progress == progress); await storeClock.WaitForTimerAsync(); storeClock.Advance(TimeSpan.FromMilliseconds(250));
+        var watch = await engine.NextRequestAsync(); watch.Complete(new EngineResult.TranscriptWatch(Page("A", 2, "tail2", null, null)));
+        await ChangedTo(store, s => s.Transcript.Tail?.Revision == new EngineID(2)); await RenderAsync(dispatcher, uiClock);
         Assert.Equal(new[] { "p2" }, live.Rows.Select(row => row.Text)); Assert.True(live.HasNewUpdates);
 
-        Assert.True(live.ReturnToLatest.CanExecute(null)); live.ReturnToLatest.Execute(null); await live.ReturnToLatest.Execution!; await RenderAsync(dispatcher, clock);
+        Assert.True(live.ReturnToLatest.CanExecute(null)); live.ReturnToLatest.Execute(null); await live.ReturnToLatest.Execution!; await RenderAsync(dispatcher, uiClock);
         Assert.Equal(new[] { "tail2" }, live.Rows.Select(row => row.Text)); Assert.False(live.IsShowingHistory); Assert.True(live.IsFollowing);
         Assert.False(live.PreviousPage.CanExecute(null)); Assert.False(live.NextPage.CanExecute(null)); Assert.True(live.ReadFromStart.CanExecute(null));
-        await clock.WaitForTimerDueAtAsync(tailStart + TimeSpan.FromMilliseconds(250).Ticks); clock.Advance(TimeSpan.FromMilliseconds(250));
+        await storeClock.WaitForTimerAsync(); storeClock.Advance(TimeSpan.FromMilliseconds(250));
         watch = await engine.NextRequestAsync(); watch.Complete(new EngineResult.TranscriptWatch(Page("A", 3, "tail3", null, null)));
         await ChangedTo(store, s => s.Transcript.Tail?.Revision == new EngineID(3));
     }
