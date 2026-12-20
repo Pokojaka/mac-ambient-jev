@@ -79,10 +79,11 @@ func startGeneration(writer: SessionWriter, sessionID: UUID, segmentCount: Int) 
             payload: ProcessingRunStartedPayload(stage: stage, provenance: fixtureProvenance)
         ))
     }
-    return (0..<segmentCount).map { index in
-        SegmentReference(
-            segmentationRunID: "seg", segmentID: String(format: "s%02d", index + 1),
-            speechRanges: [Int64(index * 1_000)..<Int64(index * 1_000 + 900)]
+    return (0..<segmentCount).map { (index: Int) -> SegmentReference in
+        let start = Int64(index) * 1_000
+        let speech: Range<Int64> = start..<(start + 900)
+        return SegmentReference(
+            segmentationRunID: "seg", segmentID: String(format: "s%02d", index + 1), speechRanges: [speech]
         )
     }
 }
