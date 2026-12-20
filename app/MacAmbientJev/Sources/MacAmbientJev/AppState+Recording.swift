@@ -218,8 +218,9 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         lastRecordingFailureMessage = nil
     }
 
-    /// Ends recording through the Stop path, waits for an import to finish, then pauses processing so that
-    /// the next launch's recovery resumes it. Throws when a recording could not be saved or an operation did not end.
+    /// Ends recording through the Stop path and waits for imports, then pauses processing for next-launch recovery.
+    /// The auto backlog is discarded and in-flight exports are cancelled and joined. Throws when a recording cannot be saved
+    /// or an operation does not end.
     func stopForQuit() async throws {
         let wasImporting = recordingPhase == .importing
         switch recordingPhase {
@@ -237,8 +238,12 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         if let message = lastRecordingFailureMessage {
             throw QuitStopError.recordingNotSaved(message)
         }
+        isStoppingForQuit = true
         processingCoordinator.requestPause()
+        let exports = Array(exportTasks.values)
+        exports.forEach { $0.cancel() }
         await processingCoordinator.waitUntilIdle()
+        for task in exports { await task.value }
     }
 
     private static func waitUntil(timeout: Duration, _ condition: @MainActor () -> Bool) async -> Bool {

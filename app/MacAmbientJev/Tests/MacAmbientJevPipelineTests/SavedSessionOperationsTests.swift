@@ -118,22 +118,25 @@ func resettingExportDestinationClearsExportStates() {
     #expect(operations.exports.isEmpty)
 }
 
-@Test
-func resettingExportDestinationRejectsStaleExportResults() {
+@Test(arguments: [false, true])
+func resettingExportDestinationKeepsTheWriteBusyAndDiscardsItsResult(failed: Bool) {
     var operations = SavedSessionOperations()
     let session = makeSavedSession()
     guard case .ready(let attempt) = operations.beginExport(
         session, isMaintainingStorage: false
     ) else { Issue.record("expected export to start"); return }
     operations.resetExportDestination()
-    let didComplete = operations.completeExport(
-        attempt, result: SessionExportResult(folder: URL(fileURLWithPath: "/exports/session"), warning: nil)
-    )
-    #expect(!didComplete)
+    #expect(operations.exports[session.sessionID] == .exporting)
+    #expect(operations.beginExport(session, isMaintainingStorage: false) == .alreadyExporting)
+    let didFinish = failed
+        ? operations.failExport(attempt, message: "export failed")
+        : operations.completeExport(attempt, result: SessionExportResult(folder: URL(fileURLWithPath: "/exports/session"), warning: nil))
+    #expect(!didFinish)
     #expect(operations.exports.isEmpty)
-    let didFail = operations.failExport(attempt, message: "export failed")
-    #expect(!didFail)
-    #expect(operations.exports.isEmpty)
+    guard case .ready = operations.beginExport(session, isMaintainingStorage: false) else {
+        Issue.record("expected export to start after the old write finished")
+        return
+    }
 }
 
 private func makeSavedSession(sessionID: UUID = UUID()) -> SavedSession {

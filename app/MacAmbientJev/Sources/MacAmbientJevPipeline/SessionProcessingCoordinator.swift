@@ -92,6 +92,8 @@ public final class SessionProcessingCoordinator {
     private var exportingSessionID: UUID?
     private var exportTask: Task<Void, Never>?
 
+    public var autoExportActivityDidChange: (@MainActor () -> Void)?
+
     public init(
         effects: any SessionProcessingEffects,
         processor: any SessionProcessingExecuting,
@@ -108,7 +110,7 @@ public final class SessionProcessingCoordinator {
 
     public var isDraining: Bool { task != nil }
     /// An auto-export is queued or running.
-    public var isExporting: Bool { exportTask != nil }
+    public var isExporting: Bool { !exportQueue.isEmpty || exportingSessionID != nil }
     public func isAutoExporting(sessionID: UUID) -> Bool {
         exportingSessionID == sessionID || exportQueue.contains(sessionID)
     }
@@ -117,7 +119,10 @@ public final class SessionProcessingCoordinator {
     public func requestPause() {
         thermalRecoveryEnabled = false
         task?.cancel()
+        let droppedExports = !exportQueue.isEmpty
+        exportQueue.removeAll()
         exportTask?.cancel()
+        if droppedExports { autoExportActivityDidChange?() }
     }
 
     public func beginStorageMaintenance() {
@@ -132,14 +137,20 @@ public final class SessionProcessingCoordinator {
 
     private func scheduleAutoExport(sessionID: UUID) {
         exportQueue.append(sessionID)
-        guard exportTask == nil else { return }
+        startExportDrainIfIdle()
+        autoExportActivityDidChange?()
+    }
+
+    private func startExportDrainIfIdle() {
+        guard exportTask == nil, !exportQueue.isEmpty else { return }
         exportTask = Task { [weak self] in
             await self?.drainExports()
         }
     }
 
-    /// Runs the queued exports one at a time. Cancellation drops the exports not yet started; the running one
-    /// finishes or stops on its own, and an interrupted export leaves only the staging folder the next export clears.
+    /// Runs queued exports one at a time. Pause discards the old backlog but lets the current writer finish or stop;
+    /// exports queued after pause wait for that writer to return. An interrupted export leaves only the staging folder
+    /// the next export clears.
     private func drainExports() async {
         let effects = requiredEffects
         while !Task.isCancelled, !exportQueue.isEmpty {
@@ -147,9 +158,10 @@ public final class SessionProcessingCoordinator {
             exportingSessionID = sessionID
             await effects.autoExportIfEnabled(sessionID: sessionID)
             exportingSessionID = nil
+            autoExportActivityDidChange?()
         }
-        exportQueue.removeAll()
         exportTask = nil
+        startExportDrainIfIdle()
     }
 
     /// Claims the stopped session until processing is synchronously enqueued.
@@ -462,6 +474,7 @@ public final class SessionProcessingCoordinator {
                 let sessionID = request.sessionID
                 guard recoveryEffects.recordingSessionID != sessionID,
                       !queue.containsProcessing(sessionID),
+                      !isAutoExporting(sessionID: sessionID),
                       !requiredEffects.hasLiveProcessingWorker(sessionID: sessionID) else {
                     continue
                 }

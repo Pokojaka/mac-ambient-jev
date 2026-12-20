@@ -269,6 +269,7 @@ struct SavedSessionsView: View {
     }
 
     func exportHelp(_ session: SavedSession) -> String {
+        if sessionExports[session.sessionID] == .exporting { return SavedSessionOperations.exportBusyMessage }
         if let reason = modelHoldText(session.sessionID) { return reason }
         if let reason = session.exportUnavailableReason { return reason }
         if queuedSessionIDs.contains(session.sessionID) { return "処理が終わってから書き出せます" }
@@ -334,7 +335,7 @@ struct SavedSessionsView: View {
     }
 
     func reprocessHelp(_ summary: SavedSessionSummary) -> String {
-        if isExporting(summary) { return "書き出しが終わってから再処理できます" }
+        if isExporting(summary) { return SavedSessionOperations.reprocessWhileExportingMessage }
         if isRecordingOrImporting { return "録音または読み込みが終わってから再処理できます" }
         if isMaintainingStorage { return AppState.maintenanceReprocessMessage }
         if case .readable(let session) = summary, let reason = modelHoldText(session.sessionID) { return reason }

@@ -14,6 +14,17 @@ public struct SessionExportAttempt: Sendable, Equatable {
     fileprivate let id: UUID
 }
 
+private enum ExportWrite: Sendable {
+    case cacheable(SessionExportAttempt)
+    case discarded(SessionExportAttempt)
+
+    var attempt: SessionExportAttempt {
+        switch self {
+        case .cacheable(let attempt), .discarded(let attempt): attempt
+        }
+    }
+}
+
 public enum SessionExportStart: Sendable, Equatable {
     case alreadyExporting
     case blocked(String)
@@ -23,10 +34,32 @@ public enum SessionExportStart: Sendable, Equatable {
 public struct SavedSessionOperations: Sendable {
     public private(set) var sessions: [SavedSessionSummary] = []
     public private(set) var selectedSessionURL: URL?
-    public private(set) var exports: [UUID: SessionExportState] = [:]
-    private var exportAttempts: [UUID: SessionExportAttempt] = [:]
+    private var exportResults: [UUID: SessionExportState] = [:]
+    private var exportWrites: [UUID: ExportWrite] = [:]
+
+    public var exports: [UUID: SessionExportState] {
+        var states = exportResults
+        for sessionID in exportWrites.keys { states[sessionID] = .exporting }
+        return states
+    }
+
+    public var hasActiveExport: Bool { !exportWrites.isEmpty }
+
+    public static let exportBusyMessage = "このセッションは書き出し中です"
+    public static let reprocessWhileExportingMessage = "このセッションは書き出し中のため再処理できません"
 
     public init() {}
+
+    public func exportState(sessionID: UUID) -> SessionExportState? {
+        exportWrites[sessionID] == nil ? exportResults[sessionID] : .exporting
+    }
+
+    @MainActor public func isExporting(
+        sessionID: UUID,
+        processingCoordinator: SessionProcessingCoordinator
+    ) -> Bool {
+        exportWrites[sessionID] != nil || processingCoordinator.isAutoExporting(sessionID: sessionID)
+    }
 
     public mutating func replaceSessions(_ sessions: [SavedSessionSummary]) {
         self.sessions = sessions
@@ -58,35 +91,35 @@ public struct SavedSessionOperations: Sendable {
     }
 
     public mutating func resetExportDestination() {
-        exports = [:]
-        exportAttempts = [:]
+        exportResults.removeAll()
+        exportWrites = exportWrites.mapValues { .discarded($0.attempt) }
     }
 
-    /// Drops the session's export state and any export in flight: a new generation replaces
-    /// the transcript the export was made from, so the export no longer describes the session.
     public mutating func forgetExport(sessionID: UUID) {
-        exports[sessionID] = nil
-        exportAttempts[sessionID] = nil
+        exportResults[sessionID] = nil
+        if let write = exportWrites[sessionID] {
+            exportWrites[sessionID] = .discarded(write.attempt)
+        }
     }
 
     public mutating func beginExport(
         _ session: SavedSession,
         isMaintainingStorage: Bool
     ) -> SessionExportStart {
-        guard exports[session.sessionID] != .exporting else {
+        guard exportWrites[session.sessionID] == nil else {
             return .alreadyExporting
         }
         if isMaintainingStorage, case .recordedPCM = session.audioSource {
             let message = "保存済み録音の音声を整理しています。整理が終わってから書き出してください"
-            exports[session.sessionID] = .failed(message)
+            exportResults[session.sessionID] = .failed(message)
             return .blocked(message)
         }
         let attempt = SessionExportAttempt(
             sessionID: session.sessionID,
             id: UUID()
         )
-        exportAttempts[session.sessionID] = attempt
-        exports[session.sessionID] = .exporting
+        exportResults[session.sessionID] = nil
+        exportWrites[session.sessionID] = .cacheable(attempt)
         return .ready(attempt)
     }
 
@@ -100,24 +133,30 @@ public struct SavedSessionOperations: Sendable {
         finishExport(attempt, state: .failed(message))
     }
 
-    private mutating func finishExport(_ attempt: SessionExportAttempt, state: SessionExportState) -> Bool {
-        guard exportAttempts[attempt.sessionID] == attempt else { return false }
-        exportAttempts[attempt.sessionID] = nil
-        exports[attempt.sessionID] = state
+    public mutating func cancelExport(_ attempt: SessionExportAttempt) {
+        _ = finishExport(attempt, state: nil)
+    }
+
+    private mutating func finishExport(_ attempt: SessionExportAttempt, state: SessionExportState?) -> Bool {
+        guard let write = exportWrites[attempt.sessionID], write.attempt == attempt else { return false }
+        exportWrites[attempt.sessionID] = nil
+        guard case .cacheable = write, let state else { return false }
+        exportResults[attempt.sessionID] = state
         return true
     }
 
     public mutating func recordExportRevealFailure(sessionID: UUID, result: SessionExportResult, message: String) {
-        guard exports[sessionID] == .exported(result) else {
+        guard exportResults[sessionID] == .exported(result) else {
             return
         }
-        exports[sessionID] = .failed(message)
+        exportResults[sessionID] = .failed(message)
     }
 
     public mutating func recordExistingExport(_ state: SessionExportState, sessionID: UUID) {
-        guard exports[sessionID] == nil else {
+        precondition(state != .exporting, "An export probe cannot report an in-flight write")
+        guard exportWrites[sessionID] == nil, exportResults[sessionID] == nil else {
             return
         }
-        exports[sessionID] = state
+        exportResults[sessionID] = state
     }
 }

@@ -117,7 +117,14 @@ final class AppState: ObservableObject {
 
     var savedSessions: [SavedSessionSummary] { savedSessionOperations.sessions }
     var selectedSavedSessionURL: URL? { savedSessionOperations.selectedSessionURL }
-    var sessionExports: [UUID: SessionExportState] { savedSessionOperations.exports }
+    var sessionExports: [UUID: SessionExportState] {
+        var exports = savedSessionOperations.exports
+        for summary in savedSessions {
+            guard case .readable(let session) = summary, isSessionExporting(session.sessionID) else { continue }
+            exports[session.sessionID] = .exporting
+        }
+        return exports
+    }
 
     let transcriptViewModel = LiveTranscriptViewModel()
     let liveTranscription = LiveTranscriptionState()
@@ -130,7 +137,9 @@ final class AppState: ObservableObject {
     let sessionProcessor: NativeSessionProcessor
     // Device-rate disk requirements and the in-recording floor are enforced by AudioCaptureEngine.
     let microphoneAccess: @MainActor () async -> Bool
-    let pausesProcessing: Bool
+    private let processingDisabled: Bool
+    var pausesProcessing: Bool { processingDisabled || isStoppingForQuit }
+    var isStoppingForQuit = false
     let userDefaults: UserDefaults
     let makeLiveVADSession: LiveVADFactory
     let thermalMonitor: any ThermalMonitoring
@@ -155,11 +164,15 @@ final class AppState: ObservableObject {
             processingSessionID = nil
         }
     }
-    lazy var processingCoordinator = SessionProcessingCoordinator(
-        effects: self,
-        processor: sessionProcessor,
-        thermalMonitor: thermalMonitor
-    )
+    lazy var processingCoordinator: SessionProcessingCoordinator = {
+        let coordinator = SessionProcessingCoordinator(
+            effects: self,
+            processor: sessionProcessor,
+            thermalMonitor: thermalMonitor
+        )
+        coordinator.autoExportActivityDidChange = { [weak self] in self?.objectWillChange.send() }
+        return coordinator
+    }()
     lazy var liveCoordinator: LiveTranscriptionCoordinator = LiveTranscriptionCoordinator(
         state: liveTranscription,
         effects: self,
@@ -171,6 +184,7 @@ final class AppState: ObservableObject {
     let modelProvisioning: any ModelProvisioning
     var idleReleaseTask: Task<Void, Never>?
     var failureStopTask: Task<Void, Never>?
+    var exportTasks: [UUID: Task<Void, Never>] = [:]
     var startupMaintenanceTask: Task<Void, Never>?
     var terminationObserver: TerminationObservation?
     /// The failure message of the last recording that could not be saved, cleared when a stop for quit begins.
@@ -204,7 +218,7 @@ final class AppState: ObservableObject {
         self.decisionUsageCounter = decisionUsageCounter
         self.captureEngine = captureEngine
         self.microphoneAccess = microphoneAccess
-        self.pausesProcessing = pausesProcessing
+        self.processingDisabled = pausesProcessing
         self.userDefaults = userDefaults
         self.exportDestination = ExportDestinationStore(defaults: userDefaults)
         self.makeLiveVADSession = makeLiveVADSession
@@ -270,12 +284,16 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Work a quit would interrupt: a recording, an import, or processing that runs or waits to run.
+    /// Work a quit would interrupt: a recording, an import, processing, or an active export.
     var quitActivities: [QuitActivity] {
-        QuitPolicy.activities(
+        var activities = QuitPolicy.activities(
             recordingPhase: recordingPhase,
             hasProcessing: processingCoordinator.isDraining || !processingQueue.pending.isEmpty
         )
+        if processingCoordinator.isExporting || savedSessionOperations.hasActiveExport {
+            activities.append(.exporting)
+        }
+        return activities
     }
 
     var queuedProcessingSessionIDs: Set<UUID> {

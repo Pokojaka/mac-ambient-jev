@@ -158,6 +158,10 @@ extension EngineApplicationCore: SessionProcessingEffects {
 
     private func finished(_ item: ProcessingQueueItemSummary, result: SessionProcessingResult?) {
         let sessionID = item.sessionID
+        if item.kind == .replacement || item.kind == .decisionRetry,
+           result?.disposition != .paused {
+            savedSessionOperations.forgetExport(sessionID: sessionID)
+        }
         recoveryOutstanding.remove(sessionID)
         updateRecoveryStatus()
         savedSessionsAreStale = true

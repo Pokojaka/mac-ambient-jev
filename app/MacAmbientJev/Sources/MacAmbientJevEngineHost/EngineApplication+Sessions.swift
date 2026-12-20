@@ -132,6 +132,7 @@ extension EngineApplicationCore: EngineSessionHandling {
 
             let sessionID = session.sessionID
             let busySession = isSessionBusy(sessionID)
+            let sessionExporting = isSessionExporting(sessionID)
             let reprocessDisabledReason: String?
             if let error = processingAdmissionError(stage: .processing) {
                 reprocessDisabledReason = error.message
@@ -147,8 +148,8 @@ extension EngineApplicationCore: EngineSessionHandling {
                 reprocessDisabledReason = "このセッションは処理待ちまたは処理中です"
             } else if liveCoordinator.hasWork(sessionID: sessionID) {
                 reprocessDisabledReason = "このセッションのライブ文字起こし処理中です"
-            } else if processingCoordinator.isAutoExporting(sessionID: sessionID) {
-                reprocessDisabledReason = "このセッションは書き出し中のため再処理できません"
+            } else if sessionExporting {
+                reprocessDisabledReason = SavedSessionOperations.reprocessWhileExportingMessage
             } else if let audioDisabledReason {
                 reprocessDisabledReason = audioDisabledReason
             } else if modelPreparationFailure != nil {
@@ -161,14 +162,14 @@ extension EngineApplicationCore: EngineSessionHandling {
                     : !session.hasTranscriptRows ? "文字起こしがないため判定を再試行できません"
                     : session.processingStatus != .classificationPending ? "保留中の判定がありません" : nil)
 
-            var exportState = savedSessionOperations.exports[sessionID]
+            let exportState = busySession ? nil : savedSessionOperations.exportState(sessionID: sessionID)
             var exportPath: String?
             var exportWarning: String?
             var exportProbeFailure: String?
             if case .exported(let result)? = exportState {
                 exportPath = result.folder.path
                 exportWarning = result.warning?.localizedDescription
-            } else if exportState == nil,
+            } else if exportState == nil, !busySession, !sessionExporting,
                       let destinationPath = settings?.exportDestinationPath,
                       session.audioSource != nil {
                 let destination = URL(fileURLWithPath: destinationPath, isDirectory: true)
@@ -187,7 +188,6 @@ extension EngineApplicationCore: EngineSessionHandling {
                     exportProbeFailure = "書き出し先を確認できません: \(error.localizedDescription)"
                 }
             }
-            exportState = savedSessionOperations.exports[sessionID]
             let exportError: EngineFailure?
             let exportFailureMessage: String?
             if case let .failed(message)? = exportState {
@@ -219,8 +219,8 @@ extension EngineApplicationCore: EngineSessionHandling {
                 exportDisabledReason = "終了処理中のため書き出しを開始できません"
             } else if busySession {
                 exportDisabledReason = "このセッションは処理中のため書き出せません"
-            } else if exportState == .exporting || processingCoordinator.isAutoExporting(sessionID: sessionID) {
-                exportDisabledReason = "このセッションは書き出し中です"
+            } else if sessionExporting {
+                exportDisabledReason = SavedSessionOperations.exportBusyMessage
             } else if case .corrupted(let reason) = session.processingStatus {
                 exportDisabledReason = SessionExportError.transcriptCorrupted(reason).localizedDescription
             } else if let audioDisabledReason {
@@ -338,6 +338,10 @@ extension EngineApplicationCore: EngineSessionHandling {
             || liveCoordinator.hasWork(sessionID: sessionID)
     }
 
+    private func isSessionExporting(_ sessionID: UUID) -> Bool {
+        savedSessionOperations.isExporting(sessionID: sessionID, processingCoordinator: processingCoordinator)
+    }
+
     func importSession(_ payload: EngineImportPayload, context: EngineRequestContext) async throws -> EngineSessionPayload {
         try await performMutation { [self] in
             try await importRetained(payload, context: context)
@@ -428,6 +432,12 @@ extension EngineApplicationCore: EngineSessionHandling {
                 stage: .processing, sessionID: sessionID, recoveryAction: .retry
             )
         }
+        if isSessionExporting(sessionID) {
+            throw EngineFailures.commandError(
+                .busy, SavedSessionOperations.reprocessWhileExportingMessage,
+                stage: .processing, sessionID: sessionID, recoveryAction: .retry
+            )
+        }
     }
 
     private func requireDecisionRetryAdmissible(sessionID: UUID) throws {
@@ -446,6 +456,12 @@ extension EngineApplicationCore: EngineSessionHandling {
             throw EngineFailures.commandError(
                 .busy, "このセッションは処理待ちまたは処理中です", stage: .decisions,
                 sessionID: sessionID, recoveryAction: .retry
+            )
+        }
+        if isSessionExporting(sessionID) {
+            throw EngineFailures.commandError(
+                .busy, SavedSessionOperations.reprocessWhileExportingMessage,
+                stage: .decisions, sessionID: sessionID, recoveryAction: .retry
             )
         }
         guard settings.decisionsEnabled else {
@@ -592,6 +608,12 @@ extension EngineApplicationCore: EngineSessionHandling {
                     sessionID: session.sessionID, recoveryAction: .retry
                 )
             }
+            guard !isSessionExporting(session.sessionID) else {
+                throw EngineFailures.commandError(
+                    .busy, SavedSessionOperations.exportBusyMessage, stage: .exporting,
+                    sessionID: session.sessionID, recoveryAction: .retry
+                )
+            }
             return try await exportTrackedBundle(
                 session, to: URL(fileURLWithPath: payload.destinationPath, isDirectory: true)
             )
@@ -613,7 +635,8 @@ extension EngineApplicationCore: EngineSessionHandling {
         ) {
         case .alreadyExporting:
             throw EngineFailures.commandError(
-                .busy, "このセッションは書き出し中です", stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
+                .busy, SavedSessionOperations.exportBusyMessage, stage: .exporting,
+                sessionID: session.sessionID, recoveryAction: .retry
             )
         case let .blocked(message):
             throw EngineFailures.commandError(

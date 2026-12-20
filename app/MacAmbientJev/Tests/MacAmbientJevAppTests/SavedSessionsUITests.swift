@@ -60,6 +60,27 @@ private func exportableSession(status: SavedSessionProcessingStatus) -> SavedSes
 }
 
 @MainActor
+@Test("reprocessing is refused during a manual export", .timeLimit(.minutes(10)))
+func reprocessIsRefusedWhileManualExportIsInProgress() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, _) = try makeState(root: root)
+    let session = exportableSession(status: .complete)
+    state.savedSessionOperations.replaceSessions([.readable(session)])
+    guard case .ready(let attempt) = state.savedSessionOperations.beginExport(session, isMaintainingStorage: false) else {
+        Issue.record("Expected a tracked export attempt")
+        return
+    }
+    state.savedSessionOperations.resetExportDestination()
+
+    await state.reprocess(sessionID: session.sessionID)
+
+    #expect(state.processingStatusText == "このセッションは書き出し中のため再処理できません")
+    #expect(!state.processingQueue.sessionIDs.contains(session.sessionID))
+    state.savedSessionOperations.cancelExport(attempt)
+}
+
+@MainActor
 @Test func exportProbeFailureIsShownWithoutBeingCachedAsAnExportState() async throws {
     let root = tempRoot()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -104,6 +125,28 @@ private func exportableSession(status: SavedSessionProcessingStatus) -> SavedSes
     )))
 
     #expect(state.sessionExports[id] == nil)
+}
+
+@MainActor
+@Test(arguments: [ProcessingRequestKind.replacement, .decisionRetry])
+func finishingATranscriptMutationForgetsTheSessionsExport(kind: ProcessingRequestKind) throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, _) = try makeState(root: root)
+    let id = UUID()
+    state.savedSessionOperations.recordExistingExport(
+        .exported(SessionExportResult(folder: root.appending(path: "export"), warning: nil)), sessionID: id
+    )
+    state.exportProbeFailures[id] = "probe failure"
+    let result = kind == .replacement
+        ? SessionProcessingResult.completed(metrics: nil, noSpeech: false, replacementGeneration: .notOpened)
+        : nil
+    let item = ProcessingQueueItemSummary(requestID: UUID(), sessionID: id, kind: kind, holdReason: nil)
+
+    state.processingDidChange(.finished(item, result))
+
+    #expect(state.sessionExports[id] == nil)
+    #expect(state.exportProbeFailures[id] == nil)
 }
 
 @Test(arguments: [
