@@ -20,6 +20,28 @@ public enum SessionExportLayout {
         return fileManager.fileExists(atPath: folder.appending(path: transcriptFilename).path)
             && fileManager.fileExists(atPath: folder.appending(path: audioFilename(for: audioSource)).path)
     }
+
+    /// Whether the export folder is known to hold the session's current transcript.
+    public enum ExistingExport: Sendable, Equatable {
+        case none
+        /// `transcript.txt` is byte-identical to the transcript the session would export now.
+        case current
+        /// Complete files exist, but the current transcript could not be confirmed to match them.
+        case unconfirmed
+    }
+
+    public static func existingExport(folder: URL, session: SavedSession) -> ExistingExport {
+        guard let audioSource = session.audioSource,
+              isCompleteExport(folder: folder, audioSource: audioSource) else {
+            return .none
+        }
+        guard let exported = try? Data(contentsOf: folder.appending(path: transcriptFilename)),
+              let current = try? SessionExporter.currentTranscript(session: session),
+              exported == current else {
+            return .unconfirmed
+        }
+        return .current
+    }
 }
 
 public enum SessionExportError: Error, LocalizedError, Equatable {
@@ -33,6 +55,7 @@ public enum SessionExportError: Error, LocalizedError, Equatable {
     case windowsPreviousExportMoveAccessDenied(existingExport: String, previous: String, originalError: String)
     case previousExportNotRestored(path: String, exportFailure: String, restoreFailure: String)
     case previousExportNotRemoved(path: String, cleanupFailure: String)
+    case staleStagingNotRemoved(path: String, cleanupFailure: String)
 
     public var errorDescription: String? {
         switch self {
@@ -56,6 +79,8 @@ public enum SessionExportError: Error, LocalizedError, Equatable {
             "書き出せませんでした: \(exportFailure)。以前の書き出しを元の名前へ戻せませんでした（\(path) に残っています）: \(restoreFailure)"
         case .previousExportNotRemoved(let path, let cleanupFailure):
             "書き出しは完了しましたが、置き換えた以前の書き出し \(path) を削除できませんでした: \(cleanupFailure)"
+        case .staleStagingNotRemoved(let path, let cleanupFailure):
+            "書き出しは完了しましたが、以前の書き出しの中断で残った作業用フォルダー \(path) を削除できませんでした: \(cleanupFailure)"
         }
     }
 }
@@ -107,20 +132,8 @@ public struct SessionExporter: Sendable {
         guard let audioSource = try layout.audioSource(for: layout.loadManifest()) else {
             throw SessionExportError.audioUnavailable
         }
-        guard let timeline = try audioSource.timeline else { throw SessionExportError.audioUnavailable }
-        let manifest = try layout.loadManifest()
-        guard try EventLogTranscriptReader().read(eventsURL: layout.eventsURL, sessionID: manifest.sessionID) != nil else {
-            throw SessionExportError.noTranscript
-        }
-        // An export is final, so the current generation must cover the whole saved audio timeline.
-        let stored = try EventLogTranscriptReader().validateCompletion(
-            eventsURL: layout.eventsURL, sessionID: manifest.sessionID, frameCount: timeline.committedFrames
-        )
-        let segments = try TranscriptMaterializer(sampleRate: stored.state.generation.sampleRate)
-            .materialize(events: stored.events, activeRuns: stored.state.runs)
-        let renderedTranscript = try TranscriptTextRenderer.render(segments)
-        guard !renderedTranscript.isEmpty else { throw SessionExportError.noTranscript }
-        let transcript = Data(renderedTranscript.utf8)
+        guard try audioSource.timeline != nil else { throw SessionExportError.audioUnavailable }
+        let transcript = try Self.currentTranscript(session: session)
         let audioSourceURL: URL
         switch audioSource {
         case .recordedPCM:
@@ -142,6 +155,7 @@ public struct SessionExporter: Sendable {
         let previous = root.appending(path: ".export-\(sessionID).previous", directoryHint: .isDirectory)
 
         try recoverInterruptedReplacement(destination: destination, previous: previous, root: root)
+        let staleStagingWarning = removeOtherSessionsStaging(besides: staging, root: root)
         try SessionFileAccess.removeIfPresent(staging, relativeTo: root)
         try SessionFileAccess.createExclusiveDirectory(staging, relativeTo: root)
 
@@ -180,7 +194,61 @@ public struct SessionExporter: Sendable {
                 warning: .previousExportNotRemoved(path: previous.path, cleanupFailure: error.localizedDescription)
             )
         }
-        return SessionExportResult(folder: folder, warning: nil)
+        return SessionExportResult(folder: folder, warning: staleStagingWarning)
+    }
+
+    /// A crash mid-export leaves `.export-<session id>.partial` behind, and only that session's
+    /// next export would clear it. Remove every such folder of this exporter's own naming, from
+    /// any session; other names are never touched. Returns the first removal failure.
+    private func removeOtherSessionsStaging(besides current: URL, root: URL) -> SessionExportError? {
+        let entries: [URL]
+        do {
+            entries = try SessionFileAccess.contentsOfDirectory(root, relativeTo: root)
+        } catch {
+            return .staleStagingNotRemoved(path: root.path, cleanupFailure: error.localizedDescription)
+        }
+        var firstFailure: SessionExportError?
+        for entry in entries where entry.lastPathComponent != current.lastPathComponent
+            && Self.isStagingName(entry.lastPathComponent) {
+            do {
+                try operations.remove(entry, root)
+            } catch {
+                firstFailure = firstFailure
+                    ?? .staleStagingNotRemoved(path: entry.path, cleanupFailure: error.localizedDescription)
+            }
+        }
+        return firstFailure
+    }
+
+    /// Exactly `.export-<lowercase UUID>.partial`.
+    static func isStagingName(_ name: String) -> Bool {
+        let prefix = ".export-", suffix = ".partial"
+        guard name.hasPrefix(prefix), name.hasSuffix(suffix),
+              name.count == prefix.count + 36 + suffix.count else { return false }
+        let id = String(name.dropFirst(prefix.count).dropLast(suffix.count))
+        return UUID(uuidString: id)?.uuidString.lowercased() == id
+    }
+
+    /// The `transcript.txt` bytes the session exports now. An export is final, so the current
+    /// generation must cover the whole saved audio timeline.
+    static func currentTranscript(session: SavedSession) throws -> Data {
+        let layout = SessionLayout(sessionURL: session.sessionURL)
+        let manifest = try layout.loadManifest()
+        guard let audioSource = try layout.audioSource(for: manifest),
+              let timeline = try audioSource.timeline else {
+            throw SessionExportError.audioUnavailable
+        }
+        guard try EventLogTranscriptReader().read(eventsURL: layout.eventsURL, sessionID: manifest.sessionID) != nil else {
+            throw SessionExportError.noTranscript
+        }
+        let stored = try EventLogTranscriptReader().validateCompletion(
+            eventsURL: layout.eventsURL, sessionID: manifest.sessionID, frameCount: timeline.committedFrames
+        )
+        let segments = try TranscriptMaterializer(sampleRate: stored.state.generation.sampleRate)
+            .materialize(events: stored.events, activeRuns: stored.state.runs)
+        let renderedTranscript = try TranscriptTextRenderer.render(segments)
+        guard !renderedTranscript.isEmpty else { throw SessionExportError.noTranscript }
+        return Data(renderedTranscript.utf8)
     }
 
     /// A crash between moving the old bundle aside and publishing the new one leaves only the

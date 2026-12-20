@@ -1048,3 +1048,69 @@ func exportDropsAStaleAsideBundleWhenTheDestinationExists() async throws {
 
     #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.exportRoot.path) == [prior.lastPathComponent])
 }
+
+@Test
+func exportClearsStagingLeftByAnInterruptedExportOfAnotherSession() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let root = fixture.exportRoot
+    let fileManager = FileManager.default
+    try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+    let otherStaging = root.appending(path: ".export-\(UUID().uuidString.lowercased()).partial", directoryHint: .isDirectory)
+    try fileManager.createDirectory(at: otherStaging, withIntermediateDirectories: true)
+    try Data("half".utf8).write(to: otherStaging.appending(path: "transcript.txt"))
+    let keep = [
+        ".export-\(UUID().uuidString).partial",
+        ".export-not-a-uuid.partial",
+        ".export-\(UUID().uuidString.lowercased()).partial.bak",
+        ".hidden-notes",
+        "user-folder",
+    ]
+    for name in keep { try fileManager.createDirectory(at: root.appending(path: name), withIntermediateDirectories: true) }
+
+    let result = try SessionExporter().export(session: session, to: root)
+
+    #expect(result.warning == nil)
+    #expect(!fileManager.fileExists(atPath: otherStaging.path))
+    let remaining = Set(try fileManager.contentsOfDirectory(atPath: root.path))
+    #expect(remaining == Set(keep + [session.sessionURL.lastPathComponent]))
+}
+
+@Test
+func staleStagingThatCannotBeRemovedIsReportedAsAWarning() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let root = fixture.exportRoot
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let name = ".export-\(UUID().uuidString.lowercased()).partial"
+    try FileManager.default.createDirectory(at: root.appending(path: name), withIntermediateDirectories: true)
+
+    let exporter = SessionExporter(operations: operations(failRemove: { url in
+        url.lastPathComponent == name ? "cleanup refused" : nil
+    }))
+    let result = try exporter.export(session: session, to: root)
+
+    let stalePath = root.resolvingSymlinksInPath().appending(path: name).path
+    #expect(result.warning == .staleStagingNotRemoved(path: stalePath, cleanupFailure: "cleanup refused"))
+    #expect(FileManager.default.fileExists(atPath: result.folder.appending(path: "transcript.txt").path))
+}
+
+@Test
+func existingExportMatchesOnlyWhenTheTranscriptIsTheCurrentOne() async throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let session = try await fixture.writeLiveSession()
+    let audioSource = try #require(session.audioSource)
+    #expect(SessionExportLayout.existingExport(folder: fixture.exportRoot.appending(path: "none"), session: session) == .none)
+
+    let folder = try SessionExporter().export(session: session, to: fixture.exportRoot).folder
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .current)
+
+    try Data("an older version".utf8).write(to: folder.appending(path: "transcript.txt"))
+    #expect(SessionExportLayout.existingExport(folder: folder, session: session) == .unconfirmed)
+    // The older files are never removed.
+    #expect(SessionExportLayout.isCompleteExport(folder: folder, audioSource: audioSource))
+    #expect(try String(contentsOf: folder.appending(path: "transcript.txt"), encoding: .utf8) == "an older version")
+}

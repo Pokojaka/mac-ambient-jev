@@ -209,7 +209,7 @@ struct SavedSessionsView: View {
             .disabled(session.exportUnavailableReason != nil || state == .exporting || queuedSessionIDs.contains(session.sessionID))
             .help(exportHelp(session))
 
-            if case .exported = state {
+            if state.hasExportFolder {
                 Button {
                     onRevealExport(session.sessionID)
                 } label: {
@@ -230,6 +230,11 @@ struct SavedSessionsView: View {
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        case .unconfirmedExport(let folder):
+            Text("以前の書き出しあり（現在の内容と一致を確認できません）: \(folder.lastPathComponent)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.caption)
@@ -357,5 +362,14 @@ extension SavedSession {
             return SessionExportError.recordingNotCompacted.localizedDescription
         }
         return nil
+    }
+}
+
+private extension Optional where Wrapped == SessionExportState {
+    var hasExportFolder: Bool {
+        switch self {
+        case .exported, .unconfirmedExport: true
+        case .exporting, .failed, nil: false
+        }
     }
 }
