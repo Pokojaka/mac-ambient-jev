@@ -97,9 +97,13 @@ public struct AppPaths: Sendable {
         return url
     }
 
+    /// The folder under Application Support, Caches and LocalAppData that holds this app's data.
+    /// The Windows shell uses the same name.
+    public static let dataFolderName = "mac-ambient-jev"
+
     public var root: URL {
         applicationSupportURL
-            .appending(path: "mac-ambient-jev", directoryHint: .isDirectory)
+            .appending(path: Self.dataFolderName, directoryHint: .isDirectory)
     }
 
     public var sessionsRoot: URL {
@@ -112,7 +116,7 @@ public struct AppPaths: Sendable {
 
     public var cachesRoot: URL {
         cacheURL
-            .appending(path: "mac-ambient-jev", directoryHint: .isDirectory)
+            .appending(path: Self.dataFolderName, directoryHint: .isDirectory)
     }
     public var protectedSessionsRoots: [URL] {
         #if os(macOS)
@@ -121,8 +125,8 @@ public struct AppPaths: Sendable {
         return [
             root,
             cachesRoot,
-            container.appending(path: "Application Support/mac-ambient-jev"),
-            container.appending(path: "Caches/mac-ambient-jev")
+            container.appending(path: "Application Support/\(Self.dataFolderName)"),
+            container.appending(path: "Caches/\(Self.dataFolderName)")
         ]
         #else
         return [root, cachesRoot]

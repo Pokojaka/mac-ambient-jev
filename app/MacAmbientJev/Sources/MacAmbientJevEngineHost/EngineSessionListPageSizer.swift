@@ -23,7 +23,7 @@ struct EngineSessionListPageSizer {
     }
 
     func end(from start: Int, limit: Int) throws -> Int {
-        let maximumEnd = min(summaryByteCounts.count, start + min(limit, 100))
+        let maximumEnd = min(summaryByteCounts.count, start + min(limit, EngineProtocolLimits.sessionListMaxLimit))
         var end = start
         var pageByteCount = fixedByteCount
 

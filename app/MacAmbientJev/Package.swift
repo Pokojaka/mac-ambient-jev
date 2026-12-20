@@ -82,7 +82,8 @@ var targets: [Target] = [
         name: "MacAmbientJevCoreTests",
         dependencies: [
             "MacAmbientJevCore",
-            "MacAmbientJevClauseTaggerFixtures"
+            "MacAmbientJevClauseTaggerFixtures",
+            "MacAmbientJevTestSupport"
         ]
     ),
     .testTarget(
@@ -91,8 +92,8 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "MacAmbientJevEngineProtocolTests",
-        dependencies: ["MacAmbientJevEngineProtocol"],
-        // The golden NDJSON is read through #filePath, so it is not a bundled resource.
+        dependencies: ["MacAmbientJevEngineProtocol", "MacAmbientJevTestSupport"],
+        // The golden NDJSON and engine-limits.json are read through #filePath, so it is not a bundled resource.
         exclude: ["Fixtures"]
     ),
     .testTarget(
@@ -517,6 +518,7 @@ var processRecordingDependencies: [Target.Dependency] = [
 ]
 var processRecordingTestDependencies: [Target.Dependency] = [
     "MacAmbientJevProcessRecording",
+    "MacAmbientJevTestSupport",
     "MacAmbientJevCore",
     "MacAmbientJevPipeline"
 ]

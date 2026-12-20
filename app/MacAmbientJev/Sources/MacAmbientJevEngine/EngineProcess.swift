@@ -47,9 +47,6 @@ struct EngineLaunchOptions: Equatable {
 
 /// The engine process: stdin/stdout NDJSON, one controller, diagnostics on stderr only.
 enum EngineProcess {
-    /// How long a requested shutdown waits for running processing to pause before it fails.
-    static let shutdownPauseTimeout = Duration.seconds(30)
-
     /// Returns the process exit code: 0 for a requested shutdown or a client disconnect, non-zero otherwise.
     @MainActor
     static func run(arguments: [String]) async -> Int32 {
@@ -112,7 +109,7 @@ enum EngineProcess {
                     paths: paths,
                     logicalCPUCount: logicalCPUCount,
                     sleep: { try await Task.sleep(for: $0) },
-                    shutdownPauseTimeout: shutdownPauseTimeout,
+                    shutdownPauseTimeout: EngineApplicationConfiguration.productionShutdownPauseTimeout,
                     timeZone: timeZone
                 ),
                 capture: WindowsEngineCapture(

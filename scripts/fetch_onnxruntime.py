@@ -10,9 +10,10 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pinned_download
+import pins
 
 
-VERSION = "1.31.0"
+VERSION = pins.load()["onnxruntime"]["version"]
 PACKAGE_NAME = f"microsoft.ml.onnxruntime.{VERSION}.nupkg"
 PACKAGE_URL = f"https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/{VERSION}/{PACKAGE_NAME}"
 PACKAGE_BYTES = 159626085

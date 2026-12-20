@@ -19,8 +19,6 @@ public sealed partial class MainWindow : Window
     private ShellUiContext? _context; private LiveViewModel? _live; private TranscriptScrollAdapter? _scroll;
     private SessionsViewModel? _sessions; private SavedSessionsWindow? _savedSessionsWindow;
     private SettingsViewModel? _settings; private DiagnosticsViewModel? _diagnostics; private SettingsDialog? _settingsDialog;
-    /// The shell waits longer than the engine's own shutdown pause (30 s) before offering a forced exit.
-    private static readonly TimeSpan EngineCloseWait = TimeSpan.FromSeconds(60);
     private readonly ShellLog _log;
     private readonly ShutdownRelaunch _shutdown;
     private bool _allowFinalClose;
@@ -414,7 +412,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            try { await closeTask.WaitAsync(EngineCloseWait); FinalClose(cleanupSucceeded); return; }
+            try { await closeTask.WaitAsync(EngineShellLimits.CloseWait); FinalClose(cleanupSucceeded); return; }
             catch (Exception) when (client.ProcessExitCode is int)
             {
                 continue;
@@ -445,7 +443,7 @@ public sealed partial class MainWindow : Window
                 }
                 if (closeTask.IsCompleted)
                 {
-                    try { await client.Completion.WaitAsync(EngineCloseWait); FinalClose(cleanupSucceeded && closeTask.IsCompletedSuccessfully); return; }
+                    try { await client.Completion.WaitAsync(EngineShellLimits.CloseWait); FinalClose(cleanupSucceeded && closeTask.IsCompletedSuccessfully); return; }
                     catch (Exception waitFailure) { ShowFailure(WindowFailureStage.EngineShutdown, waitFailure, client.Failure); }
                 }
             }

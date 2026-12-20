@@ -4,9 +4,10 @@ import sys
 from pathlib import Path
 
 import pinned_download
+import pins
 
 
-COMMIT = "5cd7945676eb32225748052e2e6a0580e4686a08"
+COMMIT = pins.load()["silero_vad"]["commit"]
 MODEL_FILENAME = "silero_vad_16k_op15.onnx"
 BYTES = 1289603
 SHA256 = "7ed98ddbad84ccac4cd0aeb3099049280713df825c610a8ed34543318f1b2c49"

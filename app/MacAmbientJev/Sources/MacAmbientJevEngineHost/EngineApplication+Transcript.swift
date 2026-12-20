@@ -5,7 +5,7 @@ import MacAmbientJevPipeline
 
 extension EngineApplicationCore {
     /// The most rows `rows` and `transcript.watch` carry; the protocol's page limit.
-    static let transcriptPageLimit = 200
+    static let transcriptPageLimit = EngineProtocolLimits.transcriptReadMaxLimit
 
     private func newRevision() -> UInt64 {
         nextTranscriptRevision += 1

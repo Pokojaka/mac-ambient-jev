@@ -13,9 +13,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pins
+
 MODEL_ID = "Pokojaka/modernbert-ja-30m-utterance-tagger"
-MODEL_REVISION = "90501ea32d56d71f34287039512346537e0aaa4c8fd830e0c3b5746d8fb544c9"
-TOKENIZER_SHA256 = "0a94ac9a0a02c067bdef25b72ae9f4ee33f48f552e55988d444f6d25eeb1d062"
+MODEL_REVISION = pins.load()["clause_tagger"]["model_revision"]
+TOKENIZER_SHA256 = pins.load()["clause_tagger"]["tokenizer_sha256"]
 FIXTURE_SHA256 = "41650293a866faba413cabaf568807243dc4684f4fca1f9660a0d26ec0860726"
 CONVERTER_SOURCE_SHA256 = "8d2ede7897806df8e03b1aa7ad5adc0b14dacbcab1a1b508245e7522af9c4f3a"
 CONVERTER_LOGICAL_SOURCE = "clf/convert.py"
@@ -73,7 +75,7 @@ LOCKED_DIRECT_VERSIONS = {
     "transformers": "5.12.0",
     "onnx": "1.21.0",
     "onnxscript": "0.7.0",
-    "onnxruntime": "1.31.0",
+    "onnxruntime": pins.load()["onnxruntime"]["version"],
     "numpy": "2.5.4",
     "tokenizers": "0.22.2",
 }
@@ -978,7 +980,7 @@ def _run_export(args: argparse.Namespace) -> dict[str, Any]:
     ort_metadata = session.get_modelmeta().custom_metadata_map
     if ort_metadata != {key: str(value) for key, value in IDENTITY.items()}:
         raise ValueError("ORT-reloaded model metadata differs from the required identity")
-    checks.append("ORT 1.31.0 CPU-only session is sequential, single-threaded, no arena, and fallback-disabled")
+    checks.append(f"ORT {pins.load()['onnxruntime']['version']} CPU-only session is sequential, single-threaded, no arena, and fallback-disabled")
 
     aggregate = {head: 0.0 for head in HEADS}
     comparison_maxima = {

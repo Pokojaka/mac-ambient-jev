@@ -79,6 +79,7 @@ bash scripts/run_app.sh
 
 ```bash
 python3 scripts/check_doc_references.py
+python3 -B scripts/check_pins.py
 bash scripts/verify_v1.sh
 ```
 

@@ -33,14 +33,14 @@ public sealed record EngineSettings(
     public void Validate(string path)
     {
         WireCheck.Require(SchemaVersion == 1, path + ".schema_version", "schema_version must be 1.");
-        WireCheck.Range(Threads, 1, 4, path + ".threads");
+        WireCheck.Range(Threads, 1, EngineProtocolLimits.MaxThreads, path + ".threads");
         WireCheck.OptionalNonempty(ExportDestinationPath, path + ".export_destination_path");
     }
 
     public void ValidateLogicalCPUCount(long logicalCPUCount)
     {
         WireCheck.Require(logicalCPUCount > 0, "$.logicalCPUCount", "logicalCPUCount must be positive.");
-        WireCheck.Require(Threads <= Math.Min(4, logicalCPUCount), "$.threads", "threads exceed logical CPU limit.");
+        WireCheck.Require(Threads <= Math.Min(EngineProtocolLimits.MaxThreads, logicalCPUCount), "$.threads", "threads exceed logical CPU limit.");
     }
 }
 
@@ -85,7 +85,7 @@ public sealed record EngineSessionListPayload(
     public void Validate(string path)
     {
         WireCheck.OptionalNonempty(Cursor, path + ".cursor");
-        WireCheck.Range(Limit, 1, 100, path + ".limit");
+        WireCheck.Range(Limit, 1, EngineProtocolLimits.SessionListMaxLimit, path + ".limit");
     }
 }
 
@@ -100,7 +100,7 @@ public sealed record EngineTranscriptReadPayload(
     {
         WireCheck.Nonempty(SessionID, path + ".session_id");
         WireCheck.OptionalNonempty(Cursor, path + ".cursor");
-        WireCheck.Range(Limit, 1, 200, path + ".limit");
+        WireCheck.Range(Limit, 1, EngineProtocolLimits.TranscriptReadMaxLimit, path + ".limit");
     }
 }
 

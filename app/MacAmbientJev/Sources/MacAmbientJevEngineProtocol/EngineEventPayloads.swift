@@ -291,7 +291,10 @@ public struct EngineCapabilities: Codable, Equatable, Sendable {
     ) throws {
         try enginePayloadRequire(!sources.isEmpty, "sources must not be empty")
         try enginePayloadRequireUnique(sources.map(\.rawValue), "sources")
-        try enginePayloadRequire((1...4).contains(maximumThreads), "maximum_threads must be between 1 and 4")
+        try enginePayloadRequire(
+            (1...EngineProtocolLimits.maxThreads).contains(maximumThreads),
+            "maximum_threads must be between 1 and \(EngineProtocolLimits.maxThreads)"
+        )
         self.sources = sources
         self.maximumThreads = maximumThreads
         self.automaticInputVolume = automaticInputVolume

@@ -124,7 +124,7 @@ public struct PortableImportedAudioTimelineBuilder: ImportedAudioTimelineBuildin
         guard declaredLength > 0, declaredLength <= UInt64(Int64.max) else {
             throw PortableAudioImportError.invalidDecoderMetadata
         }
-        guard sampleRate == 16_000, channels == 1 else {
+        guard Double(sampleRate) == CanonicalAudio.sampleRate, channels == 1 else {
             throw PortableAudioImportError.linuxRequiresCanonicalAudio(
                 sampleRate: sampleRate,
                 channels: channels

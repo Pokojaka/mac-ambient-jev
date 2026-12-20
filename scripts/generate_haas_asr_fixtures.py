@@ -19,11 +19,12 @@ import random
 import sys
 from pathlib import Path
 
+import pins
 import sentencepiece as spm
 import soundfile as sf
 
 REQUIRED_PACKAGES = {
-    "onnxruntime": "1.31.0",
+    "onnxruntime": pins.load()["onnxruntime"]["version"],
     "librosa": "0.11.0",
     "numpy": "1.26.4",
     "soundfile": "0.13.1",

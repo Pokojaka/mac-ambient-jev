@@ -1,3 +1,5 @@
+import MacAmbientJevCore
+
 /// Speech start and end decisions from one probability per VAD chunk, with hysteresis.
 ///
 /// Ported from FluidAudio 0.15.8 `VadManager+Streaming.swift` (`streamingStateMachine`),
@@ -7,7 +9,7 @@
 public struct VADStreamingStateMachine: Sendable {
     static let negativeThresholdOffset: Float = 0.15
     static let minimumNegativeThreshold: Float = 0.01
-    static let sampleRate = 16_000
+    static let sampleRate = Int(CanonicalAudio.sampleRate)
 
     public static var negativeThreshold: Float {
         max(

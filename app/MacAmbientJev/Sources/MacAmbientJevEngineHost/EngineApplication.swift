@@ -8,6 +8,10 @@ public struct EngineApplicationConfiguration: Sendable {
     public let logicalCPUCount: Int
     /// The pacing sleep of live transcription.
     public let sleep: @MainActor @Sendable (Duration) async throws -> Void
+    /// How long the production engine's shutdown waits for running processing to stop at its next boundary
+    /// before it fails. The Windows shell waits longer before it offers a forced exit.
+    public static let productionShutdownPauseTimeout = Duration.seconds(30)
+
     /// How long shutdown waits for running processing to stop at its next boundary before it fails.
     public let shutdownPauseTimeout: Duration
     /// The zone of session folder names and display names.
@@ -330,7 +334,7 @@ final class EngineApplicationCore {
     func capabilities() throws -> EngineCapabilities {
         try EngineCapabilities(
             sources: [.microphone, .systemAudio],
-            maximumThreads: min(PortableThreadLimit.maximum, logicalCPUCount),
+            maximumThreads: min(EngineProtocolLimits.maxThreads, logicalCPUCount),
             automaticInputVolume: .none, thermalMonitoring: .none
         )
     }
@@ -533,11 +537,6 @@ final class EngineApplicationCore {
 // The Sendable requirement of the protocol must be declared in the class's file; its witnesses are in
 // `EngineApplication+Processing.swift`.
 extension EngineApplicationCore: SessionRecoveryEffects {}
-
-enum PortableThreadLimit {
-    /// The engine accepts at most four inference threads, matching `PortableProcessingConfiguration.maximumThreads`.
-    static let maximum = 4
-}
 
 /// A transcript row that failed to project or encode, with the input it failed on.
 struct EngineTranscriptRowFailure: Equatable {

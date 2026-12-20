@@ -18,6 +18,7 @@
 ```bash
 python3 -B scripts/check_portable_core.py
 python3 scripts/check_doc_references.py
+python3 -B scripts/check_pins.py
 dotnet restore app/Windows/MacAmbientJev.Portable.slnx --locked-mode
 dotnet test app/Windows/MacAmbientJev.Portable.slnx -c Release --no-restore
 python3 -B scripts/fetch_onnxruntime.py

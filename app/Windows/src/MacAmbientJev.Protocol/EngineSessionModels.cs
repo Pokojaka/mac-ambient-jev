@@ -167,7 +167,7 @@ public sealed record EngineSessionListResult(
     {
         if (Sessions is not null)
         {
-            WireCheck.Require(Sessions.Length <= 100, path + ".sessions", "sessions must contain at most 100 entries.");
+            WireCheck.Require(Sessions.Length <= EngineProtocolLimits.SessionListMaxLimit, path + ".sessions", $"sessions must contain at most {EngineProtocolLimits.SessionListMaxLimit} entries.");
             WireCheck.Unique(Sessions.Where(session => session is not null && session.FolderID is not null).Select(session => session.FolderID), path + ".sessions");
         }
 
