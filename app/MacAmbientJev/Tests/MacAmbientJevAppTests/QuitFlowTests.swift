@@ -12,8 +12,14 @@ private final class FakeQuitEnvironment: QuitFlowEnvironment {
     var failureAnswer = true
     var stopError: (any Error)?
     private(set) var events: [String] = []
+    private(set) var beginQuitCount = 0
 
     init(activities: [QuitActivity]) { quitActivities = activities }
+
+    func beginQuit() {
+        beginQuitCount += 1
+        events.append("begin")
+    }
 
     func confirmQuit(_ activities: [QuitActivity]) -> Bool {
         events.append("confirm:\(activities)")
@@ -61,7 +67,7 @@ func cancelDoesNotQuitOrStop() async {
     let environment = FakeQuitEnvironment(activities: [.recording])
     environment.confirmAnswer = false
     #expect(await QuitFlow(environment: environment).shouldTerminate() == false)
-    #expect(environment.events == ["confirm:[MacAmbientJev.QuitActivity.recording]"])
+    #expect(environment.events == ["begin", "confirm:[MacAmbientJev.QuitActivity.recording]"])
 }
 
 @MainActor
@@ -69,7 +75,8 @@ func cancelDoesNotQuitOrStop() async {
 func confirmedQuitStopsThenTerminates() async {
     let environment = FakeQuitEnvironment(activities: [.recording, .processing])
     #expect(await QuitFlow(environment: environment).shouldTerminate())
-    #expect(environment.events.count == 2)
+    #expect(environment.events.count == 3)
+    #expect(environment.events.first == "begin")
     #expect(environment.events.last == "stop")
 }
 
@@ -136,6 +143,41 @@ func stopForQuitReportsAnUnsavedRecording() async throws {
 
     await #expect(throws: QuitStopError.self) { try await state.stopForQuit() }
     #expect(state.recordingPhase == .idle)
+}
+
+@MainActor
+@Test("a recording failure that happens while the quit confirmation is open fails the stop for quit", .timeLimit(.minutes(10)))
+func stopForQuitReportsAFailureFromDuringConfirmation() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let state = makeQuitState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults)
+    await state.startRecording()
+    #expect(state.quitActivities == [.recording])
+
+    AppQuitEnvironment(appState: state).beginQuit()
+    state.recordingDidFinish(.failed("disk full while dialog open"))
+    #expect(state.recordingPhase == .idle)
+
+    await #expect(throws: QuitStopError.recordingNotSaved("disk full while dialog open")) {
+        try await state.stopForQuit()
+    }
+}
+
+@MainActor
+@Test("a recording failure from before the quit confirmation does not fail the stop for quit", .timeLimit(.minutes(10)))
+func stopForQuitIgnoresAFailureFromBeforeConfirmation() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let state = makeQuitState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults)
+    state.recordingDidFinish(.failed("old failure"))
+
+    AppQuitEnvironment(appState: state).beginQuit()
+
+    try await state.stopForQuit()
 }
 
 private struct AudioCaptureStopFailure: Error, LocalizedError {

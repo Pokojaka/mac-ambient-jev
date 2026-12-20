@@ -174,3 +174,22 @@ def test_prepare_resource_gives_urlopen_a_timeout(tmp_path, monkeypatch):
         prepare_resource(_resource(), cache_root=tmp_path / "cache")
     assert seen["timeout"] == DOWNLOAD_TIMEOUT_SECONDS
     assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_prepare_resource_turns_a_connect_timeout_into_timeout_error(tmp_path, monkeypatch):
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(TimeoutError, match="made no progress"):
+        prepare_resource(_resource(), cache_root=tmp_path / "cache")
+    assert list((tmp_path / "cache").iterdir()) == []
+
+
+def test_prepare_resource_keeps_other_url_errors(tmp_path, monkeypatch):
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.URLError("name resolution failed")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(urllib.error.URLError, match="name resolution failed"):
+        prepare_resource(_resource(), cache_root=tmp_path / "cache")

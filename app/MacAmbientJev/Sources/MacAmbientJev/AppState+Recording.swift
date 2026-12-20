@@ -212,10 +212,15 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
         )
     }
 
+    /// Forgets a recording failure that the user has already seen, so `stopForQuit` reports only a failure
+    /// that happens after the quit confirmation began.
+    func discardRecordingFailureForQuit() {
+        lastRecordingFailureMessage = nil
+    }
+
     /// Ends recording through the Stop path, waits for an import to finish, then pauses processing so that
     /// the next launch's recovery resumes it. Throws when a recording could not be saved or an operation did not end.
     func stopForQuit() async throws {
-        lastRecordingFailureMessage = nil
         let wasImporting = recordingPhase == .importing
         switch recordingPhase {
         case .recording:

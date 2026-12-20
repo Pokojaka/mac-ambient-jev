@@ -60,6 +60,37 @@ private func exportableSession(status: SavedSessionProcessingStatus) -> SavedSes
 }
 
 @MainActor
+@Test func exportProbeFailureIsShownWithoutBeingCachedAsAnExportState() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let id = UUID()
+    let source = root.appending(path: "a.wav")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data([0, 1, 2, 3]).write(to: source)
+    let url = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: id, source: .imported(originalFilename: "a.wav"),
+        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    _ = try AudioImporter().importFile(source, into: url)
+    state.refreshSavedSessions()
+    let exportDirectory = root.appending(path: "export-destination", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: exportDirectory)
+    state.exportDirectoryPath = state.exportDestination.path
+
+    try FileManager.default.removeItem(at: exportDirectory)
+    await state.probeExistingExport(sessionID: id)
+    #expect(state.sessionExports[id] == nil)
+    #expect(state.exportProbeFailures[id]?.hasPrefix("書き出し先を確認できません: ") == true)
+
+    try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
+    await state.probeExistingExport(sessionID: id)
+    #expect(state.sessionExports[id] == nil)
+    #expect(state.exportProbeFailures[id] == nil)
+}
+
+@MainActor
 @Test func beginningADecisionRetryForgetsTheSessionsExportState() async throws {
     let root = tempRoot()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -99,7 +130,7 @@ private func helpView(
         sessions: [.readable(session)], selectedSessionURL: session.sessionURL,
         isRecordingOrImporting: false, isMaintainingStorage: isMaintainingStorage,
         queuedSessionIDs: heldIDs, modelHeldSessionIDs: heldIDs,
-        modelWaitingText: modelPreparation.waitingText, sessionExports: [:], hasExportDestination: true,
+        modelWaitingText: modelPreparation.waitingText, sessionExports: [:], exportProbeFailures: [:], hasExportDestination: true,
         onRefresh: {}, onSelect: { _ in }, onReprocess: { _ in }, onExport: { _ in },
         onRevealExport: { _ in }, onRevealSessionFolder: { _ in }
     )

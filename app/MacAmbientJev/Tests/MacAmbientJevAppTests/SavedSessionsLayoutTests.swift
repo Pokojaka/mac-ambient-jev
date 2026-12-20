@@ -26,6 +26,7 @@ func longUnreadableReasonDoesNotStretchTheSavedSessionsWindow() {
         modelHeldSessionIDs: [],
         modelWaitingText: ModelPreparationStatus.waitingForModelsText,
         sessionExports: [:],
+        exportProbeFailures: [:],
         hasExportDestination: false,
         onRefresh: {},
         onSelect: { _ in },

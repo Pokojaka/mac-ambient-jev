@@ -5,6 +5,7 @@ import os
 import pathlib
 import re
 import tempfile
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -97,7 +98,12 @@ def prepare_resource(
                         if not chunk:
                             break
                         output.write(chunk)
-            except TimeoutError as error:
+            except (TimeoutError, urllib.error.URLError) as error:
+                # urlopen wraps a connect or header timeout in URLError(reason=TimeoutError).
+                if isinstance(error, urllib.error.URLError) and not isinstance(
+                    error.reason, TimeoutError
+                ):
+                    raise
                 raise TimeoutError(
                     f"download of {resource.get('name', filename)} made no progress "
                     f"for {DOWNLOAD_TIMEOUT_SECONDS}s: {url}"

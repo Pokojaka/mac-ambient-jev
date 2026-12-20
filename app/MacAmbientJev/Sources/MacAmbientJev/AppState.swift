@@ -110,6 +110,9 @@ final class AppState: ObservableObject {
     }
     @Published var exportDirectoryPath: String?
     @Published var exportDestinationMessage: String?
+    /// The latest probe of a session's export folder that could not reach the destination. It is shown for that
+    /// session only and never stands in for an export state, so the next probe checks the destination again.
+    @Published var exportProbeFailures: [UUID: String] = [:]
     @Published var sessionsRootMessage: String?
 
     var savedSessions: [SavedSessionSummary] { savedSessionOperations.sessions }

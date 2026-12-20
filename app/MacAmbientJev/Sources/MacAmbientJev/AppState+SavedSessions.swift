@@ -252,6 +252,7 @@ extension AppState {
         }
         let folderName = session.sessionURL.lastPathComponent
         let state: SessionExportState?
+        let probeFailure: String?
         do {
             let existing = try await exportDestination.withAccess { directory -> SessionExportState? in
                 let folder = directory.appending(path: folderName, directoryHint: .isDirectory)
@@ -262,9 +263,12 @@ extension AppState {
                 }
             }
             state = existing
+            probeFailure = nil
         } catch {
-            state = .failed("書き出し先を確認できません: \(error.localizedDescription)")
+            state = nil
+            probeFailure = "書き出し先を確認できません: \(error.localizedDescription)"
         }
+        exportProbeFailures[sessionID] = probeFailure
         if let state {
             savedSessionOperations.recordExistingExport(state, sessionID: sessionID)
         }

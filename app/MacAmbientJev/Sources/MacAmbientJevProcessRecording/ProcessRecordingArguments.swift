@@ -147,7 +147,7 @@ extension ProcessRecordingCommand {
             guard arguments.count == 1, !arguments[0].isEmpty else {
                 throw ProcessRecordingError.invalidArguments
             }
-            let output = URL(fileURLWithPath: arguments[0]).standardizedFileURL
+            let output = URL(fileURLWithPath: arguments[0])
             return .resume(sessionID: id, root: root, output: output, pacing: pacingMode)
         }
         guard (arguments.count == 1 || arguments.count == 2),
@@ -155,9 +155,9 @@ extension ProcessRecordingCommand {
               arguments.count == 1 || !arguments[1].isEmpty else {
             throw ProcessRecordingError.invalidArguments
         }
-        let audioURL = URL(fileURLWithPath: arguments[0]).standardizedFileURL
+        let audioURL = URL(fileURLWithPath: arguments[0])
         let outputURL = arguments.count == 2
-            ? URL(fileURLWithPath: arguments[1]).standardizedFileURL
+            ? URL(fileURLWithPath: arguments[1])
             : audioURL.deletingLastPathComponent().appending(path: "segments.json")
         guard !sameResolvedPath(audioURL, outputURL) else {
             throw ProcessRecordingError.invalidArguments
