@@ -109,7 +109,7 @@ func launchRecoveryLeavesPublishedDecisionPendingsToTheUser() async throws {
     launched.refreshSavedSessions()
     let session = try #require(launched.readableSavedSession(saved.sessionID))
     guard case .ready(let attempt) = launched.savedSessionOperations.beginExport(
-        session, isMaintainingStorage: false
+        session, isMaintainingStorage: false, cacheable: true
     ) else {
         Issue.record("Expected a tracked export attempt")
         return

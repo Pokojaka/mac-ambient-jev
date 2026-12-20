@@ -53,12 +53,12 @@ func exportRejectsDuplicateStartAndRecordsCompletion() {
     )
 
     guard case .ready(let attempt) = operations.beginExport(
-        session, isMaintainingStorage: false
+        session, isMaintainingStorage: false, cacheable: true
     ) else {
         Issue.record("expected export to start")
         return
     }
-    let duplicateStart = operations.beginExport(session, isMaintainingStorage: false)
+    let duplicateStart = operations.beginExport(session, isMaintainingStorage: false, cacheable: true)
     #expect(duplicateStart == .alreadyExporting)
 
     operations.completeExport(attempt, result: result)
@@ -71,7 +71,7 @@ func failedExportCanBeRetried() {
     let session = makeSavedSession()
 
     guard case .ready(let attempt) = operations.beginExport(
-        session, isMaintainingStorage: false
+        session, isMaintainingStorage: false, cacheable: true
     ) else {
         Issue.record("expected export to start")
         return
@@ -79,7 +79,7 @@ func failedExportCanBeRetried() {
     operations.failExport(attempt, message: "export failed")
     #expect(operations.exports[session.sessionID] == .failed("export failed"))
 
-    guard case .ready = operations.beginExport(session, isMaintainingStorage: false) else {
+    guard case .ready = operations.beginExport(session, isMaintainingStorage: false, cacheable: true) else {
         Issue.record("expected export retry to start")
         return
     }
@@ -93,7 +93,7 @@ func existingExportProbeDoesNotOverwriteCurrentState() {
     let folder = URL(fileURLWithPath: "/exports/session")
     let result = SessionExportResult(folder: folder, warning: nil)
 
-    guard case .ready = operations.beginExport(session, isMaintainingStorage: false) else {
+    guard case .ready = operations.beginExport(session, isMaintainingStorage: false, cacheable: true) else {
         Issue.record("expected export to start")
         return
     }
@@ -107,7 +107,7 @@ func resettingExportDestinationClearsExportStates() {
     let session = makeSavedSession()
 
     guard case .ready(let attempt) = operations.beginExport(
-        session, isMaintainingStorage: false
+        session, isMaintainingStorage: false, cacheable: true
     ) else {
         Issue.record("expected export to start")
         return
@@ -123,17 +123,17 @@ func resettingExportDestinationKeepsTheWriteBusyAndDiscardsItsResult(failed: Boo
     var operations = SavedSessionOperations()
     let session = makeSavedSession()
     guard case .ready(let attempt) = operations.beginExport(
-        session, isMaintainingStorage: false
+        session, isMaintainingStorage: false, cacheable: true
     ) else { Issue.record("expected export to start"); return }
     operations.resetExportDestination()
     #expect(operations.exports[session.sessionID] == .exporting)
-    #expect(operations.beginExport(session, isMaintainingStorage: false) == .alreadyExporting)
+    #expect(operations.beginExport(session, isMaintainingStorage: false, cacheable: true) == .alreadyExporting)
     let didFinish = failed
         ? operations.failExport(attempt, message: "export failed")
         : operations.completeExport(attempt, result: SessionExportResult(folder: URL(fileURLWithPath: "/exports/session"), warning: nil))
     #expect(!didFinish)
     #expect(operations.exports.isEmpty)
-    guard case .ready = operations.beginExport(session, isMaintainingStorage: false) else {
+    guard case .ready = operations.beginExport(session, isMaintainingStorage: false, cacheable: true) else {
         Issue.record("expected export to start after the old write finished")
         return
     }

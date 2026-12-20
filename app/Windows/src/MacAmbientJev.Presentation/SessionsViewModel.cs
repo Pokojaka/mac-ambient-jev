@@ -38,15 +38,10 @@ public sealed class SessionsViewModel : ScreenViewModel
     public string? SelectionReasonBarText => EngineFailureText is not null ? null : SelectionDisabledReason;
     public string? ReprocessDisabledReason => ActionDisabledReasonFor(Snapshot, true);
     public string? RetryDecisionsDisabledReason => ActionDisabledReasonFor(Snapshot, false);
-    public string? ActionDisabledReason
-    {
-        get
-        {
-            var reprocess = ReprocessDisabledReason;
-            var retry = RetryDecisionsDisabledReason;
-            return reprocess is null ? retry : retry is null || reprocess == retry ? reprocess : $"{reprocess}\n{retry}";
-        }
-    }
+    public string? ActionDisabledReason => CombineActionReasons(ReprocessDisabledReason, RetryDecisionsDisabledReason);
+
+    private static string? CombineActionReasons(string? reprocess, string? retry) =>
+        reprocess is null ? retry : retry is null || reprocess == retry ? reprocess : $"{reprocess}\n{retry}";
     public string? ExportDisabledReason => ExportDisabledReasonFor(Snapshot);
 
     private static string? SelectionDisabledReasonFor(ShellState state) =>
@@ -84,8 +79,9 @@ public sealed class SessionsViewModel : ScreenViewModel
             inspection is null ? "書き出す録音を選択してください。" :
             inspection.SessionID is null ? ExportUnavailableMessage : null;
     }
-    public string? ActionReasonBarText => EngineFailureText is not null || ActionDisabledReason == ModelPreparationFailureText ? null : WithoutRepeatedStatus(ActionDisabledReason);
+    public string? ActionReasonBarText => EngineFailureText is not null ? null : CombineActionReasons(WithoutRepeatedActionReason(ReprocessDisabledReason), WithoutRepeatedActionReason(RetryDecisionsDisabledReason));
     public string? ExportReasonBarText => EngineFailureText is not null ? null : WithoutRepeatedStatus(ExportDisabledReason);
+    private string? WithoutRepeatedActionReason(string? reason) => reason == ModelPreparationFailureText || reason == SelectionDisabledReason ? null : WithoutRepeatedStatus(reason);
     private string? WithoutRepeatedStatus(string? reason) => reason == Inspection?.StatusText ? null : reason;
     public string ExportWarningTitle => "書き出し済み";
     public string? ExportWarningText => Inspection?.ExportWarning;

@@ -810,7 +810,7 @@ public sealed partial class ShellStoreTests
         using var context = new ShellUiContext(store, dispatcher, clock);
         var vm = new SessionsViewModel(context, new TestFolderRevealer());
 
-        var initialSummary = WithoutTranscript(Readable("folder-1", "session-1", true, true, "完了"));
+        var initialSummary = WithoutTranscript(Readable("folder-1", "session-1", true, true, "完了")) with { RetryDecisionsDisabledReason = "保留中の判定がありません" };
         engine.AutoResponse = command => command switch
         {
             EngineCommand.SessionInspect => new EngineResult.SessionInspect(initialSummary),
@@ -819,7 +819,7 @@ public sealed partial class ShellStoreTests
         Assert.True(await store.SelectSavedSessionAsync(initialSummary));
         await RenderAsync(dispatcher, clock);
         Assert.True(vm.Reprocess.CanExecute(null));
-        Assert.True(vm.RetryDecisions.CanExecute(null));
+        Assert.False(vm.RetryDecisions.CanExecute(null));
 
         engine.AutoResponse = null;
         var current = store.State.Engine!;
@@ -842,7 +842,8 @@ public sealed partial class ShellStoreTests
         Assert.False(vm.Reprocess.CanExecute(null));
         Assert.False(vm.RetryDecisions.CanExecute(null));
         Assert.Equal(vm.ModelPreparationFailureText, vm.ReprocessDisabledReason);
-        Assert.Equal(vm.ModelPreparationFailureText, vm.RetryDecisionsDisabledReason);
+        Assert.Equal("保留中の判定がありません", vm.RetryDecisionsDisabledReason);
+        Assert.Equal("保留中の判定がありません", vm.ActionReasonBarText);
         Assert.NotNull(vm.ModelPreparationFailureText);
     }
 
@@ -916,8 +917,10 @@ public sealed partial class ShellStoreTests
 
         const string selectionDisabled = "録音中または処理中は録音を選択できません。";
         Assert.Equal(selectionDisabled, vm.SelectionDisabledReason);
+        Assert.Equal(selectionDisabled, vm.SelectionReasonBarText);
         Assert.Equal(selectionDisabled, vm.ReprocessDisabledReason);
         Assert.Equal(selectionDisabled, vm.RetryDecisionsDisabledReason);
+        Assert.Null(vm.ActionReasonBarText);
         Assert.False(vm.Reprocess.CanExecute(null));
     }
 }

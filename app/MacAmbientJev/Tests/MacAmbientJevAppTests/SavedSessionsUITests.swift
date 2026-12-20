@@ -67,7 +67,7 @@ func reprocessIsRefusedWhileManualExportIsInProgress() async throws {
     let (state, _) = try makeState(root: root)
     let session = exportableSession(status: .complete)
     state.savedSessionOperations.replaceSessions([.readable(session)])
-    guard case .ready(let attempt) = state.savedSessionOperations.beginExport(session, isMaintainingStorage: false) else {
+    guard case .ready(let attempt) = state.savedSessionOperations.beginExport(session, isMaintainingStorage: false, cacheable: true) else {
         Issue.record("Expected a tracked export attempt")
         return
     }
@@ -81,19 +81,12 @@ func reprocessIsRefusedWhileManualExportIsInProgress() async throws {
 }
 
 @MainActor
-@Test func exportProbeFailureIsShownWithoutBeingCachedAsAnExportState() async throws {
+@Test("a failed export probe is not cached as an export state", .timeLimit(.minutes(10)))
+func exportProbeFailureIsShownWithoutBeingCachedAsAnExportState() async throws {
     let root = tempRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let (state, paths) = try makeState(root: root)
-    let id = UUID()
-    let source = root.appending(path: "a.wav")
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    try Data([0, 1, 2, 3]).write(to: source)
-    let url = try SessionBootstrapper(fileManager: .default).createSession(
-        paths: paths, sessionID: id, source: .imported(originalFilename: "a.wav"),
-        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
-    )
-    _ = try AudioImporter().importFile(source, into: url)
+    let (id, _) = try await completeImportedSession(paths: paths, root: root)
     state.refreshSavedSessions()
     let exportDirectory = root.appending(path: "export-destination", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
@@ -215,20 +208,36 @@ func exportWritesToTheDestinationCapturedWhenItBegan() async throws {
 }
 
 @MainActor
-@Test(arguments: [false, true])
+@Test("a moved destination refreshes its displayed path", .timeLimit(.minutes(10)))
+func exportRefreshPublishesTheMovedDestinationPath() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (id, url) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    let session = try #require(state.readableSavedSession(id))
+    let oldDestination = root.appending(path: "destination-before-move", directoryHint: .isDirectory)
+    let movedDestination = root.appending(path: "destination-after-move", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: oldDestination, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: oldDestination)
+    state.exportDirectoryPath = state.exportDestination.path
+    try FileManager.default.moveItem(at: oldDestination, to: movedDestination)
+
+    await state.export(session)
+
+    try #require(FileManager.default.fileExists(atPath: movedDestination.appending(path: url.lastPathComponent).path))
+    let storedPath = try #require(state.exportDestination.path)
+    #expect(URL(fileURLWithPath: storedPath).resolvingSymlinksInPath().path == movedDestination.resolvingSymlinksInPath().path)
+    #expect(state.exportDirectoryPath == storedPath)
+}
+
+@MainActor
+@Test("probe failures clear when audio is lost", .timeLimit(.minutes(10)), arguments: [false, true])
 func exportProbeFailureIsClearedWhenTheSessionLosesItsAudio(reselect: Bool) async throws {
     let root = tempRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let (state, paths) = try makeState(root: root)
-    let id = UUID()
-    let source = root.appending(path: "a.wav")
-    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    try Data([0, 1, 2, 3]).write(to: source)
-    let url = try SessionBootstrapper(fileManager: .default).createSession(
-        paths: paths, sessionID: id, source: .imported(originalFilename: "a.wav"),
-        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
-    )
-    _ = try AudioImporter().importFile(source, into: url)
+    let (id, url) = try await completeImportedSession(paths: paths, root: root)
     state.refreshSavedSessions()
     let exportDirectory = root.appending(path: "export-destination", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
@@ -248,6 +257,31 @@ func exportProbeFailureIsClearedWhenTheSessionLosesItsAudio(reselect: Bool) asyn
     }
 
     #expect(try #require(state.readableSavedSession(id)).exportUnavailableReason != nil)
+    #expect(state.exportProbeFailures[id] == nil)
+}
+
+@MainActor
+@Test("probe failures clear when the transcript becomes unavailable", .timeLimit(.minutes(10)))
+func exportProbeFailuresDoNotSurviveAnUnavailableTranscript() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (id, url) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+    let exportDirectory = root.appending(path: "export-destination", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: exportDirectory, withIntermediateDirectories: true)
+    try state.exportDestination.save(directory: exportDirectory)
+    state.exportDirectoryPath = state.exportDestination.path
+    try FileManager.default.removeItem(at: exportDirectory)
+    await state.probeExistingExport(sessionID: id)
+    try #require(state.exportProbeFailures[id] != nil)
+
+    try Data("{not-json}\n".utf8).write(to: SessionLayout(sessionURL: url).eventsURL)
+    state.refreshSavedSessions()
+    try #require(state.readableSavedSession(id)?.exportUnavailableReason != nil)
+    #expect(state.exportProbeFailures[id] == nil)
+    state.exportProbeFailures[id] = nil
+    await state.probeExistingExport(sessionID: id)
     #expect(state.exportProbeFailures[id] == nil)
 }
 
@@ -323,13 +357,14 @@ private func helpView(
     _ session: SavedSession,
     isMaintainingStorage: Bool,
     isModelHeld: Bool,
-    modelPreparation: ModelPreparationStatus
+    modelPreparation: ModelPreparationStatus,
+    isStoppingForQuit: Bool
 ) -> SavedSessionsView {
     let heldIDs: Set<UUID> = isModelHeld ? [session.sessionID] : []
     return SavedSessionsView(
         sessions: [.readable(session)], selectedSessionURL: session.sessionURL,
-        isRecordingOrImporting: false, isMaintainingStorage: isMaintainingStorage,
-        queuedSessionIDs: heldIDs, modelHeldSessionIDs: heldIDs,
+        isRecordingOrImporting: false, isStoppingForQuit: isStoppingForQuit,
+        isMaintainingStorage: isMaintainingStorage, queuedSessionIDs: heldIDs, modelHeldSessionIDs: heldIDs,
         modelWaitingText: modelPreparation.waitingText, sessionExports: [:], exportProbeFailures: [:], hasExportDestination: true,
         onRefresh: {}, onSelect: { _ in }, onReprocess: { _ in }, onExport: { _ in },
         onRevealExport: { _ in }, onRevealSessionFolder: { _ in }
@@ -342,7 +377,7 @@ func modelHeldSessionHelpExplainsModelPreparation(failed: Bool) {
     let session = exportableSession(status: .notProcessed)
     var modelPreparation = ModelPreparationStatus.initial
     if failed { modelPreparation.models[.asr] = .failed("テスト") }
-    let view = helpView(session, isMaintainingStorage: false, isModelHeld: true, modelPreparation: modelPreparation)
+    let view = helpView(session, isMaintainingStorage: false, isModelHeld: true, modelPreparation: modelPreparation, isStoppingForQuit: false)
     let expected = failed ? "モデルを準備できませんでした: テスト。設定の「モデルを取得」で再試行できます" : "モデルの取得後に文字起こしします"
     #expect(view.reprocessHelp(.readable(session)) == expected)
     #expect(view.exportHelp(session) == expected)
@@ -351,8 +386,18 @@ func modelHeldSessionHelpExplainsModelPreparation(failed: Bool) {
 @MainActor
 @Test func maintenanceReprocessHelpExplainsStorageCleanup() {
     let session = exportableSession(status: .complete)
-    let view = helpView(session, isMaintainingStorage: true, isModelHeld: false, modelPreparation: .initial)
+    let view = helpView(session, isMaintainingStorage: true, isModelHeld: false, modelPreparation: .initial, isStoppingForQuit: false)
     #expect(view.reprocessHelp(.readable(session)) == "起動時の保存データの整理中は再処理できません")
+}
+
+@MainActor
+@Test func quitStoppingDisablesExportAndExplainsSavedSessionActions() {
+    let session = exportableSession(status: .complete)
+    let view = helpView(session, isMaintainingStorage: false, isModelHeld: false, modelPreparation: .initial, isStoppingForQuit: true)
+
+    #expect(!view.canExport(session))
+    #expect(view.exportHelp(session) == "終了処理中のため書き出しを開始できません")
+    #expect(view.reprocessHelp(.readable(session)) == "終了処理中のため再処理を開始できません")
 }
 
 @MainActor

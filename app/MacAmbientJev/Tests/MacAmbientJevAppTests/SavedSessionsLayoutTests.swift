@@ -21,6 +21,7 @@ func longUnreadableReasonDoesNotStretchTheSavedSessionsWindow() {
         sessions: sessions,
         selectedSessionURL: sessionURL,
         isRecordingOrImporting: false,
+        isStoppingForQuit: false,
         isMaintainingStorage: false,
         queuedSessionIDs: [],
         modelHeldSessionIDs: [],

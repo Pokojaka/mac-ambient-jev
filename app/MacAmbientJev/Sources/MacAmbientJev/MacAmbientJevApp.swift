@@ -148,12 +148,17 @@ private struct ContentView: View {
     }
 
     private var importHelp: String {
+        if appState.isStoppingForQuit { return AppState.quitStoppingMessage("読み込みを開始") }
         if appState.isRecording { return "録音中は読み込み不可" }
         if appState.isBusy { return "録音操作の処理が終わると読み込み可能" }
         return "音声ファイルを読み込んで文字起こし"
     }
 
     private var recordingHelp: String {
+        if appState.isStoppingForQuit {
+            let operation = appState.isRecording || appState.recordingPhase == .starting ? "録音を停止" : "録音を開始"
+            return AppState.quitStoppingMessage(operation)
+        }
         if appState.isRecording || appState.recordingPhase == .starting { return "録音を終えて残りの区間を処理" }
         if appState.isBusy { return "録音操作の処理が終わると開始可能" }
         return switch appState.captureSource {
@@ -352,7 +357,8 @@ private struct SavedSessionsWindow: View {
         SavedSessionsView(
             sessions: appState.savedSessions,
             selectedSessionURL: appState.selectedSavedSessionURL,
-            isRecordingOrImporting: appState.recordingPhase != .idle || appState.isStoppingForQuit,
+            isRecordingOrImporting: appState.recordingPhase != .idle,
+            isStoppingForQuit: appState.isStoppingForQuit,
             isMaintainingStorage: appState.processingQueue.isMaintainingStorage,
             queuedSessionIDs: appState.queuedProcessingSessionIDs,
             modelHeldSessionIDs: Set(appState.processingQueue.modelHeld.map(\.sessionID)),

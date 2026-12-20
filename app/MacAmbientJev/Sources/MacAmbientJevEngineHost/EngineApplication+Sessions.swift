@@ -646,7 +646,7 @@ extension EngineApplicationCore: EngineSessionHandling {
         let cacheable = ExportDestinationIdentity.isSame(settings?.exportDestinationPath, directory.path)
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
-            session, isMaintainingStorage: processingQueue.isMaintainingStorage
+            session, isMaintainingStorage: processingQueue.isMaintainingStorage, cacheable: cacheable
         ) {
         case .alreadyExporting:
             throw EngineFailures.commandError(
@@ -662,18 +662,10 @@ extension EngineApplicationCore: EngineSessionHandling {
         }
         do {
             let result = try await exportSessionBundle(session, directory)
-            if cacheable {
-                savedSessionOperations.completeExport(attempt, result: result)
-            } else {
-                savedSessionOperations.cancelExport(attempt)
-            }
+            savedSessionOperations.completeExport(attempt, result: result)
             return result
         } catch {
-            if cacheable {
-                savedSessionOperations.failExport(attempt, message: error.localizedDescription)
-            } else {
-                savedSessionOperations.cancelExport(attempt)
-            }
+            savedSessionOperations.failExport(attempt, message: error.localizedDescription)
             throw EngineFailures.commandError(
                 from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
             )
@@ -682,9 +674,9 @@ extension EngineApplicationCore: EngineSessionHandling {
 }
 
 /// The one rule for whether two export destination paths name the same directory, shared by `settings.replace`
-/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Paths are compared after
-/// standardizing and resolving symlinks; on Windows the comparison ignores case (NTFS), and elsewhere two
-/// existing directories are also equal when the filesystem reports the same object (case-insensitive volumes).
+/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Paths resolve symlinks from
+/// the nearest existing ancestor before restoring a missing suffix; Windows ignores case, while Darwin also
+/// matches existing filesystem identities.
 enum ExportDestinationIdentity {
     static func isSame(_ lhs: String?, _ rhs: String?) -> Bool {
         guard let lhs, let rhs else { return lhs == nil && rhs == nil }
@@ -701,7 +693,24 @@ enum ExportDestinationIdentity {
     }
 
     private static func canonicalPath(_ path: String) -> String {
-        URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url.resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        let standardized = url.standardizedFileURL
+        var ancestor = standardized
+        var components: [String] = []
+        while !FileManager.default.fileExists(atPath: ancestor.path) {
+            let parent = ancestor.deletingLastPathComponent()
+            guard parent != ancestor else { return standardized.path }
+            components.append(ancestor.lastPathComponent)
+            ancestor = parent
+        }
+        ancestor = ancestor.resolvingSymlinksInPath().standardizedFileURL
+        for component in components.reversed() {
+            ancestor.appendPathComponent(component, isDirectory: true)
+        }
+        return ancestor.path
     }
 
     #if !os(Windows) && canImport(Darwin)

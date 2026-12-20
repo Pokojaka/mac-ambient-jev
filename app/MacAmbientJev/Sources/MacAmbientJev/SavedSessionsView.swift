@@ -6,6 +6,7 @@ struct SavedSessionsView: View {
     let sessions: [SavedSessionSummary]
     let selectedSessionURL: URL?
     let isRecordingOrImporting: Bool
+    let isStoppingForQuit: Bool
     let isMaintainingStorage: Bool
     let queuedSessionIDs: Set<UUID>
     let modelHeldSessionIDs: Set<UUID>
@@ -20,6 +21,10 @@ struct SavedSessionsView: View {
     let onRevealExport: (UUID) -> Void
     let onRevealSessionFolder: (URL) -> Void
 
+    private var blocksSelectionAndReprocessing: Bool {
+        isRecordingOrImporting || isStoppingForQuit
+    }
+
     var body: some View {
         NavigationSplitView {
             List(selection: selectedBinding) {
@@ -28,7 +33,7 @@ struct SavedSessionsView: View {
                         .tag(session.sessionURL)
                 }
             }
-            .disabled(isRecordingOrImporting)
+            .disabled(blocksSelectionAndReprocessing)
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
             .navigationTitle("保存済み録音")
             .toolbar {
@@ -63,7 +68,7 @@ struct SavedSessionsView: View {
         Binding(
             get: { selectedSessionURL },
             set: { value in
-                guard !isRecordingOrImporting, let value else { return }
+                guard !blocksSelectionAndReprocessing, let value else { return }
                 onSelect(value)
             }
         )
@@ -107,13 +112,13 @@ struct SavedSessionsView: View {
             }
             .accessibilityLabel(reprocessAccessibilityLabel(summary))
             .controlSize(.small)
-            .disabled(isRecordingOrImporting || isMaintainingStorage || !summary.canReprocess || isQueued(summary) || isExporting(summary))
+            .disabled(blocksSelectionAndReprocessing || isMaintainingStorage || !summary.canReprocess || isQueued(summary) || isExporting(summary))
             .help(reprocessHelp(summary))
         }
         .padding(.vertical, AppSpacing.xs)
         .contentShape(Rectangle())
         .onTapGesture {
-            guard !isRecordingOrImporting else { return }
+            guard !blocksSelectionAndReprocessing else { return }
             onSelect(summary.sessionURL)
         }
     }
@@ -207,7 +212,7 @@ struct SavedSessionsView: View {
                     Label(hasExportDestination ? "書き出す" : "書き出す…", systemImage: "square.and.arrow.up")
                 }
             }
-            .disabled(session.exportUnavailableReason != nil || state == .exporting || queuedSessionIDs.contains(session.sessionID))
+            .disabled(!canExport(session))
             .help(exportHelp(session))
 
             if state.hasExportFolder {
@@ -268,7 +273,15 @@ struct SavedSessionsView: View {
         modelHeldSessionIDs.contains(sessionID) ? modelWaitingText : nil
     }
 
+    func canExport(_ session: SavedSession) -> Bool {
+        !isStoppingForQuit
+            && session.exportUnavailableReason == nil
+            && sessionExports[session.sessionID] != .exporting
+            && !queuedSessionIDs.contains(session.sessionID)
+    }
+
     func exportHelp(_ session: SavedSession) -> String {
+        if isStoppingForQuit { return AppState.quitStoppingMessage("書き出しを開始") }
         if sessionExports[session.sessionID] == .exporting { return SavedSessionOperations.exportBusyMessage }
         if let reason = modelHoldText(session.sessionID) { return reason }
         if let reason = session.exportUnavailableReason { return reason }
@@ -335,6 +348,7 @@ struct SavedSessionsView: View {
     }
 
     func reprocessHelp(_ summary: SavedSessionSummary) -> String {
+        if isStoppingForQuit { return AppState.quitStoppingMessage("再処理を開始") }
         if isExporting(summary) { return SavedSessionOperations.reprocessWhileExportingMessage }
         if isRecordingOrImporting { return "録音または読み込みが終わってから再処理できます" }
         if isMaintainingStorage { return AppState.maintenanceReprocessMessage }

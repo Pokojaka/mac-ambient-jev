@@ -1160,7 +1160,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         guard case let .ready(attempt) = core.savedSessionOperations.beginExport(
             readable,
-            isMaintainingStorage: false
+            isMaintainingStorage: false, cacheable: true
         ) else {
             Issue.record("expected export to start")
             return
@@ -1547,16 +1547,22 @@ private actor PresentationDecisionProvider: DecisionProvider {
     }
 
     #if !os(Windows)
-    @Test func exportFailureIsCachedWhenTheDestinationIsTheConfiguredOneThroughASymlink() async throws {
+    @Test(arguments: [(true, ""), (false, ""), (false, "/unused/..")])
+    func exportFailureIsCachedWhenTheDestinationIsTheConfiguredOneThroughASymlink(
+        destinationExists: Bool, parentSuffix: String
+    ) async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let parentReal = root.appending(path: "parent-real", directoryHint: .isDirectory)
         let parentLink = root.appending(path: "parent-link", directoryHint: .isDirectory)
-        let realDestination = parentReal.appending(path: "dest", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: realDestination, withIntermediateDirectories: true)
+        let realDestination = parentReal.appending(path: "dest/nested", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: destinationExists ? realDestination : parentReal, withIntermediateDirectories: true
+        )
         try FileManager.default.createSymbolicLink(at: parentLink, withDestinationURL: parentReal)
-        let viaLink = parentLink.appending(path: "dest", directoryHint: .isDirectory)
-        let harness = try await failingExportHarness(root, exportPath: viaLink.path)
+        let configured = parentLink.path + parentSuffix + "/dest/nested"
+        #expect(ExportDestinationIdentity.isSame(configured, realDestination.path))
+        let harness = try await failingExportHarness(root, exportPath: configured)
         let recorded = try await recordAndProcess(in: harness)
         let sessionID = try #require(UUID(uuidString: recorded.id))
 
@@ -1587,7 +1593,8 @@ private actor PresentationDecisionProvider: DecisionProvider {
     #endif
     #endif
 
-    @Test func exportToADestinationOtherThanTheConfiguredOneIsNotCached() async throws {
+    @Test(arguments: [false, true])
+    func exportToADestinationOtherThanTheConfiguredOneDoesNotChangeTheCache(hasCachedFailure: Bool) async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let harness = try await prepared(root, decisions: false)
@@ -1598,13 +1605,62 @@ private actor PresentationDecisionProvider: DecisionProvider {
         try FileManager.default.createDirectory(at: configured, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         try await harness.replaceSettings(try engineTestSettings(exportPath: configured.path), expectedRevision: 1)
+        if hasCachedFailure {
+            harness.app.core.savedSessionOperations.recordExistingExport(.failed("export write refused"), sessionID: sessionID)
+        }
 
         let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: other.path)
         let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
-        _ = try await harness.call("session.export", payload: json)
+        let gate = harness.sessionBundleExportGate
+        await gate.arm()
+        defer { Task { await gate.release() } }
+        let export = Task { try await harness.call("session.export", payload: json) }
+        await gate.waitUntilSuspended()
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == .exporting)
+        await gate.release()
+        _ = try await export.value
 
         #expect(FileManager.default.fileExists(atPath: other.appending(path: recorded.folder.lastPathComponent).path))
-        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == nil)
+        let expectedCache: SessionExportState? = hasCachedFailure ? .failed("export write refused") : nil
+        #expect(harness.app.core.savedSessionOperations.exports[sessionID] == expectedCache)
+        let inspected = try await inspect(harness, folderID: recorded.folder.lastPathComponent)
+        #expect(inspected.error?.message == (hasCachedFailure ? "export write refused" : nil))
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
+
+    @Test func blockedExportToADestinationOtherThanTheConfiguredOneDoesNotPoisonTheCache() async throws {
+        let root = try ApplicationHarness.makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = try await prepared(root, decisions: false)
+        let recorded = try await recordAndProcess(in: harness)
+        let sessionID = try #require(UUID(uuidString: recorded.id))
+        let configured = root.appending(path: "configured", directoryHint: .isDirectory)
+        let other = root.appending(path: "other", directoryHint: .isDirectory)
+        try await harness.replaceSettings(try engineTestSettings(exportPath: configured.path), expectedRevision: 1)
+        let core = harness.app.core
+        let recordedSession = try await core.readableSession(sessionID)
+        core.savedSessionOperations.replaceSessions([.readable(SavedSession(
+            sessionID: sessionID, sessionURL: recorded.folder, createdAt: recordedSession.createdAt,
+            source: recordedSession.source, duration: recordedSession.duration,
+            audio: .available(.recordedPCM(AudioCheckpoint(
+                committedFrames: 32_000, sampleRate: 16_000, channelCount: 1, sampleFormat: .float32LE,
+                chunkFiles: ["chunk-000000.f32le"], chunkFrameCounts: [32_000], gapEvents: []
+            ))),
+            hasTranscriptRows: true, processingStatus: .complete
+        ))])
+        core.savedSessionsAreStale = false
+        core.processingCoordinator.beginStorageMaintenance()
+
+        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: other.path)
+        let json = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        do {
+            _ = try await harness.call("session.export", payload: json)
+            Issue.record("session.export must be refused during storage maintenance")
+        } catch let error as CommandFailure {
+            #expect(error.failure.code == .busy)
+            #expect(error.failure.message == "保存済み録音の音声を整理しています。整理が終わってから書き出してください")
+        }
+        #expect(core.savedSessionOperations.exports[sessionID] == nil)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 

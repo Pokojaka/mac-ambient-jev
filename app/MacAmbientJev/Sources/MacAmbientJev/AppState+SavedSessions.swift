@@ -14,7 +14,7 @@ extension AppState {
         do {
             try savedSessionOperations.refresh(sessionsRoot: paths.sessionsRoot)
             let probeable = Set(savedSessions.compactMap { summary -> UUID? in
-                guard case .readable(let session) = summary, session.audioSource != nil else { return nil }
+                guard case .readable(let session) = summary, session.exportUnavailableReason == nil else { return nil }
                 return session.sessionID
             })
             exportProbeFailures = exportProbeFailures.filter { probeable.contains($0.key) }
@@ -103,7 +103,7 @@ extension AppState {
 
     func revealExportDirectory() async {
         do {
-            try await exportDestination.withAccess { directory in
+            try await withExportDestinationAccess(exportDestination.snapshot()) { directory in
                 NSWorkspace.shared.activateFileViewerSelecting([directory])
             }
             exportDestinationMessage = nil
@@ -170,7 +170,7 @@ extension AppState {
 
     private func canStartManualExport(sessionID: UUID) -> Bool {
         guard !isStoppingForQuit else {
-            processingStatusText = "終了処理中のため書き出しを開始できません"
+            processingStatusText = Self.quitStoppingMessage("書き出しを開始")
             return false
         }
         guard !isSessionExporting(sessionID) else {
@@ -195,7 +195,7 @@ extension AppState {
         switch sessionExports[sessionID] {
         case .exported(let result):
             do {
-                try await exportDestination.withAccess { _ in
+                try await withExportDestinationAccess(exportDestination.snapshot()) { _ in
                     NSWorkspace.shared.activateFileViewerSelecting([result.folder])
                 }
             } catch {
@@ -205,7 +205,7 @@ extension AppState {
             }
         case .unconfirmedExport(let folder):
             do {
-                try await exportDestination.withAccess { _ in
+                try await withExportDestinationAccess(exportDestination.snapshot()) { _ in
                     NSWorkspace.shared.activateFileViewerSelecting([folder])
                 }
             } catch {
@@ -241,7 +241,8 @@ extension AppState {
         guard !isStoppingForQuit else { return }
         switch savedSessionOperations.beginExport(
             session,
-            isMaintainingStorage: processingQueue.isMaintainingStorage
+            isMaintainingStorage: processingQueue.isMaintainingStorage,
+            cacheable: true
         ) {
         case .alreadyExporting:
             return
@@ -265,7 +266,7 @@ extension AppState {
         defer { exportTasks[session.sessionID] = nil }
         do {
             try Task.checkCancellation()
-            let result = try await exportDestination.withAccess(try destination.get()) { directory in
+            let result = try await withExportDestinationAccess(try destination.get()) { directory in
                 let writer = Task.detached {
                     try SessionExporter().export(session: session, to: directory)
                 }
@@ -293,7 +294,7 @@ extension AppState {
             return
         }
         do {
-            try await exportDestination.withAccess { directory in
+            try await withExportDestinationAccess(exportDestination.snapshot()) { directory in
                 guard exportDirectoryPath == destinationPath,
                       let session = exportProbeSession(sessionID: sessionID) else {
                     return
@@ -322,12 +323,23 @@ extension AppState {
         }
     }
 
+    private func withExportDestinationAccess<T>(
+        _ snapshot: ExportDestinationSnapshot,
+        _ body: (URL) async throws -> T
+    ) async throws -> T {
+        defer {
+            let path = exportDestination.path
+            if exportDirectoryPath != path { exportDirectoryPath = path }
+        }
+        return try await exportDestination.withAccess(snapshot, body)
+    }
+
     private func exportProbeSession(sessionID: UUID) -> SavedSession? {
         guard !isSessionExporting(sessionID),
               !queuedProcessingSessionIDs.contains(sessionID),
               savedSessionOperations.exportState(sessionID: sessionID) == nil,
               let session = readableSavedSession(sessionID),
-              session.audioSource != nil else {
+              session.exportUnavailableReason == nil else {
             return nil
         }
         return session

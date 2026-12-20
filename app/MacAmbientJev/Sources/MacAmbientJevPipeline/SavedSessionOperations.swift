@@ -104,22 +104,29 @@ public struct SavedSessionOperations: Sendable {
 
     public mutating func beginExport(
         _ session: SavedSession,
-        isMaintainingStorage: Bool
+        isMaintainingStorage: Bool,
+        cacheable: Bool
     ) -> SessionExportStart {
         guard exportWrites[session.sessionID] == nil else {
             return .alreadyExporting
         }
         if isMaintainingStorage, case .recordedPCM = session.audioSource {
             let message = "保存済み録音の音声を整理しています。整理が終わってから書き出してください"
-            exportResults[session.sessionID] = .failed(message)
+            if cacheable {
+                exportResults[session.sessionID] = .failed(message)
+            }
             return .blocked(message)
         }
         let attempt = SessionExportAttempt(
             sessionID: session.sessionID,
             id: UUID()
         )
-        exportResults[session.sessionID] = nil
-        exportWrites[session.sessionID] = .cacheable(attempt)
+        if cacheable {
+            exportResults[session.sessionID] = nil
+            exportWrites[session.sessionID] = .cacheable(attempt)
+        } else {
+            exportWrites[session.sessionID] = .discarded(attempt)
+        }
         return .ready(attempt)
     }
 
