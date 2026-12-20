@@ -1195,6 +1195,31 @@ func existingExportMatchesOnlyWhenTheTranscriptIsTheCurrentOne() async throws {
     #expect(try String(contentsOf: folder.appending(path: "transcript.txt"), encoding: .utf8) == "an older version")
 }
 
+#if os(Windows)
+@Test
+func destinationPathKeepsWindowsPathShapes() throws {
+    let fixture = try ExportFixture()
+    defer { fixture.cleanUp() }
+    let drivePath = fixture.root.path.replacingOccurrences(of: "/", with: "\\")
+    let extendedPath = "\\\\?\\" + drivePath
+    var longPath = extendedPath
+    while longPath.count <= 300 {
+        longPath += "\\long-component-for-export-destination"
+        try createExtendedWindowsDirectory(longPath)
+    }
+    func spelled(_ path: String) -> String { URL(fileURLWithPath: path, isDirectory: true).path }
+
+    #expect(try ExportDestinationPath.resolve(drivePath).path == spelled(drivePath))
+    #expect(try ExportDestinationPath.resolve(drivePath.replacingOccurrences(of: "\\", with: "/")).path == spelled(drivePath))
+    for path in [extendedPath, longPath] {
+        #expect(try ExportDestinationPath.resolve(path).path == spelled(path))
+        #expect(try ExportDestinationPath.resolve(path + "\\missing").path == spelled(path + "\\missing"))
+        #expect(try ExportDestinationPath.resolve(path + "\\gone\\..\\.\\missing").path == spelled(path + "\\missing"))
+    }
+    #expect(FileManager.default.fileExists(atPath: try ExportDestinationPath.resolve(longPath).path))
+}
+#endif
+
 #if !os(Windows)
 private func canonicalPath(_ url: URL) -> String { url.resolvingSymlinksInPath().path }
 
