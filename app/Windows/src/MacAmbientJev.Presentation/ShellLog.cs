@@ -64,12 +64,21 @@ public sealed class ShellLog : IDisposable
     public void Warn(string message) => Write(ShellLogLevel.Warn, message);
     public void Error(string message) => Write(ShellLogLevel.Error, message);
 
-    public void Write(ShellLogLevel level, string message)
+    public void Write(ShellLogLevel level, string message) => Write(level, message, dropAfterDispose: false);
+
+    /// <summary>
+    /// Writes a record from an engine notification. Notifications can arrive after the shell disposed the log
+    /// (a late stderr line or the process exit); the log has ended, so they are dropped.
+    /// </summary>
+    internal void WriteEngineNotification(ShellLogLevel level, string message) => Write(level, message, dropAfterDispose: true);
+
+    private void Write(ShellLogLevel level, string message, bool dropAfterDispose)
     {
         ArgumentNullException.ThrowIfNull(message);
         Exception? failure = null;
         lock (_gate)
         {
+            if (_disposed && dropAfterDispose) return;
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_stopped) return;
             try
@@ -109,13 +118,16 @@ public sealed class ShellLog : IDisposable
     }
 }
 
-/// <summary>Writes engine process and stderr notifications to the shell log.</summary>
+/// <summary>
+/// Writes engine process and stderr notifications to the shell log. <see cref="IEngineObserver"/> callbacks must not throw
+/// and can arrive after <see cref="ShellLog.Dispose"/>, so records after disposal are dropped; every other failure propagates.
+/// </summary>
 public sealed class EngineLogObserver(ShellLog log) : IEngineObserver
 {
-    public void EngineStarted(string enginePath, int processId) => log.Info($"engine started: path={enginePath} pid={processId}");
-    public void EngineStderrLine(string line) => log.Info("engine: " + line);
-    public void EngineExited(int exitCode) => log.Info($"engine exited: code={exitCode}");
+    public void EngineStarted(string enginePath, int processId) => log.WriteEngineNotification(ShellLogLevel.Info, $"engine started: path={enginePath} pid={processId}");
+    public void EngineStderrLine(string line) => log.WriteEngineNotification(ShellLogLevel.Info, "engine: " + line);
+    public void EngineExited(int exitCode) => log.WriteEngineNotification(ShellLogLevel.Info, $"engine exited: code={exitCode}");
 
-    public void ClientFailed(EngineClientFailure failure) => log.Error(
+    public void ClientFailed(EngineClientFailure failure) => log.WriteEngineNotification(ShellLogLevel.Error,
         $"engine client failed: {failure.Message}\nexit code: {failure.ExitCode?.ToString() ?? "unknown"}\nlast engine error: {(failure.LastEngineError is { } error ? $"{error.Code}: {error.Message}" : "none")}");
 }

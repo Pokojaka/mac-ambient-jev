@@ -145,6 +145,23 @@ public sealed class ShellLogTests : IDisposable
         ], ReadLines(log.Path));
     }
 
+    [Fact]
+    public void EngineLogObserverDropsNotificationsAfterLogDispose()
+    {
+        var log = ShellLog.Open(Path.Combine(_root, "late"), new FixedClock(Time(2026, 11, 6, 0, 0, 0)), 1234, File.Delete);
+        IEngineObserver observer = new EngineLogObserver(log);
+        observer.EngineStarted(@"C:\app\engine.exe", 1);
+        log.Dispose();
+
+        observer.EngineStarted(@"C:\app\engine.exe", 2);
+        observer.EngineStderrLine("late stderr line");
+        observer.EngineExited(0);
+        observer.ClientFailed(new EngineClientFailure("late", null, null, new StderrSnapshot([], 0)));
+
+        Assert.Equal(["2026-11-06T00:00:00.000+09:00 INFO engine started: path=C:\\app\\engine.exe pid=1"], ReadLines(log.Path));
+        Assert.Throws<ObjectDisposedException>(() => log.Info("direct write after dispose"));
+    }
+
     private static string[] ReadLines(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
