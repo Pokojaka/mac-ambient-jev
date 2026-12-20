@@ -47,7 +47,7 @@ public sealed partial class ShellStoreTests
         state = state with { Presentation = state.Presentation with { PreparationPhase = phase, PreparationStatusText = statusText } };
         engine.EmitBatch(new EngineOutput(1, new EngineID(2), null, new EngineEvent.State(state)));
         await ChangedTo(store, s => s.Engine?.Presentation.PreparationPhase == phase);
-        dispatcher.Run();
+        await dispatcher.RunAsync();
         Assert.Equal(expected, settings.PreparationStatus);
     }
     [Fact]
@@ -211,7 +211,7 @@ public sealed partial class ShellStoreTests
         var capabilitiesChanged = ChangedAfter(store, state => ReferenceEquals(state.Capabilities, capabilities));
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null,
             new EngineEvent.Ready(new EngineReadyPayload(capabilities, State(EngineSetupStatus.Ready, 2)))));
-        await capabilitiesChanged; dispatcher.Run();
+        await capabilitiesChanged; await dispatcher.RunAsync();
         live.SelectedSourceChoice = null;
         var sourceChoices = live.Sources;
         Assert.NotSame(initialSources, sourceChoices);
@@ -236,7 +236,7 @@ public sealed partial class ShellStoreTests
         engine.AutoResponse = DevicesResponse;
         Assert.True(live.RefreshDevices.CanExecute(null));
         live.RefreshDevices.Execute(null); await live.RefreshDevices.Execution!;
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         Assert.Equal(new[] { EngineSource.Microphone }, requestedSources);
         var microphoneChoices = live.Devices;
         var microphoneChoice = Assert.Single(microphoneChoices, choice => choice.Value is EngineDevice.Id);
@@ -253,7 +253,7 @@ public sealed partial class ShellStoreTests
         Assert.Equal(new EngineRecordingStartPayload(EngineSource.Microphone, new EngineDevice.Id("mic-endpoint")),
             Assert.IsType<EngineCommand.RecordingStart>(startRequest.Command).Payload);
         startRequest.Reject(Failure(EngineErrorCode.Busy, "busy", EngineRecoveryAction.Retry)); await startExecution;
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         Assert.Same(sourceChoices, live.Sources); Assert.Same(microphoneChoices, live.Devices);
 
         live.SelectedDeviceChoice = null;
@@ -267,7 +267,7 @@ public sealed partial class ShellStoreTests
         Assert.Equal("既定のデバイス", live.SelectedDeviceChoice!.Label);
         await systemDevicesPending;
         await live.RefreshDevices.Execution!;
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         engine.AutoResponse = null;
         Assert.Equal(new[] { EngineSource.Microphone, EngineSource.SystemAudio }, requestedSources);
         Assert.DoesNotContain(live.Devices, choice => choice.Value is EngineDevice.Id id && id.ID == "mic-endpoint");
@@ -315,7 +315,7 @@ public sealed partial class ShellStoreTests
             {
                 await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100));
             }
-            dispatcher.Run();
+            await dispatcher.RunAsync();
         }
 
         await Refresh([new EngineDeviceInfo("mic", "Original name", false)]);
@@ -371,20 +371,20 @@ public sealed partial class ShellStoreTests
         await ChangedTo(store, s => s.Progress == first); await firstChanged; Assert.Equal(1, dispatcher.PendingCount);
         Assert.Equal("Idle", live.Presentation?.RecordingStatusText); Assert.Null(queue.Progress); Assert.Null(diagnostics.Diagnostics);
         Assert.Equal(store.State.SettingsDraft, settings.Draft); Assert.Equal(0, notifications); Assert.Equal(0, commandNotifications);
-        dispatcher.Run(); Assert.Equal(5, notifications); Assert.True(commandNotifications > 0); Assert.Equal("changed", live.Presentation?.RecordingStatusText); Assert.Equal(first, queue.Progress);
+        await dispatcher.RunAsync(); Assert.Equal(5, notifications); Assert.True(commandNotifications > 0); Assert.Equal("changed", live.Presentation?.RecordingStatusText); Assert.Equal(first, queue.Progress);
         var second = new EngineProgressPayload(EngineStage.LoadingModels, 3, 9, null);
         var delayChanged = ChangedAfter(store, s => s.Progress?.CompletedUnits == 2);
         engine.EmitBatch(new EngineOutput(1, new EngineID(3), null, new EngineEvent.Progress(new EngineProgressPayload(EngineStage.LoadingModels, 2, 9, null)))); await delayChanged;
         await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100));
         var latestChanged = ChangedAfter(store, s => s.Progress == second); engine.EmitBatch(new EngineOutput(1, new EngineID(4), null, new EngineEvent.Progress(second)));
         await ChangedTo(store, s => s.Progress == second); await latestChanged; Assert.Equal(1, dispatcher.PendingCount); Assert.Equal(1, dispatcher.MaximumPending);
-        dispatcher.Run(); Assert.Equal(second, queue.Progress);
+        await dispatcher.RunAsync(); Assert.Equal(second, queue.Progress);
         var nested = new EngineProgressPayload(EngineStage.LoadingModels, 4, 9, null); Task<ShellState>? nestedChange = null;
         live.PropertyChanged += (_, _) => { if (dispatcher.IsRunningCallback && nestedChange is null) { nestedChange = ChangedAfter(store, s => s.Progress == nested); engine.EmitBatch(new EngineOutput(1, new EngineID(5), null, new EngineEvent.Progress(nested))); } };
         var third = new EngineProgressPayload(EngineStage.LoadingModels, 5, 9, null); var thirdChanged = ChangedAfter(store, s => s.Progress == third);
         engine.EmitBatch(new EngineOutput(1, new EngineID(6), null, new EngineEvent.Progress(third)));
-        await ChangedTo(store, s => s.Progress == third); await thirdChanged; await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); Assert.Equal(1, dispatcher.PendingCount); dispatcher.Run(); await ChangedTo(store, s => s.Progress == nested); await nestedChange!;
-        await clock.WaitForTimerAsync(); Assert.Equal(0, dispatcher.PendingCount); clock.Advance(TimeSpan.FromMilliseconds(100)); Assert.Equal(1, dispatcher.PendingCount); dispatcher.Run();
+        await ChangedTo(store, s => s.Progress == third); await thirdChanged; await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); Assert.Equal(1, dispatcher.PendingCount); await dispatcher.RunAsync(); await ChangedTo(store, s => s.Progress == nested); await nestedChange!;
+        await clock.WaitForTimerAsync(); Assert.Equal(0, dispatcher.PendingCount); clock.Advance(TimeSpan.FromMilliseconds(100)); Assert.Equal(1, dispatcher.PendingCount); await dispatcher.RunAsync();
         Assert.Equal(nested, queue.Progress); Assert.Equal(1, dispatcher.MaximumPending);
     }
     [Fact]
@@ -404,13 +404,13 @@ public sealed partial class ShellStoreTests
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null,
             new EngineEvent.State(current with { Revision = new EngineID(2), Presentation = presentation })));
         await stateChanged;
-        dispatcher.Run();
+        await dispatcher.RunAsync();
 
         var failure = new EngineClientFailure("engine process exited", 7, null,
             new StderrSnapshot(System.Text.Encoding.UTF8.GetBytes("readable stderr diagnostic"), 17));
         engine.SignalFailure(failure); engine.CompleteFailure(failure);
         await ChangedTo(store, state => state.EngineFailure?.ExitCode == 7);
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         var message = string.Join(Environment.NewLine, "文字起こしエンジンが停止しました", "アプリを終了して起動し直してください");
         var details = string.Join(Environment.NewLine, "内部メッセージ: engine process exited", "終了コード: 7", "標準エラー出力: readable stderr diagnostic", "標準エラー出力の破棄バイト数: 17");
         var notices = live.Notices;
@@ -441,7 +441,7 @@ public sealed partial class ShellStoreTests
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null,
             new EngineEvent.State(current with { Revision = new EngineID(2), Presentation = presentation })));
         await stateChanged;
-        dispatcher.Run();
+        await dispatcher.RunAsync();
         Assert.Equal(new ShellStatusItem(ShellStatusTone.Neutral, "音声認識モデルを読み込み中（25%）"), Assert.Single(live.StatusItems));
     }
 
@@ -485,7 +485,7 @@ public sealed partial class ShellStoreTests
         var tailChanged = ChangedAfter(store, state => state.Transcript.Tail?.Revision == new EngineID(1));
         watch.Complete(new EngineResult.TranscriptWatch(new EngineTranscriptPage("toggle-session", new EngineID(1), [], null, null)));
         await tailChanged;
-        dispatcher.Run();
+        await dispatcher.RunAsync();
 
         var recording = State(EngineSetupStatus.Ready, 2) with
         {
@@ -493,7 +493,7 @@ public sealed partial class ShellStoreTests
         };
         engine.EmitBatch(new EngineOutput(1, new EngineID(2), null, new EngineEvent.State(recording)));
         await ChangedTo(store, state => state.Engine?.Recording?.SessionID == "toggle-session");
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         Assert.True(live.IsRecordingToggleStop); Assert.Equal("録音を停止", live.RecordingToggleLabel);
         Assert.True(live.ToggleRecording.CanExecute(null)); live.ToggleRecording.Execute(null);
         var stopExecution = live.ToggleRecording.Execution!; var stop = await engine.NextRequestAsync();
@@ -528,7 +528,7 @@ public sealed partial class ShellStoreTests
         var edited = Settings(3, true, true, false, "/draft"); var sent = engine.SentCount;
         await vm.EditDraftAsync(edited);
         Assert.Same(confirmed, store.State.ConfirmedSettings); Assert.Equal(edited, store.State.SettingsDraft);
-        Assert.Equal(original, vm.Draft); Assert.Equal(sent, engine.SentCount); dispatcher.Run();
+        Assert.Equal(original, vm.Draft); Assert.Equal(sent, engine.SentCount); await dispatcher.RunAsync();
         Assert.Equal(edited, vm.Draft); Assert.Same(confirmed, store.State.ConfirmedSettings); Assert.Equal(sent, engine.SentCount);
     }
     [Fact]
@@ -559,19 +559,19 @@ public sealed partial class ShellStoreTests
         var engine = NewEngine(); var clock = new ManualClock(); await using var store = await Start(engine, clock);
         var dispatcher = new TestDispatcher(); using var context = new ShellUiContext(store, dispatcher, clock);
         var vm = new DiagnosticsViewModel(context); var pendingChange = ChangedAfter(store, s => s.IsPending(EngineCommandName.DiagnosticsGet)); vm.Refresh.Execute(null); var request = await engine.NextRequestAsync();
-        await ChangedTo(store, s => s.IsPending(EngineCommandName.DiagnosticsGet)); await pendingChange; dispatcher.Run(); Assert.True(vm.IsLoading); Assert.Null(vm.Usage);
+        await ChangedTo(store, s => s.IsPending(EngineCommandName.DiagnosticsGet)); await pendingChange; await dispatcher.RunAsync(); Assert.True(vm.IsLoading); Assert.Null(vm.Usage);
         var usage = new EngineDecisionUsageSnapshot(7, 11, 5, 2, 1, 2, new EngineDecisionRequestUsage(4, 6, 3, 1), new EngineDecisionRequestUsage(3, 5, 2, 1));
         request.Complete(new EngineResult.DiagnosticsGet(new EngineDiagnosticsResult(EngineDiagnosticsScope.EngineProcess, new EngineDecisionUsage.Available(usage), EngineUnavailableCapability.None, EngineUnavailableCapability.None)));
-        await vm.Refresh.Execution!; await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await vm.Refresh.Execution!; await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         Assert.False(vm.IsLoading); Assert.Equal(usage, vm.Usage);
         pendingChange = ChangedAfter(store, s => s.IsPending(EngineCommandName.ModelsInspect)); vm.InspectModels.Execute(null); request = await engine.NextRequestAsync(); await ChangedTo(store, s => s.IsPending(EngineCommandName.ModelsInspect)); await pendingChange;
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run(); Assert.True(vm.IsInspectingModels);
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync(); Assert.True(vm.IsInspectingModels);
         var modelFailure = Failure(EngineErrorCode.InvalidSettings, "invalid model metadata", EngineRecoveryAction.Retry);
         request.Complete(new EngineResult.ModelsInspect(new EngineModelsInspection(new EngineClauseTaggerInspection.Invalid(modelFailure))));
-        await vm.InspectModels.Execution!; await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await vm.InspectModels.Execution!; await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         Assert.False(vm.IsInspectingModels); Assert.Equal(modelFailure, Assert.IsType<EngineClauseTaggerInspection.Invalid>(vm.ModelsInspection!.ClauseTagger).Error);
         pendingChange = ChangedAfter(store, s => s.IsPending(EngineCommandName.DiagnosticsGet)); vm.Refresh.Execute(null); request = await engine.NextRequestAsync(); await ChangedTo(store, s => s.IsPending(EngineCommandName.DiagnosticsGet)); await pendingChange;
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run(); Assert.True(vm.IsLoading); Assert.Equal(usage, vm.Usage);
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync(); Assert.True(vm.IsLoading); Assert.Equal(usage, vm.Usage);
         request.Reject(Failure(EngineErrorCode.Busy, "busy", EngineRecoveryAction.Retry)); await vm.Refresh.Execution!;
     }
     [Fact]
@@ -600,7 +600,7 @@ public sealed partial class ShellStoreTests
         await store.SelectSessionAsync("session"); var watch = await engine.NextRequestAsync();
         watch.Complete(new EngineResult.TranscriptWatch(new EngineTranscriptPage("session", new EngineID(1), [a, b, d], null, null)));
         await ChangedTo(store, state => state.Transcript.Tail?.Revision == new EngineID(1));
-        Assert.Empty(live.Rows); dispatcher.Run(); Assert.True(sawSnapshotBeforeRows); Assert.False(live.IsEmpty);
+        Assert.Empty(live.Rows); await dispatcher.RunAsync(); Assert.True(sawSnapshotBeforeRows); Assert.False(live.IsEmpty);
         Assert.Equal(new[]
         {
             new ShellTranscriptRowViewModel("a", a.Text, "01:05", "発話文の続き待ち"),
@@ -622,7 +622,7 @@ public sealed partial class ShellStoreTests
         var changedD = TranscriptRow("d", 610_000, "更新本文");
         var added = TranscriptRow("e", 2_000, "追加");
         watch.Complete(new EngineResult.TranscriptWatch(new EngineTranscriptPage("session", new EngineID(2), [changedD, a, added], null, null)));
-        await ChangedTo(store, state => state.Transcript.Tail?.Revision == new EngineID(2)); dispatcher.Run();
+        await ChangedTo(store, state => state.Transcript.Tail?.Revision == new EngineID(2)); await dispatcher.RunAsync();
         Assert.Equal(new[]
         {
             new ShellTranscriptRowViewModel("d", "更新本文", "10:10", ""),
@@ -638,7 +638,7 @@ public sealed partial class ShellStoreTests
             engine.EmitBatch(new EngineOutput(1, new EngineID(revision), null,
                 new EngineEvent.State(State(EngineSetupStatus.Ready, revision) with { Screen = screen })));
             await ChangedTo(store, state => state.Engine?.Revision == new EngineID(revision));
-            await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run(); Assert.Equal(expected, live.BadgeText);
+            await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync(); Assert.Equal(expected, live.BadgeText);
         }
         await RenderScreen(EngineScreen.Live, 2, null);
         await RenderScreen(EngineScreen.Processing, 3, "残りを処理中");
@@ -647,7 +647,7 @@ public sealed partial class ShellStoreTests
             new StderrSnapshot(System.Text.Encoding.UTF8.GetBytes("stderr details"), 0));
         engine.SignalFailure(failure); engine.CompleteFailure(failure);
         await ChangedTo(store, state => state.EngineFailure is { ExitCode: 7 });
-        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); dispatcher.Run();
+        await clock.WaitForTimerAsync(); clock.Advance(TimeSpan.FromMilliseconds(100)); await dispatcher.RunAsync();
         Assert.Equal("a", live.Rows[1].RowID); Assert.False(live.IsEmpty);
     }
     private static async Task<ShellState> ChangedAfter(ShellStore store, Func<ShellState, bool> predicate)
@@ -659,14 +659,23 @@ public sealed partial class ShellStoreTests
     }
     private sealed class TestDispatcher : IUiDispatcher
     {
-        private readonly object _gate = new(); private readonly Queue<Action> _queue = new(); private int _running, _maximumPending, _enqueueCount, _renderCount;
+        private readonly object _gate = new(); private readonly Queue<Action> _queue = new(); private int _running, _maximumPending, _enqueueCount, _renderCount; private TaskCompletionSource? _posted;
         public bool Reject { get; set; } public bool IsRunningCallback => Volatile.Read(ref _running) != 0;
         public int PendingCount { get { lock (_gate) return _queue.Count; } }
         public int MaximumPending { get { lock (_gate) return _maximumPending; } }
         public int EnqueueCount { get { lock (_gate) return _enqueueCount; } } public int RenderCount { get { lock (_gate) return _renderCount; } }
         public bool TryEnqueue(Action callback)
         {
-            lock (_gate) { _enqueueCount++; if (Reject) return false; _queue.Enqueue(callback); _maximumPending = Math.Max(_maximumPending, _queue.Count); return true; }
+            lock (_gate) { _enqueueCount++; if (Reject) return false; _queue.Enqueue(callback); _posted?.TrySetResult(); _posted = null; _maximumPending = Math.Max(_maximumPending, _queue.Count); return true; }
+        }
+        // Producers post from other threads (reducer, timer callbacks), so a caller that has only
+        // caused a refresh must wait for the post to land before running it.
+        public async Task RunAsync()
+        {
+            Task posted;
+            lock (_gate) posted = _queue.Count > 0 ? Task.CompletedTask : (_posted ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            await posted.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            Run();
         }
         public void Run()
         {

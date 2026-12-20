@@ -16,7 +16,7 @@ public sealed partial class ShellStoreTests
         var capabilities = new EngineCapabilities([EngineSource.Microphone, EngineSource.SystemAudio], 4, EngineUnavailableCapability.None, EngineUnavailableCapability.None);
         var capabilitiesChanged = ChangedAfter(store, state => ReferenceEquals(state.Capabilities, capabilities));
         engine.EmitBatch(new EngineOutput(1, new EngineID(1), null, new EngineEvent.Ready(new EngineReadyPayload(capabilities, State(EngineSetupStatus.Ready, 2)))));
-        await capabilitiesChanged; dispatcher.Run();
+        await capabilitiesChanged; await dispatcher.RunAsync();
         engine.AutoResponse = command =>
         {
             var source = Assert.IsType<EngineCommand.DevicesList>(command).Payload.Source;

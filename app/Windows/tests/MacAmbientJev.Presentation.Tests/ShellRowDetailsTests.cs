@@ -59,7 +59,7 @@ public sealed partial class ShellStoreTests
         var request = await engine.NextRequestAsync(); const string message = "指定された文字起こし行は見つかりませんでした";
         request.Reject(Failure(EngineErrorCode.RowNotFound, message, EngineRecoveryAction.Retry));
         Assert.IsType<RowDetailsRead.Failed>(await read);
-        dispatcher.Run();
+        await dispatcher.RunAsync();
         Assert.Contains(live.Notices, notice => notice.Severity == ShellNoticeSeverity.Error &&
             notice.Message.Contains(message, StringComparison.Ordinal));
     }
