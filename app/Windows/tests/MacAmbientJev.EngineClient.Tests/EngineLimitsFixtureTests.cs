@@ -26,6 +26,7 @@ public sealed class EngineLimitsFixtureTests
     {
         AssertMatches("admission", "client_ordinary_pending", EngineClientLimits.MaxOrdinaryPending);
         AssertMatches("admission", "client_outgoing_bytes", EngineClientLimits.MaxOutgoingBytes);
+        AssertMatches("admission", "engine_reserved_control_requests", EngineClientLimits.ReservedControlPending);
         var admission = Root().GetProperty("admission");
         AssertMatches(
             "admission",

@@ -372,7 +372,7 @@ Production Swift code に hard-coded な temporary root はなく、temporary I/
 
 `scripts/check_doc_references.py` は `README.md`、`AGENTS.md`、docs 配下の Markdown（records を除く）のリポジトリパス、script、既知 CLI の flag、Swift 型の参照と、Markdown link の見出しアンカーを検査する。
 
-ONNX Runtime の版、Silero VAD の commit、発話文タガーの model revision・tokenizer SHA-256・HF commit は [`scripts/pins.json`](../scripts/pins.json) だけが宣言し、`scripts/fetch_onnxruntime.py`、`scripts/fetch_silero_vad.py`、`scripts/generate_silero_reference.py`、`scripts/export_clause_tagger_onnx.py`、`scripts/generate_haas_asr_fixtures.py`、`tools/linux-audio` の acceptance は `scripts/pins.py` 経由で読みます。`Package.swift`、`ONNXSession.swift`、`SileroVADModel.swift`、shell / PowerShell script、テスト fixture、docs のように JSON を読めない場所は literal を再掲するため、`scripts/check_pins.py` が git 追跡下の UTF-8 テキスト（`docs/records` と生成 lock を除く）を走査し、`ONNX Runtime 1.31.0`、`silero-vad@<commit>`、`tokenizer_sha256` のようにピン名の直後に値が続く書き方と、`Package.swift` など特定ファイルの literal を `pins.json` と比べます。特定ファイルで 1 件も見つからない場合は検査の空振りとして失敗し、不一致は `path:line: onnxruntime.version is 1.30.0, expected 1.31.0` の形で報告して終了コード 1 になります。意図的に別の値を置く行には `check_pins: ignore` を書きます。この検査と自己テスト `scripts/test_check_pins.py` は `verify_v1_tests.sh`、portable-core workflow の Linux job、`test-windows.ps1` で実行します。
+ONNX Runtime の版、Silero VAD の commit、発話文タガーの model revision・tokenizer SHA-256・HF commit は [`scripts/pins.json`](../scripts/pins.json) だけが宣言し、`scripts/fetch_onnxruntime.py`、`scripts/fetch_silero_vad.py`、`scripts/generate_silero_reference.py`、`scripts/export_clause_tagger_onnx.py`、`scripts/generate_haas_asr_fixtures.py`、`tools/linux-audio` の acceptance は `scripts/pins.py` 経由で読みます。`Package.swift`、`ONNXSession.swift`、`SileroVADModel.swift`、shell / PowerShell script、テスト fixture、docs のように JSON を読めない場所は literal を再掲するため、`scripts/check_pins.py` が git 追跡下の UTF-8 テキスト（`docs/records` と生成 lock を除く）を走査し、`ONNX Runtime 1.31.0`、`silero-vad@<commit>`、`tokenizer_sha256` のようにピン名の直後に値が続く書き方と、`Package.swift` など特定ファイルの literal を `pins.json` と比べます。特定ファイルで 1 件も見つからない場合は検査の空振りとして失敗し、不一致は `path:line: onnxruntime.version is 1.30.0, expected 1.31.0` の形で報告して終了コード 1 になります。さらに、ピンの値そのものを追跡下の全ファイルから探し、どの規則にも拾われない出現（規則の書き方から外れた記述）も失敗にします。Python のテストはピンの値を `scripts/pins.py` から読み、literal を持ちません。意図的に別の値を置く行には `check_pins: ignore` を書きます。この検査と自己テスト `scripts/test_check_pins.py`（実リポジトリ全体の出現検査を含む）は `verify_v1_tests.sh`、portable-core workflow の Linux job、`test-windows.ps1` で実行します。
 
 ### 発話文判定の契約
 
@@ -636,7 +636,7 @@ swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions sessions [-
 swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions transcript SESSION-ID [--root DIRECTORY]
 ```
 
-`--root` を省略すると、インストール済みのアプリが書き込む保存先を使います（`AppPaths.installedAppSessionsRoot`）。macOS では sandbox コンテナ内の `~/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions`、Windows と Linux では `AppPaths.systemDefault` の sessions root です。保存先がなければ作らずにエラーにします。他の CLI と違い、保護された app data の root も読めます（書かないためです）。root と、その直下の symlink は [保存形式](storage.md#保存場所とセッションフォルダー) の規則どおりエラーです。
+`--root` に空文字列は指定できず、引数エラー（終了コード 2）です。`--root` を省略すると、インストール済みのアプリが書き込む保存先を使います（`AppPaths.installedAppSessionsRoot`）。macOS では sandbox コンテナ内の `~/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions`、Windows と Linux では `AppPaths.systemDefault` の sessions root です。保存先がなければ作らずにエラーにします。他の CLI と違い、保護された app data の root も読めます（書かないためです）。root と、その直下の symlink は [保存形式](storage.md#保存場所とセッションフォルダー) の規則どおりエラーです。
 
 出力は stdout の JSON 1 つで、`schema`（現在 1）を持ちます。エラーは stderr に 1 行以上の文で出し、終了コードは引数の誤りが 2、それ以外の失敗が 1 です。
 
@@ -662,16 +662,16 @@ swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions transcript 
 
 | `state` | 意味 | `transcript` |
 | --- | --- | --- |
-| `complete` | ローカルの認識と任意判定が完了 | 出力する |
+| `complete` | ローカルの認識と任意判定が完了し、アプリの書き出しと同じ完了検証（`EventLogTranscriptReader.validateCompletion`）を保存音声の全長に対して通る | 出力する |
 | `classification_pending` | ローカルの認識は完了し、任意の発話文判定が保留中 | 出力する（アプリの書き出しと同じ扱い） |
 | `running` | 処理中。**録音中もここに含まれる**。保存された files からは録音中か処理中かを区別できない（区別できるのは app / engine プロセスだけ） | 拒否 |
 | `paused` | 熱などで一時停止 | 拒否 |
 | `failed` | 失敗。`detail` に理由 | 拒否 |
 | `not_processed` | 処理の世代がまだない | 拒否 |
-| `corrupted` | 処理状態・イベントログ・最後の行が読めない、または未対応の schema。`detail` に理由 | 拒否 |
+| `corrupted` | 処理状態・イベントログ・最後の行が読めない、未対応の schema、または完了と記録されているのに完了検証を通らない（判定 run が文字起こしと整合しない、音声の末尾まで認識が済んでいない、保存音声を確認できない）。`detail` に理由 | 拒否 |
 | `unreadable` | フォルダー名・`session.json` が不正、または同じ ID が複数ある | 拒否 |
 
-`transcript` は `complete` と `classification_pending` のセッションだけ出力し、他の状態は状態名と理由を付けたエラーにします。未完了の文字起こしは出力しません。
+`transcript` は `complete` と `classification_pending` のセッションだけ出力し、他の状態は状態名と理由を付けたエラーにします。`sessions` と `transcript` は同じ判定を使うので、`transcript` が拒否するセッションを `sessions` が `complete` と報告することはありません。`sessions` が `unreadable` と報告するフォルダー（名前が不正、同じ ID が複数ある）への `transcript` も、`unreadable` の状態と理由を付けたエラーです。未完了の文字起こしは出力しません。
 
 ```json
 {"schema": 1, "session_id": "c5118c67-...", "state": "complete",
@@ -682,11 +682,12 @@ swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions transcript 
 
 `events.jsonl` は app / engine が追記している最中でも読めます。writer の file lock を取らず（`EventLogAccess.lockFree`、`SessionWriter.readLogWithoutLock`）、追記中の最後の行が見えた場合は短い間隔で最大 5 回読み直し、それでも不完全ならその行を推測で補わず `corrupted` の `detail` とエラーにします。読み取り自体の失敗（Windows の writer が追記中に持つ範囲 lock による失敗を含む）も同じ回数だけ読み直し、その後に報告します。1 回の `transcript` は、状態と本文を同じイベントログの 1 回の読み取りから作ります。
 
-実行したときの確認は次のとおりです。テストは [`ReadSessionsTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsTests.swift) が、一覧（全状態・新しい順・読めないフォルダー）、文字起こしがアプリの materialization（`TranscriptMaterializer` と `LiveTranscriptProjection`）と一致すること、未完了の拒否、不完全な最後の行、追記中の読み取り、writer の lock を保持したままでも待たないこと、保存先の全ファイルの bytes と更新日時が不変であること、root なし・不明な ID・引数エラーを検証します。
+実行したときの確認は次のとおりです。テストは [`ReadSessionsTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsTests.swift) が、一覧（全状態・新しい順・読めないフォルダー）、文字起こしがアプリの materialization（`TranscriptMaterializer` と `LiveTranscriptProjection`）と一致すること、未完了の拒否、不完全な最後の行、追記中の読み取り、writer の lock を保持したままでも待たないこと、保存先の全ファイルの bytes と更新日時が不変であること、root なし・不明な ID・引数エラーを検証します。[`ReadSessionsValidationTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsValidationTests.swift) は、完了検証を通らない文字起こし（判定 run が未完了、音声の末尾まで未認識）の拒否と `corrupted` の報告、`--root ""` の引数エラー、`unreadable` フォルダーへの `transcript` を検証します。
 
 ```bash
 swift build --package-path app/MacAmbientJev --build-tests -j 4
 swift test --package-path app/MacAmbientJev --skip-build --filter ReadSessionsTests
+swift test --package-path app/MacAmbientJev --skip-build --filter ReadSessionsValidationTests
 ```
 
 ## ファイル入力 CLI

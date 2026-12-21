@@ -12,4 +12,7 @@ public static class EngineProtocolLimits
 
     /// <summary>Largest <c>limit</c> of <c>transcript.read</c>, and the most rows in one page.</summary>
     public const int TranscriptReadMaxLimit = 200;
+
+    /// <summary>The most operations in <c>state.queue</c>.</summary>
+    public const int StateQueueMaxEntries = 16;
 }

@@ -420,7 +420,10 @@ public struct EngineState: Codable, Equatable, Sendable {
         failures: [EngineFailure],
         presentation: EnginePresentationState
     ) throws {
-        try enginePayloadRequire(queue.count <= 16, "queue must contain at most 16 operations")
+        try enginePayloadRequire(
+            queue.count <= EngineProtocolLimits.stateQueueMaxEntries,
+            "queue must contain at most \(EngineProtocolLimits.stateQueueMaxEntries) operations"
+        )
         self.revision = revision
         self.screen = screen
         self.setup = setup
@@ -966,7 +969,10 @@ public struct EngineSessionListResult: Codable, Equatable, Sendable {
     }
 
     public init(sessions: [EngineSessionSummary], nextCursor: String?, previousCursor: String?) throws {
-        try enginePayloadRequire(sessions.count <= 100, "sessions must contain at most 100 entries")
+        try enginePayloadRequire(
+            sessions.count <= EngineProtocolLimits.sessionListMaxLimit,
+            "sessions must contain at most \(EngineProtocolLimits.sessionListMaxLimit) entries"
+        )
         try enginePayloadRequireUnique(sessions.map(\.folderID), "folder ids")
         if let nextCursor { try enginePayloadRequireNonempty(nextCursor, "next_cursor") }
         if let previousCursor { try enginePayloadRequireNonempty(previousCursor, "previous_cursor") }
@@ -1057,7 +1063,10 @@ public struct EngineTranscriptPage: Codable, Equatable, Sendable {
 
     public init(sessionID: String, revision: EngineID, rows: [EngineTranscriptRow], nextCursor: String?, previousCursor: String?) throws {
         try enginePayloadRequireNonempty(sessionID, "session_id")
-        try enginePayloadRequire(rows.count <= 200, "rows must contain at most 200 entries")
+        try enginePayloadRequire(
+            rows.count <= EngineProtocolLimits.transcriptReadMaxLimit,
+            "rows must contain at most \(EngineProtocolLimits.transcriptReadMaxLimit) entries"
+        )
         try enginePayloadRequireUnique(rows.map(\.rowID), "row ids")
         if let nextCursor { try enginePayloadRequireNonempty(nextCursor, "next_cursor") }
         if let previousCursor { try enginePayloadRequireNonempty(previousCursor, "previous_cursor") }
@@ -1115,7 +1124,10 @@ public struct EngineRowsPayload: Codable, Equatable, Sendable {
         nextCursor: String?
     ) throws {
         try enginePayloadRequireNonempty(sessionID, "session_id")
-        try enginePayloadRequire(rows.count + removedRowIDs.count <= 200, "rows and removed_row_ids must total at most 200 entries")
+        try enginePayloadRequire(
+            rows.count + removedRowIDs.count <= EngineProtocolLimits.transcriptReadMaxLimit,
+            "rows and removed_row_ids must total at most \(EngineProtocolLimits.transcriptReadMaxLimit) entries"
+        )
         try enginePayloadRequireUnique(rows.map(\.rowID), "row ids")
         try enginePayloadRequireUnique(removedRowIDs, "removed_row_ids")
         for rowID in removedRowIDs { try enginePayloadRequireNonempty(rowID, "removed_row_id") }

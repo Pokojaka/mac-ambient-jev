@@ -10,6 +10,7 @@ struct EngineProtocolLimitsTests {
         #expect(EngineProtocolLimits.maxThreads == fixture.maxThreads, "max_threads")
         #expect(EngineProtocolLimits.sessionListMaxLimit == fixture.sessionListMaxLimit, "session_list_max_limit")
         #expect(EngineProtocolLimits.transcriptReadMaxLimit == fixture.transcriptReadMaxLimit, "transcript_read_max_limit")
+        #expect(EngineProtocolLimits.stateQueueMaxEntries == fixture.stateQueueMaxEntries, "state_queue_max_entries")
         #expect(EngineJSONValidator.maxLineBytes == fixture.maxLineBytes, "max_line_bytes")
         #expect(EngineLineFramer.maxLineBytes == fixture.maxLineBytes, "max_line_bytes (framer)")
         #expect(EngineCodec.maxRowBytes == fixture.maxRowBytes, "max_row_bytes")

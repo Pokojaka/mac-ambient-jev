@@ -308,7 +308,7 @@ struct ProcessRecordingCommand {
               UUID は session.json の完全 ID。保存 root 直下の実フォルダーを検索します。
               resume の出力先は解決したセッションフォルダーの外に指定してください。
 
-            Portable platform では import/resume に --threads N が必須です（1 から最大4、論理 CPU 数以下）。
+            Portable platform では import/resume に --threads N が必須です（1 から最大\(ProcessRecordingInvocation.maximumThreads)、論理 CPU 数以下）。
             macOS では --threads は指定できません。--with-decisions は Mac と Portable で利用できます。
             macOS の decisions は MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY を必要とします。
             Portable の decisions は portable model environment variables を必要とします。

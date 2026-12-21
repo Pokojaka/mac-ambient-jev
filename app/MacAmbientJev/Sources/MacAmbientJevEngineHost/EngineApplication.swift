@@ -132,7 +132,7 @@ public final class EngineApplication {
 @MainActor
 final class EngineApplicationCore {
     static let failureLimit = 16
-    static let queueLimit = 16
+    static let queueLimit = EngineProtocolLimits.stateQueueMaxEntries
 
     let paths: AppPaths
     let logicalCPUCount: Int

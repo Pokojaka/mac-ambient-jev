@@ -7,6 +7,7 @@
   },
   "paging": {
     "session_list_max_limit": 100,
+    "state_queue_max_entries": 16,
     "transcript_read_max_limit": 200
   },
   "shutdown": {

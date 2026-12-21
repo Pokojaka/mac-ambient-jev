@@ -99,7 +99,7 @@ public sealed record EngineState(
     {
         if (Queue is not null)
         {
-            WireCheck.Require(Queue.Length <= 16, path + ".queue", "queue must contain at most 16 operations.");
+            WireCheck.Require(Queue.Length <= EngineProtocolLimits.StateQueueMaxEntries, path + ".queue", $"queue must contain at most {EngineProtocolLimits.StateQueueMaxEntries} operations.");
         }
     }
 }

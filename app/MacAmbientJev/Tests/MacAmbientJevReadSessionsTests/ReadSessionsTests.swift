@@ -68,7 +68,7 @@ struct ReadSessionsTests {
 
         let first = try #require(listed.first)
         #expect(first["created_at"] as? String == "2023-11-14T22:25:00Z")
-        #expect(first["duration_seconds"] as? Double == 1 / CanonicalAudio.sampleRate)
+        #expect(first["duration_seconds"] as? Double == 1_900 / CanonicalAudio.sampleRate)
         let source = try #require(first["source"] as? [String: Any])
         #expect(source["kind"] as? String == "recording")
         #expect(source["capture_source"] as? String == "microphone")

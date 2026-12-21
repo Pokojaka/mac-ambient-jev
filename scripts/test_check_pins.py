@@ -83,7 +83,6 @@ class CheckPinsTests(unittest.TestCase):
         self.write(MANIFEST, "{}\n")
         problems = self.problems(MANIFEST, rules=MANIFEST_RULES)
         self.assertTrue(any("found no match" in problem for problem in problems), problems)
-        self.assertTrue(any("no member" in problem for problem in problems), problems)
 
     def test_required_file_missing_fails(self) -> None:
         self.assertTrue(any("required file is missing" in problem for problem in self.problems(rules=MANIFEST_RULES)))
@@ -105,9 +104,52 @@ class CheckPinsTests(unittest.TestCase):
             "}",
         ]) + "\n")
         self.assertEqual(
-            [problem for problem in self.problems(MANIFEST, rules=MANIFEST_RULES) if "member" in problem],
-            [f"{MANIFEST}:9: tokenizer member sha256 is {other}, expected {TOKENIZER} (clause_tagger.tokenizer_sha256)"],
+            self.problems(MANIFEST, rules=MANIFEST_RULES),
+            [f"{MANIFEST}:9: clause_tagger.tokenizer_sha256 is {other}, expected {TOKENIZER}"],
         )
+
+    def test_prose_phrasings_are_checked(self) -> None:
+        stale_commit, stale_revision = "0" * 40, "1" * 64
+        cases = {
+            "Microsoft ONNX Runtime の固定版 1.9.9 を使います": "onnxruntime.version is 1.9.9",
+            "公開 `ONNXEnvironment.runtimeVersion` は `1.9.9` です": "onnxruntime.version is 1.9.9",
+            "[package](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.9.9) から version `1.9.9` に固定": "onnxruntime.version is 1.9.9",
+            f"https://github.com/snakers4/silero-vad/blob/{stale_commit}/LICENSE": f"silero_vad.commit is {stale_commit}",
+            f"https://raw.githubusercontent.com/snakers4/silero-vad/{stale_commit}/a.onnx": f"silero_vad.commit is {stale_commit}",
+            f"固定 ONNX model は upstream v6.2.3 release の commit `{stale_commit}` にある": f"silero_vad.commit is {stale_commit}",
+            f"Silero VAD は固定版（commit `{stale_commit}`）": f"silero_vad.commit is {stale_commit}",
+            f"[Pokojaka/modernbert-ja-30m-utterance-tagger](https://huggingface.co/x) の commit `{stale_commit}` から": f"clause_tagger.source_commit is {stale_commit}",
+            f"utterance-tagger の source commit `{stale_commit}` に pin します": f"clause_tagger.source_commit is {stale_commit}",
+            f"utterance-tagger, pinned to commit `{stale_commit}`": f"clause_tagger.source_commit is {stale_commit}",
+            f"utterance-tagger の model revision は `{stale_revision}` です": f"clause_tagger.model_revision is {stale_revision}",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.write("a.md", text + "\n")
+                self.assertEqual(self.problems("a.md"), [f"a.md:1: {expected}, expected " + (
+                    ORT if "onnxruntime" in expected else REVISION if "model_revision" in expected else COMMIT
+                )])
+
+    def test_wire_fixture_revision_is_checked(self) -> None:
+        other = "e" * 64
+        rules = tuple(rule for rule in check_pins.RULES if rule.files == (check_pins.WIRE_FIXTURE,))
+        self.write(check_pins.WIRE_FIXTURE, f'{{"identity":{{"revision":"{other}"}}}}\n')
+        self.assertEqual(
+            self.problems(check_pins.WIRE_FIXTURE, rules=rules),
+            [f"{check_pins.WIRE_FIXTURE}:1: clause_tagger.model_revision is {other}, expected {REVISION}"],
+        )
+
+    def test_value_outside_every_rule_is_reported(self) -> None:
+        self.write("a.md", f"独自の書き方で {ORT} を指定\nok ONNX Runtime {ORT}\nignored {ORT} check_pins: ignore\n")
+        self.write("b.md", f"版 1.31.01 と {ORT}.1 は別の値\n")
+        found = [str(problem) for problem in check_pins.unmatched_occurrences(self.root, ["a.md", "b.md"])]
+        self.assertEqual(found, [f"a.md:1: onnxruntime.version value {ORT} is not matched by any rule; add a rule to check_pins.py"])
+
+    def test_every_pin_value_in_the_repository_is_matched_by_a_rule(self) -> None:
+        repository = Path(__file__).resolve().parent.parent
+        paths = check_pins.tracked_files(repository)
+        self.assertEqual([str(problem) for problem in check_pins.unmatched_occurrences(repository, paths)], [])
+        self.assertEqual([str(problem) for problem in check_pins.check(repository, paths)], [])
 
     def test_records_and_ignored_lines_are_skipped(self) -> None:
         self.write("docs/records/old.md", "ONNX Runtime 1.0.0\n")

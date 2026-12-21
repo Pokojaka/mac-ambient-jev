@@ -14,27 +14,33 @@ struct ReadSessionsFixture {
         try? FileManager.default.removeItem(at: root)
     }
 
-    /// A recording session with one frame of audio and no events yet.
+    /// A recording session with `audioFrames` frames of audio and no events yet.
     @discardableResult
     func makeSession(
-        id: UUID = UUID(), createdAt: TimeInterval = 1_700_000_000, source: SessionSource = .recording(.microphone)
+        id: UUID = UUID(), createdAt: TimeInterval = 1_700_000_000, source: SessionSource = .recording(.microphone),
+        audioFrames: Int64 = 1
     ) throws -> URL {
         let paths = AppPaths(applicationSupportURL: root, cacheURL: root, sessionsRootOverride: root)
         let session = try SessionBootstrapper(fileManager: .default).createSession(
             paths: paths, sessionID: id, source: source,
             createdAt: Date(timeIntervalSince1970: createdAt), timeZone: TimeZone(secondsFromGMT: 0)!
         )
+        try writeAudio(frames: audioFrames, to: session)
+        return session
+    }
+
+    /// Replaces the session's processing audio with `frames` frames of silence.
+    func writeAudio(frames: Int64, to session: URL) throws {
         let processing = session.appending(path: "audio/processing", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: processing, withIntermediateDirectories: true)
         let filename = "chunk-000000.f32le"
-        try Data([0, 0, 0, 0]).write(to: processing.appending(path: filename))
+        try Data(count: Int(frames) * 4).write(to: processing.appending(path: filename))
         try Data().write(to: processing.appending(path: DurableAudioWriter.chunkIndexFilename))
         try Data().write(to: processing.appending(path: DurableAudioWriter.gapEventsFilename))
         try JSONEncoder().encode(AudioCheckpoint(
-            committedFrames: 1, sampleRate: CanonicalAudio.sampleRate, channelCount: 1, sampleFormat: .float32LE,
-            chunkFiles: [filename], chunkFrameCounts: [1], gapEvents: []
+            committedFrames: frames, sampleRate: CanonicalAudio.sampleRate, channelCount: 1, sampleFormat: .float32LE,
+            chunkFiles: [filename], chunkFrameCounts: [Int(frames)], gapEvents: []
         )).write(to: processing.appending(path: DurableAudioWriter.checkpointFilename))
-        return session
     }
 
     /// A session whose recognition finished, with the given processing state saved.
@@ -44,7 +50,8 @@ struct ReadSessionsFixture {
         failureReason: String? = nil
     ) async throws -> URL {
         let session = try makeSession(id: id, createdAt: createdAt)
-        try await writeRecognizedTranscript(texts, to: session, sessionID: id)
+        let sealed = try await writeRecognizedTranscript(texts, to: session, sessionID: id)
+        try writeAudio(frames: sealed, to: session)
         if let state {
             try ProcessingMetadataStore(sessionURL: session).save(ProcessingMetadata(
                 generationID: try storedGenerationID(session, id), state: state, failureReason: failureReason
@@ -100,14 +107,16 @@ func appendSegmentAndText(
     ))
 }
 
-/// A fully recognized generation: every segment has its ASR text and both runs completed.
-func writeRecognizedTranscript(_ texts: [String], to session: URL, sessionID: UUID) async throws {
+/// A fully recognized generation: every segment has its ASR text and both runs completed. Returns the
+/// number of frames the segmentation input sealed, which the saved audio must have.
+@discardableResult
+func writeRecognizedTranscript(_ texts: [String], to session: URL, sessionID: UUID) async throws -> Int64 {
     let writer = try SessionWriter(sessionURL: session)
     let segments = try await startGeneration(writer: writer, sessionID: sessionID, segmentCount: texts.count)
     for segment in segments {
         try await writer.append(EventDraft.segmentCreated(sessionID: sessionID, segment: segment))
     }
-    let sealed = segments.last?.endFrame ?? 0
+    let sealed = segments.last?.endFrame ?? 1
     try await writer.append(EventDraft(
         eventType: "segmentation.input.sealed", sessionID: sessionID, segmentationRunID: "seg",
         payload: SegmentationInputSealedPayload(frameCount: sealed)
@@ -132,6 +141,7 @@ func writeRecognizedTranscript(_ texts: [String], to session: URL, sessionID: UU
         eventType: "processing.run.completed", sessionID: sessionID, processingRunID: "asr",
         payload: ProcessingRunCompletedPayload(stage: .asr, succeeded: true, completedCount: texts.count, failedCount: 0)
     ))
+    return sealed
 }
 
 /// Every file under `root` with its bytes and modification date.

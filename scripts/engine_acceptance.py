@@ -32,6 +32,7 @@ ENGINE_LIMITS: dict[str, Any] = json.loads(ENGINE_LIMITS_PATH.read_text(encoding
 MAX_RECORD_BYTES: int = ENGINE_LIMITS["wire"]["max_line_bytes"]
 SESSION_LIST_LIMIT: int = ENGINE_LIMITS["paging"]["session_list_max_limit"]
 TRANSCRIPT_READ_LIMIT: int = ENGINE_LIMITS["paging"]["transcript_read_max_limit"]
+DATA_FOLDER_NAME: str = ENGINE_LIMITS["windows_data_folder_name"]
 MAX_STDERR_BYTES = 65_536
 STDIO_TIMEOUT_SECONDS = 30.0
 SCENARIO_TIMEOUT_SECONDS = 240.0
@@ -784,7 +785,7 @@ def _required_folder_id(row: dict[str, Any], context: str) -> str:
 
 
 def _paths_for_session(root: Path, folder_id: str) -> Path:
-    sessions_root = root / "mac-ambient-jev" / "sessions"
+    sessions_root = root / DATA_FOLDER_NAME / "sessions"
     if not folder_id or Path(folder_id).name != folder_id or folder_id in {".", ".."}:
         raise AcceptanceError(f"catalog supplied unsafe folder_id {folder_id!r}")
     directory = sessions_root / folder_id
@@ -1400,7 +1401,7 @@ def run_protocol_rejection(
     *,
     oversized: bool,
 ) -> None:
-    sessions_root = root / "mac-ambient-jev" / "sessions"
+    sessions_root = root / DATA_FOLDER_NAME / "sessions"
     if _session_tree_has_mutations(sessions_root):
         raise AcceptanceError(f"protocol rejection test root already has session data: {sessions_root}")
     with EngineChild(
@@ -2048,7 +2049,7 @@ def run_full_model_scenario(
     _check_process_recording_provenance(helper, baseline_session_dir, baseline_segments, expected_model, threads)
 
     host_output = owner / f"{label}-host-resume-segments.json"
-    host_sessions = root / "mac-ambient-jev" / "sessions"
+    host_sessions = root / DATA_FOLDER_NAME / "sessions"
     host_command = _host_resume_process_recording_command(
         process_recording, session_id, host_sessions, host_output, threads,
         windows=process_recording_windows,
