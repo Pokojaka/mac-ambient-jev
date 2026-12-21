@@ -12,7 +12,7 @@ import WinSDK
 @MainActor
 @Suite(.timeLimit(.minutes(10)))
 struct EngineApplicationExportRefusalTests {
-    private func recordAndComplete(_ harness: ApplicationHarness) async throws -> (id: String, uuid: UUID, folder: URL) {
+    private func recordAndComplete(_ harness: ApplicationHarness) async throws -> (id: String, uuid: Foundation.UUID, folder: URL) {
         guard case let .recordingStart(started) = try await harness.call(
             "recording.start",
             payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
@@ -23,7 +23,7 @@ struct EngineApplicationExportRefusalTests {
         try await capture.appendSpeech(seconds: 2)
         try await harness.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
         _ = try await harness.waitForSession(status: .complete)
-        let uuid = try #require(UUID(uuidString: started.sessionID))
+        let uuid = try #require(Foundation.UUID(uuidString: started.sessionID))
         let folder = try SessionDirectoryLocator(fileManager: .default).resolve(
             sessionsRoot: harness.paths.sessionsRoot,
             sessionID: uuid
