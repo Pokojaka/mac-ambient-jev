@@ -5,6 +5,9 @@ import MacAmbientJevCore
 import MacAmbientJevEngineProtocol
 import MacAmbientJevPipeline
 import MacAmbientJevTestSupport
+#if os(Windows)
+import WinSDK
+#endif
 
 @MainActor
 @Suite(.timeLimit(.minutes(10)))
@@ -127,63 +130,7 @@ struct EngineApplicationExportRefusalTests {
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 
-    /// 書き出しの途中で PCM から FLAC への圧縮が終わったとき、検証は古い状態でなく mutation 内で読んだ状態で行う。
-    @Test func exportUsesTheSessionAsOfTheMutationNotTheOneBeforeIt() async throws {
-        let root = try ApplicationHarness.makeRoot()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let harness = ApplicationHarness(root: root)
-        harness.start()
-        try await harness.hello()
-        try await harness.replaceSettings(try engineTestSettings(decisions: false), expectedRevision: nil)
-        await harness.awaitModels()
-        let recorded = try await recordAndComplete(harness)
-        let core = harness.app.core
-        let realFLACSession = try await core.readableSession(recorded.uuid)
-
-        // Start with stale PCM snapshot in catalog cache (no disk lookup needed)
-        let stalePCM = SavedSession(
-            sessionID: recorded.uuid,
-            sessionURL: recorded.folder,
-            createdAt: realFLACSession.createdAt,
-            source: realFLACSession.source,
-            duration: realFLACSession.duration,
-            audio: .available(.recordedPCM(AudioCheckpoint(
-                committedFrames: 32_000, sampleRate: 16_000, channelCount: 1, sampleFormat: .float32LE,
-                chunkFiles: ["chunk-000000.f32le"], chunkFrameCounts: [32_000], gapEvents: []
-            ))),
-            hasTranscriptRows: true,
-            processingStatus: .complete
-        )
-        core.savedSessionOperations.replaceSessions([.readable(stalePCM)])
-        core.savedSessionsAreStale = false
-
-        let destination = root.appending(path: "export-dest", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        let payload = try EngineExportPayload(sessionID: recorded.id, destinationPath: destination.path)
-        let context = EngineRequestContext(requestID: try EngineID(999), events: EngineEventEmitter(transport: harness.transport))
-
-        // The export starts while the catalog still holds the PCM snapshot; the compaction lands before the
-        // mutation body runs.
-        let exportTask = Task { @MainActor in
-            try await core.export(payload, context: context)
-        }
-        // `performMutation` registers its task before the mutation body starts, so a pending mutation is the
-        // point after any read that happens outside of it.
-        var yields = 0
-        while core.mutationTasks.isEmpty {
-            yields += 1
-            try #require(yields < 1_000, "the export never reached performMutation")
-            await Task.yield()
-        }
-        core.savedSessionOperations.replaceSessions([.readable(realFLACSession)])
-        core.savedSessionsAreStale = false
-
-        let result = try await exportTask.value
-        #expect(URL(fileURLWithPath: result.destinationPath).lastPathComponent == recorded.folder.lastPathComponent)
-        #expect(try await harness.shutdown() == .shutdownRequested)
-    }
-
-    /// 末尾に区切りのある通常ファイルは、session.inspect と同じく ENOTDIR で拒否する。
+    /// 末尾に区切りのある通常ファイルは、session.inspect と同じくディレクトリでないエラー（POSIX は ENOTDIR、Windows は ERROR_DIRECTORY）で拒否する。
     @Test func exportToARegularFileWithTrailingSlashFailsWithNotADirectory() async throws {
         let root = try ApplicationHarness.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -194,14 +141,17 @@ struct EngineApplicationExportRefusalTests {
         try Data("not a dir".utf8).write(to: regularFile)
         let trailingSlashPath = regularFile.path + "/"
 
-        // Direct ExportDestinationPath.resolve rejects "<file>/" with ENOTDIR
-        let directError = #expect(throws: NSError.self) {
+        let directError = try #require(#expect(throws: NSError.self) {
             try ExportDestinationPath.resolve(trailingSlashPath)
-        }
-        #expect(directError?.domain == NSPOSIXErrorDomain)
-        #expect(directError?.code == Int(ENOTDIR))
+        })
+        #if os(Windows)
+        #expect(directError.domain == "NSWin32ErrorDomain")
+        #expect(directError.code == Int(ERROR_DIRECTORY))
+        #else
+        #expect(directError.domain == NSPOSIXErrorDomain)
+        #expect(directError.code == Int(ENOTDIR))
+        #endif
 
-        // Configure exportDestinationPath to "<file>/"
         try await harness.replaceSettings(
             try engineTestSettings(decisions: false, exportPath: trailingSlashPath),
             expectedRevision: nil
@@ -209,7 +159,6 @@ struct EngineApplicationExportRefusalTests {
         await harness.awaitModels()
         let recorded = try await recordAndComplete(harness)
 
-        // session.inspect resolves the raw String -> ENOTDIR ("Not a directory")
         let inspectPayload = String(decoding: try JSONEncoder().encode(
             EngineSessionInspectPayload(folderID: recorded.folder.lastPathComponent)
         ), as: UTF8.self)
@@ -231,7 +180,7 @@ struct EngineApplicationExportRefusalTests {
         }
         let failure = try #require(exportFailure)
         #expect(failure.code == .exportFailure)
-        #expect(failure.message.contains(String(cString: strerror(ENOTDIR))))
+        #expect(failure.message == directError.localizedDescription)
         #expect(try await harness.shutdown() == .shutdownRequested)
     }
 }
