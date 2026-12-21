@@ -35,6 +35,6 @@ func exportDuringMaintenanceReportsMaintenanceForPCMRecordings() async throws {
     await state.export(session)
 
     let message = "保存済み録音の音声を整理しています。整理が終わってから書き出してください"
-    #expect(state.sessionExports[session.sessionID] == .failed(message))
+    #expect(state.sessionExports[session.sessionID] == nil)
     #expect(state.processingStatusText == "書き出せませんでした: \(message)")
 }

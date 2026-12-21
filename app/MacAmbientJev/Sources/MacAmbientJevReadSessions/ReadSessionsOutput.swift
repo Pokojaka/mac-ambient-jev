@@ -37,19 +37,39 @@ enum ReadSessionState: String, Encodable {
     }
 }
 
+/// A final transcript always carries the log lines it was built from; their absence is a programming error.
+enum SessionStateReportError: Error { case missingEventLines }
+
 struct SessionStateReport {
     let state: ReadSessionState
     /// The failure reason or the reason the derived results or the folder cannot be read.
     let detail: String?
 
+    /// For `sessions`: each readable session's log is read once for its completion check.
     init(_ summary: SavedSessionSummary) {
+        self.init(summary, eventLines: { session in
+            try EventLogTranscriptReader(access: .lockFree).recoveredLines(
+                eventsURL: SessionLayout(sessionURL: session.sessionURL).eventsURL
+            )
+        })
+    }
+
+    /// For `transcript`: the completion check uses the lines the rows were built from.
+    init(_ transcript: SavedSessionTranscript) {
+        self.init(transcript.summary, eventLines: { _ in
+            guard let lines = transcript.eventLines else { throw SessionStateReportError.missingEventLines }
+            return lines
+        })
+    }
+
+    private init(_ summary: SavedSessionSummary, eventLines: (SavedSession) throws -> [Data]) {
         switch summary {
         case .unreadable(_, _, let reason):
             state = .unreadable
             detail = reason
         case .readable(let session):
             let status = ReadSessionState(session.processingStatus)
-            if status.hasFinalTranscript, let failure = Self.completionFailure(session) {
+            if status.hasFinalTranscript, let failure = Self.completionFailure(session, eventLines: eventLines) {
                 state = .corrupted
                 detail = failure
                 return
@@ -65,7 +85,9 @@ struct SessionStateReport {
 
     /// The app exports a finished session only when its log passes `validateCompletion` against the whole
     /// saved audio timeline; a transcript the export would refuse is not final.
-    private static func completionFailure(_ session: SavedSession) -> String? {
+    private static func completionFailure(
+        _ session: SavedSession, eventLines: (SavedSession) throws -> [Data]
+    ) -> String? {
         let source: SessionAudioSource
         switch session.audio {
         case .available(let available): source = available
@@ -77,7 +99,7 @@ struct SessionStateReport {
                 return "音声の長さが分からないため、文字起こしの完了を検証できません"
             }
             _ = try EventLogTranscriptReader(access: .lockFree).validateCompletion(
-                eventsURL: SessionLayout(sessionURL: session.sessionURL).eventsURL,
+                lines: eventLines(session),
                 sessionID: session.sessionID,
                 frameCount: timeline.committedFrames
             )
@@ -126,7 +148,7 @@ struct SessionEntry: Encodable {
             sessionID = wireSessionID(session.sessionID)
             createdAt = session.createdAt
             source = SourceEntry(session.source)
-            hasTranscript = session.hasTranscriptRows
+            hasTranscript = report.state == .corrupted ? false : session.hasTranscriptRows
             switch session.duration {
             case .seconds(let seconds):
                 durationSeconds = seconds

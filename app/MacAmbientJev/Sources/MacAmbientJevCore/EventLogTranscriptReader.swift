@@ -227,8 +227,14 @@ public struct EventLogTranscriptReader: Sendable {
         }
     }
 
+    /// The complete lines of one read of the log. Callers that project and validate the same log pass these
+    /// lines to `read(lines:)` and `validateCompletion(lines:)`, so both see one snapshot.
+    public func recoveredLines(eventsURL: URL) throws -> [Data] {
+        try SessionRecovery.recoverJSONL(durableLog(eventsURL: eventsURL)).lines
+    }
+
     public func read(eventsURL: URL, sessionID: UUID) throws -> StoredTranscriptEvents? {
-        let lines = try SessionRecovery.recoverJSONL(durableLog(eventsURL: eventsURL)).lines
+        let lines = try recoveredLines(eventsURL: eventsURL)
         return try project(lines: lines, sessionID: sessionID, frameCount: nil)
     }
 
@@ -237,7 +243,10 @@ public struct EventLogTranscriptReader: Sendable {
     }
 
     public func validateCompletion(eventsURL: URL, sessionID: UUID, frameCount: Int64) throws -> StoredTranscriptEvents {
-        let lines = try SessionRecovery.recoverJSONL(durableLog(eventsURL: eventsURL)).lines
+        try validateCompletion(lines: recoveredLines(eventsURL: eventsURL), sessionID: sessionID, frameCount: frameCount)
+    }
+
+    public func validateCompletion(lines: [Data], sessionID: UUID, frameCount: Int64) throws -> StoredTranscriptEvents {
         guard let stored = try project(lines: lines, sessionID: sessionID, frameCount: frameCount) else {
             throw ProcessingLogStateError.missingGeneration
         }

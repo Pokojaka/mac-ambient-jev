@@ -108,6 +108,45 @@ class CheckPinsTests(unittest.TestCase):
             [f"{MANIFEST}:9: clause_tagger.tokenizer_sha256 is {other}, expected {TOKENIZER}"],
         )
 
+    def test_tokenizer_member_sha_is_checked_in_any_key_order(self) -> None:
+        other = "e" * 64
+        self.write(MANIFEST, "\n".join([
+            "{",
+            f'  "source": {{"commit": "{COMMIT}"}},',
+            f'  "model": {{"revision": "{REVISION}", "tokenizerSHA256": "{TOKENIZER}"}},',
+            '  "members": [',
+            f'    {{"sha256": "{other}", "role": "tokenizer", "name": "tokenizer.json"}}',
+            '  ],',
+            '  "coremlMembers": [',
+            f'    {{"role": "tokenizer", "name": "tokenizer.json", "sha256": "{TOKENIZER}"}},',
+            f'    {{"name": "tokenizer.json", "sha256": "{other}", "role": "tokenizer"}}',
+            '  ]',
+            "}",
+        ]) + "\n")
+        self.assertEqual(self.problems(MANIFEST, rules=MANIFEST_RULES), [
+            f"{MANIFEST}:5: clause_tagger.tokenizer_sha256 is {other}, expected {TOKENIZER}",
+            f"{MANIFEST}:9: clause_tagger.tokenizer_sha256 is {other}, expected {TOKENIZER}",
+        ])
+
+    def test_silero_commit_rule_does_not_read_another_pins_commit_on_the_same_line(self) -> None:
+        tagger = "d" * 40
+        self.write("a.md", f"Silero VAD と utterance-tagger の commit `{tagger}` を使う\n")
+        self.write("b.md", f"Silero VAD を使う。utterance-tagger の source commit `{tagger}` に固定\n")
+        self.assertEqual(self.problems("a.md", "b.md"), [
+            f"a.md:1: clause_tagger.source_commit is {tagger}, expected {COMMIT}",
+            f"b.md:1: clause_tagger.source_commit is {tagger}, expected {COMMIT}",
+        ])
+
+    def test_value_with_a_v_prefix_or_in_uppercase_hex_is_reported_as_unmatched(self) -> None:
+        self.write("a.md", f"release/v{ORT} に固定\nuppercase commit: {COMMIT.upper()}\nONNX Runtime V{ORT}\n")
+        found = [str(problem) for problem in check_pins.unmatched_occurrences(self.root, ["a.md"])]
+        self.assertEqual(found, [
+            f"a.md:1: onnxruntime.version value {ORT} is not matched by any rule; add a rule to check_pins.py",
+            f"a.md:2: clause_tagger.source_commit value {COMMIT} is not matched by any rule; add a rule to check_pins.py",
+            f"a.md:2: silero_vad.commit value {COMMIT} is not matched by any rule; add a rule to check_pins.py",
+            f"a.md:3: onnxruntime.version value {ORT} is not matched by any rule; add a rule to check_pins.py",
+        ])
+
     def test_prose_phrasings_are_checked(self) -> None:
         stale_commit, stale_revision = "0" * 40, "1" * 64
         cases = {
