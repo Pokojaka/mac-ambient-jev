@@ -119,7 +119,8 @@ struct SessionsLogSnapshotTests {
             var toggle = false
             while !Task.isCancelled {
                 let bytes = toggle ? validSilentBytes : invalidBytes
-                try bytes.write(to: sessionEventsURL, options: .atomic)
+                // Windows refuses to replace a file another thread has open; that swap is skipped.
+                try? bytes.write(to: sessionEventsURL, options: .atomic)
                 toggle.toggle()
             }
         }
@@ -136,7 +137,7 @@ struct SessionsLogSnapshotTests {
             }
         }
         swapper.cancel()
-        try await swapper.value
+        await swapper.value
         #expect(
             inconsistentPair.map { "\($0.state), \($0.hasTranscript)" } == nil,
             "first inconsistent pair: \(String(describing: inconsistentPair))"
