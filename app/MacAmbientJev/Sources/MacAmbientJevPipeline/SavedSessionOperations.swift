@@ -118,11 +118,7 @@ public struct SavedSessionOperations: Sendable {
             return .alreadyExporting
         }
         if isMaintainingStorage, case .recordedPCM = session.audioSource {
-            let message = "保存済み録音の音声を整理しています。整理が終わってから書き出してください"
-            if cacheable {
-                exportResults[session.sessionID] = .failed(message)
-            }
-            return .blocked(message)
+            return .blocked("保存済み録音の音声を整理しています。整理が終わってから書き出してください")
         }
         let attempt = SessionExportAttempt(
             sessionID: session.sessionID,

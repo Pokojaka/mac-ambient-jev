@@ -1,6 +1,6 @@
 # Windows の Xing なし MP3 の長さ走査（2026-12-21）
 
-Xing / Info ヘッダーのない MP3 は、decoder 作成時に宣言フレーム数を得るため miniaudio（dr_mp3）が全 MP3 frame を 1 つずつ読み進めて数える。この走査の時間を測り、decode 本体と比べた。
+Xing / Info ヘッダーの FRAMES フィールド（flags の bit 0）を使えない MP3（Xing / Info なし、または FRAMES のない Xing / Info）は、decoder 作成時に宣言フレーム数を得るため miniaudio（dr_mp3）が全 MP3 frame を 1 つずつ読み進めて数える。この走査の時間を測り、decode 本体と比べた。
 
 ## 環境
 
@@ -20,4 +20,4 @@ Xing なしの decoder 作成は Xing ありより約 0.06 秒長い。これが
 
 走査は省かない。宣言フレーム数が必要で、測定した範囲では走査を省く利点がない。
 
-Xing なしの宣言フレーム数は、走査が実際に読めた完全な frame の数である。このため、途中で切れたファイルは短い完全なファイルとして読まれ、`unexpectedEOF` にならない。宣言フレーム数をヘッダーから得る Xing / Info ありの MP3 だけが、途中切れを `unexpectedEOF` として検出する。Xing なしの途中切れを検出する仕組みは今はない。
+Xing なしの宣言フレーム数は、走査が実際に読めた完全な frame の数である。このため、途中で切れたファイルは短い完全なファイルとして読まれ、`unexpectedEOF` にならない。宣言フレーム数をヘッダーから得る、FRAMES フィールドを持つ Xing / Info ありの MP3 だけが、途中切れを `unexpectedEOF` として検出する。FRAMES フィールドを持たない MP3 の途中切れを検出する仕組みは今はない。

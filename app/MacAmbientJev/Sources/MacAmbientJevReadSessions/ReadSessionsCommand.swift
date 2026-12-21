@@ -51,7 +51,7 @@ enum ReadSessionsCommand {
             return try encode(SessionsOutput(catalog.list(sessionsRoot: root)))
         case .transcript(let sessionID):
             let transcript = try catalog.transcript(sessionsRoot: root, sessionID: sessionID)
-            let report = SessionStateReport(transcript.summary)
+            let report = SessionStateReport(transcript)
             guard report.state.hasFinalTranscript else {
                 throw ReadSessionsError.transcriptUnavailable(
                     sessionID: wireSessionID(sessionID), state: report.state.rawValue, detail: report.detail

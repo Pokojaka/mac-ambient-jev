@@ -656,7 +656,7 @@ swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions transcript 
 }]}
 ```
 
-キーは常に全て出し、値がないときは `null` です。読めないフォルダーは `state` が `unreadable`、`detail` が理由、`session_id` は分かる場合だけ値を持ち、他は `null` です。`source.kind` は `recording`（`capture_source` が `microphone` / `systemAudio`）か `imported`（`original_filename`）。`duration_seconds` は保存音声の長さで、音声がない・読めないときは `null` で、読めない理由が `audio_error` に入ります。
+キーは常に全て出し、値がないときは `null` です。`has_transcript` は表示できる文字起こし行があるかどうかで、`state` が `corrupted` のセッションは `false` です。読めないフォルダーは `state` が `unreadable`、`detail` が理由、`session_id` は分かる場合だけ値を持ち、他は `null` です。`source.kind` は `recording`（`capture_source` が `microphone` / `systemAudio`）か `imported`（`original_filename`）。`duration_seconds` は保存音声の長さで、音声がない・読めないときは `null` で、読めない理由が `audio_error` に入ります。
 
 `state` は保存済み一覧と同じ判定（`SavedSessionCatalog`）です。
 
@@ -680,14 +680,15 @@ swift run --package-path app/MacAmbientJev MacAmbientJevReadSessions transcript 
 
 `lines` は画面と `transcript.txt` が使う行（`LiveTranscriptProjection`）と同じ内容で、F・B除去と LOW 除去、数字表記変換を適用した表示本文を開始時刻順に並べます。`start_ms` / `end_ms` は保存タイムライン上のミリ秒です。音声の区間がない完了済みセッションは `lines` が空配列です。
 
-`events.jsonl` は app / engine が追記している最中でも読めます。writer の file lock を取らず（`EventLogAccess.lockFree`、`SessionWriter.readLogWithoutLock`）、追記中の最後の行が見えた場合は短い間隔で最大 5 回読み直し、それでも不完全ならその行を推測で補わず `corrupted` の `detail` とエラーにします。読み取り自体の失敗（Windows の writer が追記中に持つ範囲 lock による失敗を含む）も同じ回数だけ読み直し、その後に報告します。1 回の `transcript` は、状態と本文を同じイベントログの 1 回の読み取りから作ります。
+`transcript` は `events.jsonl` を 1 回だけ読み、そのバイト列から表示行と完了検証の両方を作ります。`events.jsonl` は app / engine が追記している最中でも読めます。writer の file lock を取らず（`EventLogAccess.lockFree`、`SessionWriter.readLogWithoutLock`）、追記中の最後の行が見えた場合は短い間隔で最大 5 回読み直し、それでも不完全ならその行を推測で補わず `corrupted` の `detail` とエラーにします。読み取り自体の失敗（Windows の writer が追記中に持つ範囲 lock による失敗を含む）も同じ回数だけ読み直し、その後に報告します。1 回の `transcript` は、状態と本文を同じイベントログの 1 回の読み取りから作ります。
 
-実行したときの確認は次のとおりです。テストは [`ReadSessionsTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsTests.swift) が、一覧（全状態・新しい順・読めないフォルダー）、文字起こしがアプリの materialization（`TranscriptMaterializer` と `LiveTranscriptProjection`）と一致すること、未完了の拒否、不完全な最後の行、追記中の読み取り、writer の lock を保持したままでも待たないこと、保存先の全ファイルの bytes と更新日時が不変であること、root なし・不明な ID・引数エラーを検証します。[`ReadSessionsValidationTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsValidationTests.swift) は、完了検証を通らない文字起こし（判定 run が未完了、音声の末尾まで未認識）の拒否と `corrupted` の報告、`--root ""` の引数エラー、`unreadable` フォルダーへの `transcript` を検証します。
+実行したときの確認は次のとおりです。テストは [`ReadSessionsTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsTests.swift) が、一覧（全状態・新しい順・読めないフォルダー）、文字起こしがアプリの materialization（`TranscriptMaterializer` と `LiveTranscriptProjection`）と一致すること、未完了の拒否、不完全な最後の行、追記中の読み取り、writer の lock を保持したままでも待たないこと、保存先の全ファイルの bytes と更新日時が不変であること、root なし・不明な ID・引数エラーを検証します。[`ReadSessionsValidationTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsValidationTests.swift) は、完了検証を通らない文字起こし（判定 run が未完了、音声の末尾まで未認識）の拒否と `corrupted` の報告、`--root ""` の引数エラー、`unreadable` フォルダーへの `transcript` を検証します。[`ReadSessionsSnapshotTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevReadSessionsTests/ReadSessionsSnapshotTests.swift) は、完了検証に失敗する `corrupted` のセッションが `has_transcript: false` になること、読み取りの間に `events.jsonl` が置き換わっても `transcript` が完了検証に通らない世代の行を出力しないことを検証します。
 
 ```bash
 swift build --package-path app/MacAmbientJev --build-tests -j 4
 swift test --package-path app/MacAmbientJev --skip-build --filter ReadSessionsTests
 swift test --package-path app/MacAmbientJev --skip-build --filter ReadSessionsValidationTests
+swift test --package-path app/MacAmbientJev --skip-build --filter ReadSessionsSnapshotTests
 ```
 
 ## ファイル入力 CLI

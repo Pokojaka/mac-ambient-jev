@@ -148,6 +148,9 @@ public struct SavedSessionTranscript: Sendable, Equatable {
     public let summary: SavedSessionSummary
     /// The rows the screen and `transcript.txt` show. Empty unless the summary is readable.
     public let rows: [LiveTranscriptRow]
+    /// The complete log lines the rows were built from, or nil when the log could not be read. A completion
+    /// check of the same transcript uses these lines, not a second read.
+    public let eventLines: [Data]?
 }
 
 public struct SavedSessionCatalog {
@@ -178,11 +181,11 @@ public struct SavedSessionCatalog {
         } catch {
             return SavedSessionTranscript(
                 summary: .unreadable(sessionURL: entry.url, sessionID: sessionID, reason: error.localizedDescription),
-                rows: []
+                rows: [], eventLines: nil
             )
         }
         let inspected = inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
-        return SavedSessionTranscript(summary: inspected.summary, rows: inspected.rows)
+        return SavedSessionTranscript(summary: inspected.summary, rows: inspected.rows, eventLines: inspected.eventLines)
     }
 
     public func list(sessionsRoot: URL) throws -> [SavedSessionSummary] {
@@ -227,24 +230,25 @@ public struct SavedSessionCatalog {
 
     private func inspect(
         layout: SessionLayout, manifest: SessionManifest
-    ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow]) {
+    ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow], eventLines: [Data]?) {
         let audio = self.audio(layout: layout, manifest: manifest)
+        var eventLines: [Data]?
         func result(
             _ rows: [LiveTranscriptRow], _ processingStatus: SavedSessionProcessingStatus
-        ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow]) {
+        ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow], eventLines: [Data]?) {
             (readableSummary(
                 layout: layout, manifest: manifest, audio: audio,
                 hasTranscriptRows: !rows.isEmpty, processingStatus: processingStatus
-            ), rows)
+            ), rows, eventLines)
         }
         let metadata: ProcessingMetadata?
         let stored: StoredTranscriptEvents?
         do {
             metadata = try ProcessingMetadataStore(sessionURL: layout.sessionURL).load()
-            stored = try EventLogTranscriptReader(access: logAccess).read(
-                eventsURL: layout.eventsURL,
-                sessionID: manifest.sessionID
-            )
+            let reader = EventLogTranscriptReader(access: logAccess)
+            let lines = try reader.recoveredLines(eventsURL: layout.eventsURL)
+            eventLines = lines
+            stored = try reader.read(lines: lines, sessionID: manifest.sessionID)
         } catch {
             return result([], .corrupted(error.localizedDescription))
         }

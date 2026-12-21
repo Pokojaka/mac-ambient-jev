@@ -594,8 +594,9 @@ extension EngineApplicationCore: EngineSessionHandling {
                 stage: .exporting, sessionID: sessionID
             )
         }
-        let session = try await readableSession(sessionID)
         let result = try await performMutation { [self] in
+            // The session is read here, after the last await, so the checks and `beginExport` see one state.
+            let session = try await readableSession(sessionID)
             guard !isSessionBusy(session.sessionID) else {
                 throw EngineFailures.commandError(
                     .busy, "このセッションは処理中のため書き出せません", stage: .exporting,
@@ -608,17 +609,16 @@ extension EngineApplicationCore: EngineSessionHandling {
                     sessionID: session.sessionID, recoveryAction: .retry
                 )
             }
-            // A PCM recording during storage maintenance is refused by `beginExport` with its own message.
-            var isHeldByMaintenance = false
-            if processingQueue.isMaintainingStorage, case .recordedPCM = session.audioSource { isHeldByMaintenance = true }
-            if !isHeldByMaintenance, let reason = session.exportUnavailableReason {
+            // A PCM recording that only waits for storage maintenance is refused by `beginExport` as busy;
+            // any other reason keeps the session unexportable after maintenance too.
+            var exportBlock = session.exportUnavailableReasonBesidesCompaction
+            if exportBlock == nil, !processingQueue.isMaintainingStorage { exportBlock = session.exportUnavailableReason }
+            if let reason = exportBlock {
                 throw EngineFailures.commandError(
                     .exportFailure, reason, stage: .exporting, sessionID: session.sessionID, recoveryAction: .inspectSession
                 )
             }
-            return try await exportTrackedBundle(
-                session, to: URL(fileURLWithPath: payload.destinationPath, isDirectory: true)
-            )
+            return try await exportTrackedBundle(session, to: payload.destinationPath)
         }
         return try EngineExportResult(sessionID: payload.sessionID, destinationPath: result.folder.path)
     }
@@ -635,17 +635,17 @@ extension EngineApplicationCore: EngineSessionHandling {
                 ))
                 return
             }
-            _ = try await exportTrackedBundle(session, to: URL(fileURLWithPath: destination, isDirectory: true))
+            _ = try await exportTrackedBundle(session, to: destination)
         }
     }
 
     /// A write's outcome is cached only when it targets the configured destination as of `beginExport`, decided
     /// in the same synchronous step; a later destination change discards the attempt through
     /// `SavedSessionOperations.resetExportDestination()`, so the end of the write compares nothing.
-    private func exportTrackedBundle(_ session: SavedSession, to directory: URL) async throws -> SessionExportResult {
+    private func exportTrackedBundle(_ session: SavedSession, to destination: String) async throws -> SessionExportResult {
         let explicit: URL
         do {
-            explicit = try ExportDestinationPath.resolve(directory.path)
+            explicit = try ExportDestinationPath.resolve(destination)
         } catch {
             throw EngineFailures.commandError(
                 from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
@@ -670,7 +670,7 @@ extension EngineApplicationCore: EngineSessionHandling {
             attempt = started
         }
         do {
-            let result = try await exportSessionBundle(session, directory)
+            let result = try await exportSessionBundle(session, explicit)
             savedSessionOperations.completeExport(attempt, result: result)
             return result
         } catch {

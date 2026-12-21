@@ -8,7 +8,7 @@ import MacAmbientJevPipeline
 import MacAmbientJevPortableRuntime
 #endif
 
-private let harnessUsage = "Usage: MacAmbientJevEngineHarness --root <absolute-existing-directory> --fixture <absolute-file> --sample-rate <16000|44100|48000> --channels <1..8> --inference <deterministic|portable> --threads <1..min(4, logical CPU count)>"
+private let harnessUsage = "Usage: MacAmbientJevEngineHarness --root <absolute-existing-directory> --fixture <absolute-file> --sample-rate <16000|44100|48000> --channels <1..8> --inference <deterministic|portable> --threads <1..min(\(EngineProtocolLimits.maxThreads), logical CPU count)>"
 
 @main
 @MainActor
@@ -193,10 +193,10 @@ private struct HarnessOptions {
         }
 
         guard let threadsArgument = values["--threads"], let threads = Int(threadsArgument) else {
-            throw HarnessLaunchError.usage("--threads must be an integer from 1 through min(4, logical CPU count)")
+            throw HarnessLaunchError.usage("--threads must be an integer from 1 through min(\(EngineProtocolLimits.maxThreads), logical CPU count)")
         }
         if inference == .deterministic {
-            let upperBound = min(4, logicalCPUCount)
+            let upperBound = min(EngineProtocolLimits.maxThreads, logicalCPUCount)
             guard threads >= 1, threads <= upperBound else {
                 throw HarnessLaunchError.usage("--threads must be from 1 through \(upperBound) (specified: \(threads))")
             }

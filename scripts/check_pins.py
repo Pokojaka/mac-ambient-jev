@@ -46,11 +46,55 @@ CLAUSE_TAGGER_MODEL = "app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/Re
 
 
 @dataclass(frozen=True)
+class Found:
+    """規則が拾った値と、その値の文字位置。"""
+
+    value: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
 class Rule:
     pin: str
-    pattern: re.Pattern[str]
+    # 正規表現の第 1 グループが値。`member_role` を持つ規則では使わない。
+    pattern: re.Pattern[str] | None
     # None なら全ファイルを走査する。タプルなら、そのファイルだけを走査し、各ファイルに 1 件以上を要求する。
     files: tuple[str, ...] | None = None
+    # JSON の中で `role` がこの値のメンバー全ての `sha256` を、キーの順序によらず読む。
+    member_role: str | None = None
+
+    @property
+    def description(self) -> str:
+        return f"pattern {self.pattern.pattern!r}" if self.pattern is not None else f"members with role {self.member_role!r}"
+
+    def occurrences(self, text: str) -> list[Found]:
+        if self.pattern is not None:
+            return [Found(match.group(1), *match.span(1)) for match in self.pattern.finditer(text)]
+        return self._member_occurrences(text)
+
+    def _member_occurrences(self, text: str) -> list[Found]:
+        members: list[dict] = []
+
+        def walk(node: object) -> None:
+            if isinstance(node, dict):
+                if "sha256" in node:
+                    members.append(node)
+                for child in node.values():
+                    walk(child)
+            elif isinstance(node, list):
+                for child in node:
+                    walk(child)
+
+        walk(json.loads(text))
+        spans = [match.span(1) for match in re.finditer(r'"sha256"\s*:\s*"([^"]*)"', text)]
+        if len(spans) != len(members):
+            raise ValueError(f"{self.pin}: cannot locate every sha256 member in the file")
+        return [
+            Found(member["sha256"], *span)
+            for member, span in zip(members, spans)
+            if member.get("role") == self.member_role
+        ]
 
 
 @dataclass(frozen=True)
@@ -65,6 +109,10 @@ class Problem:
 
 def _rule(pin: str, pattern: str, files: tuple[str, ...] | None = None, *, flags: int = 0) -> Rule:
     return Rule(pin, re.compile(pattern, flags), files)
+
+
+# 別のピンの名前や文の区切りを跨がない、1 文の範囲の文字。
+SAME_SENTENCE = r"(?:(?!utterance-tagger|clause-tagger|onnx ?runtime|[。！？]|\.(?:\s|$))[^\n])"
 
 
 RULES: tuple[Rule, ...] = (
@@ -87,7 +135,7 @@ RULES: tuple[Rule, ...] = (
     _rule("onnxruntime.version", rf"onnxruntime=={SEMVER}", ("scripts/generate_haas_asr_fixtures.py",)),
     # Silero VAD
     _rule("silero_vad.commit", rf"silero[-_ ]vad[@/](?:tree/|blob/|raw/|resolve/)?{COMMIT}", flags=re.IGNORECASE),
-    _rule("silero_vad.commit", rf"silero[^\n]{{0,400}}?\bcommit `{COMMIT}`", flags=re.IGNORECASE),
+    _rule("silero_vad.commit", rf"silero{SAME_SENTENCE}{{0,400}}?\bcommit `{COMMIT}`", flags=re.IGNORECASE),
     _rule("silero_vad.commit", rf"upstream v\d+\.\d+\.\d+ release の commit `{COMMIT}`"),
     _rule("silero_vad.commit", rf'static let revision = "{COMMIT}"',
           ("app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/SileroVADModel.swift",)),
@@ -102,7 +150,7 @@ RULES: tuple[Rule, ...] = (
     _rule("clause_tagger.tokenizer_sha256", rf"(?:tokenizer_sha256|[Tt]okenizerSHA256)\W{{1,6}}{SHA256}"),
     _rule("clause_tagger.tokenizer_sha256", rf"tokenizer(?:\.json)?[^`\n]{{0,60}}`{SHA256}`", flags=re.IGNORECASE),
     _rule("clause_tagger.tokenizer_sha256", rf'"tokenizerSHA256": "{SHA256}"', (CLAUSE_TAGGER_MODEL,)),
-    _rule("clause_tagger.tokenizer_sha256", rf'"role": "tokenizer",[^{{}}]*?"sha256": "{SHA256}"', (CLAUSE_TAGGER_MODEL,)),
+    Rule("clause_tagger.tokenizer_sha256", None, (CLAUSE_TAGGER_MODEL,), member_role="tokenizer"),
     _rule("clause_tagger.source_commit", rf"(?:clause-tagger|utterance-tagger)(?:-onnx)?/(?:tree/|resolve/|blob/)?{COMMIT}"),
     _rule("clause_tagger.source_commit", rf"utterance-tagger[^\n]{{0,300}}?commit \[?`{COMMIT}`"),
     _rule("clause_tagger.source_commit", rf'"commit": "{COMMIT}"', (CLAUSE_TAGGER_MODEL,)),
@@ -168,22 +216,23 @@ def check(root: Path, paths: list[str], rules: tuple[Rule, ...] = RULES) -> list
                     targets[path] = texts[path]
         for path, text in targets.items():
             found = 0
-            for match in rule.pattern.finditer(text):
+            for occurrence in rule.occurrences(text):
                 found += 1
-                actual = match.group(1)
-                line = text.count("\n", 0, match.start(1)) + 1
+                actual = occurrence.value
+                line = text.count("\n", 0, occurrence.start) + 1
                 if actual != expected and IGNORE_MARKER not in text.split("\n")[line - 1]:
                     problems.append(Problem(path, line, f"{rule.pin} is {actual}, expected {expected}"))
             if rule.files is not None and found == 0:
-                problems.append(Problem(path, 1, f"{rule.pin}: pattern {rule.pattern.pattern!r} found no match; update check_pins.py with the file"))
+                problems.append(Problem(path, 1, f"{rule.pin}: {rule.description} found no match; update check_pins.py with the file"))
     return sorted(set(problems), key=lambda problem: (problem.path, problem.line, problem.message))
 
 
 def value_pattern(value: str) -> re.Pattern[str]:
-    """ピンの値そのもの。前後が英数字や版数の一部（`1.31.0.1`、`x1.31.0`）である出現は別の値として除く。"""
+    """ピンの値そのもの。前後が英数字や版数の一部（`1.31.0.1`、`x1.31.0`）である出現は別の値として除く。
+    版数は `v` / `V` を前に付けた書き方（`v1.31.0`）も、hex は大文字（`ABCD…`）も同じ値として拾う。"""
     if "." in value:
-        return re.compile(rf"(?<![0-9A-Za-z])(?<![0-9]\.){re.escape(value)}(?![0-9A-Za-z])(?!\.[0-9])")
-    return re.compile(rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])")
+        return re.compile(rf"(?:(?<![0-9A-Za-z])|(?<=\b[vV]))(?<![0-9]\.){re.escape(value)}(?![0-9A-Za-z])(?!\.[0-9])")
+    return re.compile(rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])", re.IGNORECASE)
 
 
 def unmatched_occurrences(root: Path, paths: list[str], rules: tuple[Rule, ...] = RULES) -> list[Problem]:
@@ -199,10 +248,10 @@ def unmatched_occurrences(root: Path, paths: list[str], rules: tuple[Rule, ...] 
         lines = text.split("\n")
         for pin, value in pins.items():
             covered = {
-                match.span(1)
+                (occurrence.start, occurrence.end)
                 for rule in rules
                 if rule.pin == pin and (rule.files is None or path in rule.files)
-                for match in rule.pattern.finditer(text)
+                for occurrence in rule.occurrences(text)
             }
             for match in value_pattern(value).finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
