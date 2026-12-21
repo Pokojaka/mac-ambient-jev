@@ -169,10 +169,11 @@ func storageDiskUsageHarness() async throws {
     let importAfter = try storageHarnessBytes(importURL)
     let exportRoot = root.appending(path: "exports")
     try FileManager.default.createDirectory(at: exportRoot, withIntermediateDirectories: true)
+    let resolvedExportRoot = try ExportDestinationPath.resolve(exportRoot.path)
     var exportSizes: [UUID: Int64] = [:]
     for row in try SavedSessionCatalog(fileManager: .default).list(sessionsRoot: paths.sessionsRoot) {
         guard case .readable(let session) = row else { throw StorageHarnessError.catalogUnreadable }
-        let exported = try SessionExporter().export(session: session, to: exportRoot)
+        let exported = try SessionExporter().export(session: session, to: resolvedExportRoot)
         exportSizes[session.sessionID] = try storageHarnessBytes(exported.folder)
     }
     let report: [String: Any] = [

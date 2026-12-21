@@ -41,9 +41,9 @@ struct ExportDestinationPathTests {
         let directory = root.appending(path: "dir", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let resolved = try ExportDestinationPath.resolve(directory.path + "/")
+        let resolved = try ExportDestinationPath.resolve(directory.path + "/").url
         #expect(resolved.resolvingSymlinksInPath().path == directory.resolvingSymlinksInPath().path)
-        let missing = try ExportDestinationPath.resolve(root.path + "/missing/")
+        let missing = try ExportDestinationPath.resolve(root.path + "/missing/").url
         #expect(missing.lastPathComponent == "missing")
     }
 

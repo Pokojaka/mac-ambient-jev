@@ -175,7 +175,7 @@ extension EngineApplicationCore: EngineSessionHandling {
                       let destinationPath = settings?.exportDestinationPath,
                       session.exportUnavailableReason == nil {
                 do {
-                    let destination = try ExportDestinationPath.resolve(destinationPath)
+                    let destination = try ExportDestinationPath.resolve(destinationPath).url
                     let folder = destination.appending(
                         path: session.sessionURL.lastPathComponent, directoryHint: .isDirectory
                     )
@@ -597,6 +597,7 @@ extension EngineApplicationCore: EngineSessionHandling {
         let result = try await performMutation { [self] in
             // The session is read here, after the last await, so the checks and `beginExport` see one state.
             let session = try await readableSession(sessionID)
+            try requireMutationAdmission()
             guard !isSessionBusy(session.sessionID) else {
                 throw EngineFailures.commandError(
                     .busy, "このセッションは処理中のため書き出せません", stage: .exporting,
@@ -643,7 +644,7 @@ extension EngineApplicationCore: EngineSessionHandling {
     /// in the same synchronous step; a later destination change discards the attempt through
     /// `SavedSessionOperations.resetExportDestination()`, so the end of the write compares nothing.
     private func exportTrackedBundle(_ session: SavedSession, to destination: String) async throws -> SessionExportResult {
-        let explicit: URL
+        let explicit: ResolvedExportDestination
         do {
             explicit = try ExportDestinationPath.resolve(destination)
         } catch {
@@ -651,8 +652,10 @@ extension EngineApplicationCore: EngineSessionHandling {
                 from: error, fallback: .exportFailure, stage: .exporting, sessionID: session.sessionID, recoveryAction: .retry
             )
         }
-        // A configured destination that cannot be resolved is a different identity, not a failure of this export.
-        let cacheable = (try? ExportDestinationIdentity.isSame(settings?.exportDestinationPath, explicit.path)) ?? false
+        let cacheable = settings?.exportDestinationPath.map { configured in
+            configured == destination || ((try? ExportDestinationPath.resolve(configured))
+                .map { ExportDestinationIdentity.isSame(explicit, $0) } ?? false)
+        } ?? false
         let attempt: SessionExportAttempt
         switch savedSessionOperations.beginExport(
             session, isMaintainingStorage: processingQueue.isMaintainingStorage, cacheable: cacheable
@@ -683,14 +686,18 @@ extension EngineApplicationCore: EngineSessionHandling {
 }
 
 /// The one rule for whether two export destination paths name the same directory, shared by `settings.replace`
-/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Paths resolve with
-/// `ExportDestinationPath.resolve`, the rule `SessionExporter` also writes through; Windows ignores case, while
-/// Darwin also matches existing filesystem identities.
+/// (does the cache survive) and `exportTrackedBundle` (may the outcome be cached). Raw paths resolve with
+/// `ExportDestinationPath.resolve`; `exportTrackedBundle` writes using that same resolved value. Windows ignores
+/// case, while Darwin also matches existing filesystem identities.
 enum ExportDestinationIdentity {
     static func isSame(_ lhs: String?, _ rhs: String?) throws -> Bool {
         guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-        let left = try canonicalPath(lhs)
-        let right = try canonicalPath(rhs)
+        return isSame(try ExportDestinationPath.resolve(lhs), try ExportDestinationPath.resolve(rhs))
+    }
+
+    static func isSame(_ lhs: ResolvedExportDestination, _ rhs: ResolvedExportDestination) -> Bool {
+        let left = lhs.url.path
+        let right = rhs.url.path
         if left == right { return true }
         #if os(Windows)
         return withoutExtendedPrefix(left) == withoutExtendedPrefix(right)
@@ -712,10 +719,6 @@ enum ExportDestinationIdentity {
         return normalized
     }
     #endif
-
-    private static func canonicalPath(_ path: String) throws -> String {
-        try ExportDestinationPath.resolve(path).path
-    }
 
     #if !os(Windows) && canImport(Darwin)
     private static func isSameFilesystemObject(_ left: String, _ right: String) -> Bool {

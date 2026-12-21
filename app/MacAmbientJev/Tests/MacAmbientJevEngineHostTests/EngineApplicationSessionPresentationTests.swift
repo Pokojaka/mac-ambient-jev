@@ -96,7 +96,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         let bundle = URL(fileURLWithPath: exported.destinationPath, isDirectory: true)
-        #expect(bundle.deletingLastPathComponent().path == (try ExportDestinationPath.resolve(destination.path)).path)
+        #expect(bundle.deletingLastPathComponent().path == (try ExportDestinationPath.resolve(destination.path)).url.path)
         #expect(FileManager.default.fileExists(atPath: bundle.path))
         #expect(harness.app.core.savedSessionOperations.exports[try #require(UUID(uuidString: recorded.id))] == nil)
         #expect(try await harness.shutdown() == .shutdownRequested)
@@ -290,7 +290,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
             return
         }
         let bundle = URL(fileURLWithPath: exported.destinationPath, isDirectory: true)
-        let expectedBundle = try ExportDestinationPath.resolve(destination.path).appending(path: recorded.folder.lastPathComponent)
+        let expectedBundle = try ExportDestinationPath.resolve(destination.path).url.appending(path: recorded.folder.lastPathComponent)
         #expect(bundle.standardizedFileURL.path == expectedBundle.standardizedFileURL.path)
         #expect(FileManager.default.fileExists(atPath: bundle.appending(path: "transcript.txt").path))
         #expect(FileManager.default.fileExists(atPath: bundle.appending(path: "audio.flac").path))
@@ -688,7 +688,7 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         await gate.release()
         let result = try await export.value
-        let oldBundle = try ExportDestinationPath.resolve(destinationA.path).appending(path: recorded.folder.lastPathComponent)
+        let oldBundle = try ExportDestinationPath.resolve(destinationA.path).url.appending(path: recorded.folder.lastPathComponent)
         #expect(result.destinationPath == oldBundle.path)
         #expect(FileManager.default.fileExists(atPath: oldBundle.appending(path: "transcript.txt").path))
 
@@ -1042,7 +1042,9 @@ private actor PresentationDecisionProvider: DecisionProvider {
 
         let completeDestination = root.appending(path: "complete-export", directoryHint: .isDirectory)
         let session = try await core.readableSession(sessionID)
-        let completeBundle = try SessionExporter().export(session: session, to: completeDestination)
+        let completeBundle = try SessionExporter().export(
+            session: session, to: ExportDestinationPath.resolve(completeDestination.path)
+        )
         #expect(FileManager.default.fileExists(atPath: completeBundle.folder.appending(path: "transcript.txt").path))
         #expect(FileManager.default.fileExists(atPath: completeBundle.folder.appending(path: "audio.flac").path))
 

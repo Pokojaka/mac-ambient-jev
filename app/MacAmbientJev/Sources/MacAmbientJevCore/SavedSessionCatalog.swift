@@ -184,23 +184,31 @@ public struct SavedSessionCatalog {
                 rows: [], eventLines: nil
             )
         }
-        let inspected = inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
-        return SavedSessionTranscript(summary: inspected.summary, rows: inspected.rows, eventLines: inspected.eventLines)
+        return inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
     }
 
     public func list(sessionsRoot: URL) throws -> [SavedSessionSummary] {
+        try mapSessions(sessionsRoot: sessionsRoot) { $0.summary }
+    }
+
+    public func mapSessions<Output>(
+        sessionsRoot: URL, _ transform: (SavedSessionTranscript) -> Output
+    ) throws -> [Output] {
         guard try SessionFileAccess.isDirectoryIfPresent(sessionsRoot, relativeTo: sessionsRoot) == true else {
             return []
         }
 
         let entries = try SessionDirectoryInventory.read(sessionsRoot: sessionsRoot, fileManager: fileManager)
         let duplicates = SessionDirectoryInventory.duplicateFolders(in: entries)
-        var summaries = entries.map { entry -> SavedSessionSummary in
+        func snapshot(_ entry: SessionDirectoryInventory) -> SavedSessionTranscript {
             let manifest: SessionManifest
             do {
                 manifest = try entry.manifest.get()
             } catch {
-                return .unreadable(sessionURL: entry.url, sessionID: nil, reason: error.localizedDescription)
+                return SavedSessionTranscript(
+                    summary: .unreadable(sessionURL: entry.url, sessionID: nil, reason: error.localizedDescription),
+                    rows: [], eventLines: nil
+                )
             }
             do {
                 if let folders = duplicates[manifest.sessionID] {
@@ -208,13 +216,20 @@ public struct SavedSessionCatalog {
                 }
                 try SessionFolderName.validate(entry.url.lastPathComponent, manifest: manifest)
             } catch {
-                return .unreadable(sessionURL: entry.url, sessionID: manifest.sessionID, reason: error.localizedDescription)
+                return SavedSessionTranscript(
+                    summary: .unreadable(sessionURL: entry.url, sessionID: manifest.sessionID, reason: error.localizedDescription),
+                    rows: [], eventLines: nil
+                )
             }
-            return inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest).summary
+            return inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
+        }
+        var mapped = entries.map { entry in
+            let inspected = snapshot(entry)
+            return (summary: inspected.summary, output: transform(inspected))
         }
 
-        summaries.sort { lhs, rhs in
-            switch (lhs, rhs) {
+        mapped.sort { lhs, rhs in
+            switch (lhs.summary, rhs.summary) {
             case let (.readable(left), .readable(right)) where left.createdAt != right.createdAt:
                 return left.createdAt > right.createdAt
             case (.readable, .unreadable):
@@ -222,24 +237,27 @@ public struct SavedSessionCatalog {
             case (.unreadable, .readable):
                 return false
             default:
-                return lhs.sessionURL.lastPathComponent < rhs.sessionURL.lastPathComponent
+                return lhs.summary.sessionURL.lastPathComponent < rhs.summary.sessionURL.lastPathComponent
             }
         }
-        return summaries
+        return mapped.map(\.output)
     }
 
     private func inspect(
         layout: SessionLayout, manifest: SessionManifest
-    ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow], eventLines: [Data]?) {
+    ) -> SavedSessionTranscript {
         let audio = self.audio(layout: layout, manifest: manifest)
         var eventLines: [Data]?
         func result(
             _ rows: [LiveTranscriptRow], _ processingStatus: SavedSessionProcessingStatus
-        ) -> (summary: SavedSessionSummary, rows: [LiveTranscriptRow], eventLines: [Data]?) {
-            (readableSummary(
-                layout: layout, manifest: manifest, audio: audio,
-                hasTranscriptRows: !rows.isEmpty, processingStatus: processingStatus
-            ), rows, eventLines)
+        ) -> SavedSessionTranscript {
+            SavedSessionTranscript(
+                summary: readableSummary(
+                    layout: layout, manifest: manifest, audio: audio,
+                    hasTranscriptRows: !rows.isEmpty, processingStatus: processingStatus
+                ),
+                rows: rows, eventLines: eventLines
+            )
         }
         let metadata: ProcessingMetadata?
         let stored: StoredTranscriptEvents?

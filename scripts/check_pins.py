@@ -55,6 +55,12 @@ class Found:
 
 
 @dataclass(frozen=True)
+class InvalidMember:
+    start: int
+    message: str
+
+
+@dataclass(frozen=True)
 class Rule:
     pin: str
     # 正規表現の第 1 グループが値。`member_role` を持つ規則では使わない。
@@ -68,33 +74,70 @@ class Rule:
     def description(self) -> str:
         return f"pattern {self.pattern.pattern!r}" if self.pattern is not None else f"members with role {self.member_role!r}"
 
-    def occurrences(self, text: str) -> list[Found]:
+    def occurrences(self, text: str) -> list[Found | InvalidMember]:
         if self.pattern is not None:
             return [Found(match.group(1), *match.span(1)) for match in self.pattern.finditer(text)]
         return self._member_occurrences(text)
 
-    def _member_occurrences(self, text: str) -> list[Found]:
-        members: list[dict] = []
+    def _member_occurrences(self, text: str) -> list[Found | InvalidMember]:
+        decoder = json.JSONDecoder()
+        document = decoder.decode(text)
+        if not isinstance(document, dict):
+            return []
 
-        def walk(node: object) -> None:
-            if isinstance(node, dict):
-                if "sha256" in node:
-                    members.append(node)
-                for child in node.values():
-                    walk(child)
-            elif isinstance(node, list):
-                for child in node:
-                    walk(child)
+        def skip_space(index: int) -> int:
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
 
-        walk(json.loads(text))
-        spans = [match.span(1) for match in re.finditer(r'"sha256"\s*:\s*"([^"]*)"', text)]
-        if len(spans) != len(members):
-            raise ValueError(f"{self.pin}: cannot locate every sha256 member in the file")
-        return [
-            Found(member["sha256"], *span)
-            for member, span in zip(members, spans)
-            if member.get("role") == self.member_role
-        ]
+        # The full decode above validated every delimiter traversed here.
+        def children(start: int, *, object_keys: bool):
+            index = skip_space(start + 1)
+            child_index = 0
+            closing = "}" if object_keys else "]"
+            while text[index] != closing:
+                if object_keys:
+                    key, index = decoder.raw_decode(text, index)
+                    index = skip_space(index) + 1
+                    index = skip_space(index)
+                else:
+                    key = child_index
+                value_start = index
+                value, index = decoder.raw_decode(text, index)
+                yield key, value, value_start, index
+                index = skip_space(index)
+                if text[index] != ",":
+                    break
+                index = skip_space(index + 1)
+                child_index += 1
+
+        def fields(start: int) -> dict[object, tuple[object, int, int]]:
+            return {
+                key: (value, value_start, value_end)
+                for key, value, value_start, value_end in children(start, object_keys=True)
+            }
+
+        root_fields = fields(skip_space(0))
+        occurrences: list[Found | InvalidMember] = []
+        for array_name in ("members", "coremlMembers"):
+            array_field = root_fields.get(array_name)
+            if array_field is None or not isinstance(array_field[0], list):
+                continue
+            for index, member, member_start, _ in children(array_field[1], object_keys=False):
+                if not isinstance(member, dict) or member.get("role") != self.member_role:
+                    continue
+                label = f"tokenizer member {array_name}[{index}]"
+                name = member.get("name")
+                if isinstance(name, str):
+                    label += f" ({name})"
+                sha256 = fields(member_start).get("sha256")
+                if sha256 is None:
+                    occurrences.append(InvalidMember(member_start, f"{label} is missing sha256"))
+                elif not isinstance(sha256[0], str):
+                    occurrences.append(InvalidMember(sha256[1], f"{label} sha256 must be a string"))
+                else:
+                    occurrences.append(Found(sha256[0], sha256[1] + 1, sha256[2] - 1))
+        return occurrences
 
 
 @dataclass(frozen=True)
@@ -112,7 +155,7 @@ def _rule(pin: str, pattern: str, files: tuple[str, ...] | None = None, *, flags
 
 
 # 別のピンの名前や文の区切りを跨がない、1 文の範囲の文字。
-SAME_SENTENCE = r"(?:(?!utterance-tagger|clause-tagger|onnx ?runtime|[。！？]|\.(?:\s|$))[^\n])"
+SAME_SENTENCE = r"(?:(?!silero[-_ ]vad|utterance[-_ ]tagger|clause[-_ ]tagger|onnx[-_ ]?runtime|[。！？]|\.\)?(?:\s|$))[^\n])"
 
 
 RULES: tuple[Rule, ...] = (
@@ -152,7 +195,7 @@ RULES: tuple[Rule, ...] = (
     _rule("clause_tagger.tokenizer_sha256", rf'"tokenizerSHA256": "{SHA256}"', (CLAUSE_TAGGER_MODEL,)),
     Rule("clause_tagger.tokenizer_sha256", None, (CLAUSE_TAGGER_MODEL,), member_role="tokenizer"),
     _rule("clause_tagger.source_commit", rf"(?:clause-tagger|utterance-tagger)(?:-onnx)?/(?:tree/|resolve/|blob/)?{COMMIT}"),
-    _rule("clause_tagger.source_commit", rf"utterance-tagger[^\n]{{0,300}}?commit \[?`{COMMIT}`"),
+    _rule("clause_tagger.source_commit", rf"utterance-tagger{SAME_SENTENCE}{{0,300}}?commit \[?`{COMMIT}`", flags=re.IGNORECASE),
     _rule("clause_tagger.source_commit", rf'"commit": "{COMMIT}"', (CLAUSE_TAGGER_MODEL,)),
     _rule("clause_tagger.source_commit", rf'PINNED_COMMIT = "{COMMIT}"', ("scripts/test_fetch_clause_tagger.py",)),
     _rule("clause_tagger.source_commit", rf'source\.commit == "{COMMIT}"',
@@ -218,10 +261,11 @@ def check(root: Path, paths: list[str], rules: tuple[Rule, ...] = RULES) -> list
             found = 0
             for occurrence in rule.occurrences(text):
                 found += 1
-                actual = occurrence.value
                 line = text.count("\n", 0, occurrence.start) + 1
-                if actual != expected and IGNORE_MARKER not in text.split("\n")[line - 1]:
-                    problems.append(Problem(path, line, f"{rule.pin} is {actual}, expected {expected}"))
+                if isinstance(occurrence, InvalidMember):
+                    problems.append(Problem(path, line, f"{rule.pin}: {occurrence.message}"))
+                elif occurrence.value != expected and IGNORE_MARKER not in text.split("\n")[line - 1]:
+                    problems.append(Problem(path, line, f"{rule.pin} is {occurrence.value}, expected {expected}"))
             if rule.files is not None and found == 0:
                 problems.append(Problem(path, 1, f"{rule.pin}: {rule.description} found no match; update check_pins.py with the file"))
     return sorted(set(problems), key=lambda problem: (problem.path, problem.line, problem.message))
@@ -231,7 +275,7 @@ def value_pattern(value: str) -> re.Pattern[str]:
     """ピンの値そのもの。前後が英数字や版数の一部（`1.31.0.1`、`x1.31.0`）である出現は別の値として除く。
     版数は `v` / `V` を前に付けた書き方（`v1.31.0`）も、hex は大文字（`ABCD…`）も同じ値として拾う。"""
     if "." in value:
-        return re.compile(rf"(?:(?<![0-9A-Za-z])|(?<=\b[vV]))(?<![0-9]\.){re.escape(value)}(?![0-9A-Za-z])(?!\.[0-9])")
+        return re.compile(rf"(?:(?<![0-9A-Za-z])|(?<=(?<![0-9A-Za-z])[vV]))(?<![0-9]\.){re.escape(value)}(?![0-9A-Za-z])(?!\.[0-9])")
     return re.compile(rf"(?<![0-9A-Za-z]){re.escape(value)}(?![0-9A-Za-z])", re.IGNORECASE)
 
 
@@ -252,6 +296,7 @@ def unmatched_occurrences(root: Path, paths: list[str], rules: tuple[Rule, ...] 
                 for rule in rules
                 if rule.pin == pin and (rule.files is None or path in rule.files)
                 for occurrence in rule.occurrences(text)
+                if isinstance(occurrence, Found)
             }
             for match in value_pattern(value).finditer(text):
                 line = text.count("\n", 0, match.start()) + 1

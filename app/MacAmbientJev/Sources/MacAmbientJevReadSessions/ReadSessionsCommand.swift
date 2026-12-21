@@ -48,7 +48,8 @@ enum ReadSessionsCommand {
         let catalog = SavedSessionCatalog(fileManager: .default, logAccess: .lockFree)
         switch request {
         case .sessions:
-            return try encode(SessionsOutput(catalog.list(sessionsRoot: root)))
+            let sessions = try catalog.mapSessions(sessionsRoot: root, SessionEntry.init)
+            return try encode(SessionsOutput(sessions: sessions))
         case .transcript(let sessionID):
             let transcript = try catalog.transcript(sessionsRoot: root, sessionID: sessionID)
             let report = SessionStateReport(transcript)

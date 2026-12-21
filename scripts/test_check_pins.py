@@ -200,6 +200,103 @@ class CheckPinsTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.problems()
 
+    def assert_tokenizer_member_problem(self, problems: list[str], detail: str) -> None:
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(MANIFEST, problems[0])
+        self.assertIn("tokenizer member members[0]", problems[0])
+        self.assertIn(detail, problems[0])
+
+    def test_nested_tokenizer_sha_uses_the_outer_digest_span(self) -> None:
+        nested = "e" * 64
+        wrong = "f" * 64
+
+        def manifest(outer: str) -> str:
+            return "\n".join([
+                "{",
+                f'  "source": {{"commit": "{COMMIT}"}},',
+                f'  "model": {{"revision": "{REVISION}", "tokenizerSHA256": "{TOKENIZER}"}},',
+                '  "members": [',
+                '    {',
+                '      "role": "tokenizer",',
+                f'      "nested": {{"role": "other", "sha256": "{nested}"}},',
+                f'      "sha256": "{outer}"',
+                '    }',
+                '  ]',
+                "}",
+            ]) + "\n"
+
+        self.write(MANIFEST, manifest(TOKENIZER))
+        self.assertEqual(self.problems(MANIFEST, rules=MANIFEST_RULES), [])
+        self.assertEqual(
+            [str(problem) for problem in check_pins.unmatched_occurrences(self.root, [MANIFEST], MANIFEST_RULES)],
+            [],
+        )
+
+        self.write(MANIFEST, manifest(wrong))
+        self.assertEqual(
+            self.problems(MANIFEST, rules=MANIFEST_RULES),
+            [f"{MANIFEST}:8: clause_tagger.tokenizer_sha256 is {wrong}, expected {TOKENIZER}"],
+        )
+
+    def test_tokenizer_member_null_sha_is_reported(self) -> None:
+        self.write(MANIFEST, "\n".join([
+            "{",
+            f'  "source": {{"commit": "{COMMIT}"}},',
+            f'  "model": {{"revision": "{REVISION}", "tokenizerSHA256": "{TOKENIZER}"}},',
+            '  "members": [{"role": "tokenizer", "sha256": null}]',
+            "}",
+        ]) + "\n")
+        self.assert_tokenizer_member_problem(
+            self.problems(MANIFEST, rules=MANIFEST_RULES), "sha256 must be a string"
+        )
+
+    def test_tokenizer_member_missing_sha_is_reported_despite_coreml_member(self) -> None:
+        self.write(MANIFEST, "\n".join([
+            "{",
+            f'  "source": {{"commit": "{COMMIT}"}},',
+            f'  "model": {{"revision": "{REVISION}", "tokenizerSHA256": "{TOKENIZER}"}},',
+            '  "members": [{"role": "tokenizer", "name": "tokenizer.json"}],',
+            '  "coremlMembers": [',
+            f'    {{"role": "tokenizer", "name": "tokenizer.json", "sha256": "{TOKENIZER}"}}',
+            '  ]',
+            "}",
+        ]) + "\n")
+        self.assert_tokenizer_member_problem(
+            self.problems(MANIFEST, rules=MANIFEST_RULES), "is missing sha256"
+        )
+
+    def test_v_prefix_after_underscore_is_reported_as_unmatched(self) -> None:
+        self.write("a.md", f"onnxruntime_v{ORT}\n")
+        self.assertEqual(
+            [str(problem) for problem in check_pins.unmatched_occurrences(self.root, ["a.md"], GENERIC_RULES)],
+            [f"a.md:1: onnxruntime.version value {ORT} is not matched by any rule; add a rule to check_pins.py"],
+        )
+
+    def test_v_prefix_after_non_ascii_is_reported_as_unmatched(self) -> None:
+        self.write("a.md", f"版V{ORT}\n")
+        self.assertEqual(
+            [str(problem) for problem in check_pins.unmatched_occurrences(self.root, ["a.md"], GENERIC_RULES)],
+            [f"a.md:1: onnxruntime.version value {ORT} is not matched by any rule; add a rule to check_pins.py"],
+        )
+
+    def test_silero_prose_does_not_cross_clause_tagger_barrier(self) -> None:
+        other = "f" * 40
+        self.write("a.md", f"Silero VAD と clause_tagger の commit `{other}` を使う\n")
+        self.assertEqual(self.problems("a.md"), [])
+
+    def test_silero_prose_does_not_cross_parenthesized_period_barrier(self) -> None:
+        other = "f" * 40
+        self.write("a.md", f"Silero VAD (pinned earlier.) Another repo commit `{other}`\n")
+        self.assertEqual(self.problems("a.md"), [])
+
+    def test_utterance_tagger_prose_does_not_claim_silero_commit(self) -> None:
+        other = "f" * 40
+        self.write("a.md", f"utterance-tagger を使う。Silero VAD の commit `{other}` に固定\n")
+        self.assertEqual(
+            self.problems("a.md"),
+            [f"a.md:1: silero_vad.commit is {other}, expected {COMMIT}"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -531,7 +531,8 @@ func staleBookmarkRefreshDiscardsInFlightWritesToTheOldPath() async throws {
         Issue.record("expected session A export to begin")
         return
     }
-    let resultA = try SessionExporter().export(session: sessionA, to: oldDirectory)
+    let resolvedOldDirectory = try ExportDestinationPath.resolve(oldDirectory.path)
+    let resultA = try SessionExporter().export(session: sessionA, to: resolvedOldDirectory)
     try FileManager.default.moveItem(at: oldDirectory, to: newDirectory)
 
     await state.export(sessionB)

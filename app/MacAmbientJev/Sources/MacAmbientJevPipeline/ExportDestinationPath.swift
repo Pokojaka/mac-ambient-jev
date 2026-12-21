@@ -18,6 +18,12 @@ public enum ExportDestinationPathError: Error, LocalizedError, Equatable {
     }
 }
 
+/// A destination whose path has already been resolved by `ExportDestinationPath`.
+public struct ResolvedExportDestination: Sendable {
+    public let url: URL
+    fileprivate init(url: URL) { self.url = url }
+}
+
 /// Resolves links while preserving the opaque filesystem root and the spelling of missing components.
 public enum ExportDestinationPath {
     public static let maximumSymbolicLinkExpansions = 40
@@ -25,7 +31,7 @@ public enum ExportDestinationPath {
 
     /// A trailing separator on the input or on a link target demands a directory, the way `open(2)` treats it:
     /// it is kept as a final "." component, so the component before it must be a directory.
-    public static func resolve(_ path: String) throws -> URL {
+    public static func resolve(_ path: String) throws -> ResolvedExportDestination {
         guard !path.isEmpty else { throw emptyPathError() }
         var (root, components) = try parse(path)
         var pending = Array(components.reversed()), resolved: [String] = [], missingDepth = 0, expansions = 0
@@ -66,7 +72,7 @@ public enum ExportDestinationPath {
             }
             resolved.append(component)
         }
-        return URL(fileURLWithPath: join(root, resolved), isDirectory: true)
+        return ResolvedExportDestination(url: URL(fileURLWithPath: join(root, resolved), isDirectory: true))
     }
 
     private static func compact(_ parts: ArraySlice<String>) -> [String] {

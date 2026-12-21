@@ -243,6 +243,10 @@ extension AppState {
 
     func export(_ session: SavedSession) async {
         guard !isStoppingForQuit else { return }
+        if let reason = session.exportUnavailableReasonBesidesCompaction {
+            processingStatusText = "書き出せませんでした: \(reason)"
+            return
+        }
         switch savedSessionOperations.beginExport(
             session,
             isMaintainingStorage: processingQueue.isMaintainingStorage,
@@ -272,7 +276,8 @@ extension AppState {
             try Task.checkCancellation()
             let result = try await withExportDestinationAccess(try destination.get(), keeping: attempt) { directory in
                 let writer = Task.detached {
-                    try SessionExporter().export(session: session, to: directory)
+                    let resolvedDirectory = try ExportDestinationPath.resolve(directory.path)
+                    return try SessionExporter().export(session: session, to: resolvedDirectory)
                 }
                 return try await withTaskCancellationHandler {
                     try await writer.value
