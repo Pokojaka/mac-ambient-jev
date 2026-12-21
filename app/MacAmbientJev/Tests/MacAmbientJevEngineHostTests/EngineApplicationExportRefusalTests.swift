@@ -23,7 +23,8 @@ struct EngineApplicationExportRefusalTests {
         try await capture.appendSpeech(seconds: 2)
         try await harness.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
         _ = try await harness.waitForSession(status: .complete)
-        let uuid = try #require(Foundation.UUID(uuidString: started.sessionID))
+        let parsedID = Foundation.UUID(uuidString: started.sessionID)
+        let uuid = try #require(parsedID)
         let folder = try SessionDirectoryLocator(fileManager: .default).resolve(
             sessionsRoot: harness.paths.sessionsRoot,
             sessionID: uuid
@@ -141,9 +142,10 @@ struct EngineApplicationExportRefusalTests {
         try Data("not a dir".utf8).write(to: regularFile)
         let trailingSlashPath = regularFile.path + "/"
 
-        let directError = try #require(#expect(throws: NSError.self) {
+        let thrown = #expect(throws: NSError.self) {
             try ExportDestinationPath.resolve(trailingSlashPath)
-        })
+        }
+        let directError = try #require(thrown)
         #if os(Windows)
         #expect(directError.domain == "NSWin32ErrorDomain")
         #expect(directError.code == Int(ERROR_DIRECTORY))
