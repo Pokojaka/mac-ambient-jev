@@ -124,7 +124,7 @@ public struct SessionExporter: Sendable {
     /// Replacing an earlier export moves it aside first and restores it if publication fails,
     /// so a failed export never deletes the old bundle.
     @discardableResult
-    public func export(session: SavedSession, to directory: URL) throws -> SessionExportResult {
+    public func export(session: SavedSession, to directory: ResolvedExportDestination) throws -> SessionExportResult {
         try Task.checkCancellation()
         if case .corrupted(let reason) = session.processingStatus {
             throw SessionExportError.transcriptCorrupted(reason)
@@ -150,7 +150,7 @@ public struct SessionExporter: Sendable {
         do {
             return try writeBundle(
                 transcript: transcript, audioSource: audioSource, audioSourceURL: audioSourceURL,
-                session: session, layout: layout, to: directory
+                session: session, layout: layout, to: directory.url
             )
         } catch {
             if DurableAudioWriterError.isOutOfSpace(error) {
@@ -167,12 +167,10 @@ public struct SessionExporter: Sendable {
         audioSourceURL: URL,
         session: SavedSession,
         layout: SessionLayout,
-        to directory: URL
+        to root: URL
     ) throws -> SessionExportResult {
         let folderName = session.sessionURL.lastPathComponent
         let sessionID = session.sessionID.uuidString.lowercased()
-        // Symbolic links in the chosen destination resolve once here; everything below it must be real.
-        let root = try ExportDestinationPath.resolve(directory.path)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let destination = root.appending(path: folderName, directoryHint: .isDirectory)
         let staging = root.appending(path: ".export-\(sessionID).partial", directoryHint: .isDirectory)

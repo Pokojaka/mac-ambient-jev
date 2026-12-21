@@ -35,7 +35,7 @@ public struct EngineApplicationConfiguration: Sendable {
 typealias RetainedSessionImport = @Sendable (URL, RetainedSessionImporter) async throws -> RetainedSession
 typealias TranscriptGenerationLookup = @Sendable (SavedSession) async throws -> UUID?
 typealias SessionCatalogLookup = @Sendable (URL) async throws -> [SavedSessionSummary]
-typealias SessionBundleExport = @Sendable (SavedSession, URL) async throws -> SessionExportResult
+typealias SessionBundleExport = @Sendable (SavedSession, ResolvedExportDestination) async throws -> SessionExportResult
 
 func blockingSessionCatalogLookup(sessionsRoot: URL) async throws -> [SavedSessionSummary] {
     try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
@@ -52,12 +52,14 @@ func blockingTranscriptGenerationLookup(for session: SavedSession) async throws 
     }.value
 }
 
-func blockingSessionBundleExport(session: SavedSession, to directory: URL) async throws -> SessionExportResult {
+func blockingSessionBundleExport(
+    session: SavedSession, to directory: ResolvedExportDestination
+) async throws -> SessionExportResult {
     try await blockingSessionBundleExport(session: session, to: directory, exporter: SessionExporter())
 }
 
 func blockingSessionBundleExport(
-    session: SavedSession, to directory: URL, exporter: SessionExporter
+    session: SavedSession, to directory: ResolvedExportDestination, exporter: SessionExporter
 ) async throws -> SessionExportResult {
     try await Task.detached(executorPreference: BlockingIOExecutor.shared) {
         try exporter.export(session: session, to: directory)
@@ -269,12 +271,16 @@ final class EngineApplicationCore {
         )
     }
 
-    func performMutation<T: Sendable>(
-        _ operation: @escaping @MainActor @Sendable () async throws -> T
-    ) async throws -> T {
+    func requireMutationAdmission() throws {
         guard !isShuttingDown else {
             throw EngineFailures.commandError(.cancelled, "終了処理中のため変更を開始できません", stage: .shutdown)
         }
+    }
+
+    func performMutation<T: Sendable>(
+        _ operation: @escaping @MainActor @Sendable () async throws -> T
+    ) async throws -> T {
+        try requireMutationAdmission()
 
         let mutationID = UUID()
         let task = Task { @MainActor in try await operation() }
