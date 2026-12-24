@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import pathlib
 import re
@@ -29,24 +28,10 @@ def require_path_element(value: object, label: str) -> str:
     return value
 
 
-def require_real_directory(path: pathlib.Path, label: str) -> None:
-    """Rejects an existing path that is not a real directory (a symlink is rejected)."""
-    if os.path.lexists(path) and (path.is_symlink() or not path.is_dir()):
-        raise ValueError(f"{label} must be a real directory, not a symlink or file: {path}")
-
-
-def load_manifest(path: pathlib.Path) -> dict[str, Any]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError("manifest must be a JSON object")
-    version = data.get("schema_version")
-    if type(version) is not int or version != 1:
-        raise ValueError("unsupported schema_version")
-    require_path_element(data.get("id"), "manifest id")
-    resources = data.get("resources")
-    if not isinstance(resources, list):
-        raise ValueError("resources must be a list")
-    return data
+def require_sha256(value: object, label: str) -> str:
+    if not isinstance(value, str) or SHA256_RE.fullmatch(value) is None:
+        raise ValueError(f"{label} must be 64 lowercase hexadecimal characters")
+    return value
 
 
 def prepare_resource(
@@ -54,11 +39,7 @@ def prepare_resource(
     *,
     cache_root: pathlib.Path,
 ) -> pathlib.Path:
-    expected = resource.get("sha256")
-    if not isinstance(expected, str) or SHA256_RE.fullmatch(expected) is None:
-        raise ValueError(
-            "resource sha256 must be 64 lowercase hexadecimal characters"
-        )
+    expected = require_sha256(resource.get("sha256"), "resource sha256")
 
     url = resource.get("url")
     filename = resource.get("filename")

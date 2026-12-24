@@ -1,27 +1,11 @@
 import hashlib
-import json
 import os
 import urllib.error
 import urllib.request
 
 import pytest
 
-from common.corpus import DOWNLOAD_TIMEOUT_SECONDS, load_manifest, prepare_resource
-
-
-def test_manifest_rejects_unknown_schema(tmp_path):
-    path = tmp_path / "manifest.json"
-    path.write_text(
-        json.dumps({
-            "schema_version": 2,
-            "id": "bad",
-            "resources": [],
-        }),
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ValueError, match="schema_version"):
-        load_manifest(path)
+from common.corpus import DOWNLOAD_TIMEOUT_SECONDS, prepare_resource
 
 
 def test_prepare_resource_accepts_verified_cache(tmp_path):
@@ -131,35 +115,6 @@ def test_prepare_resource_rejects_symlinked_cache_entry(tmp_path):
 def test_prepare_resource_rejects_non_canonical_sha256(tmp_path, sha256):
     with pytest.raises(ValueError, match="sha256"):
         prepare_resource(_resource(sha256=sha256), cache_root=tmp_path / "cache")
-
-
-@pytest.mark.parametrize("version", [True, 1.0, "1", None])
-def test_manifest_rejects_non_int_schema_version(tmp_path, version):
-    path = tmp_path / "manifest.json"
-    path.write_text(
-        json.dumps({"schema_version": version, "id": "ok", "resources": []}),
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="schema_version"):
-        load_manifest(path)
-
-
-def test_manifest_rejects_non_object_root(tmp_path):
-    path = tmp_path / "manifest.json"
-    path.write_text("[]", encoding="utf-8")
-    with pytest.raises(ValueError, match="JSON object"):
-        load_manifest(path)
-
-
-@pytest.mark.parametrize("manifest_id", ["../escape", "a/b", "/abs", "..", "."])
-def test_manifest_rejects_unsafe_id(tmp_path, manifest_id):
-    path = tmp_path / "manifest.json"
-    path.write_text(
-        json.dumps({"schema_version": 1, "id": manifest_id, "resources": []}),
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="manifest id"):
-        load_manifest(path)
 
 
 def test_prepare_resource_gives_urlopen_a_timeout(tmp_path, monkeypatch):
