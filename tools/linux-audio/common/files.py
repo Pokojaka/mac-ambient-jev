@@ -37,3 +37,11 @@ def write_json_atomic(path: pathlib.Path, payload: Any) -> None:
     except BaseException:
         pathlib.Path(temp_name).unlink(missing_ok=True)
         raise
+
+
+def require_object_keys(value: object, keys: set[str], label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a JSON object")
+    if set(value) != keys:
+        raise ValueError(f"{label} keys must be {sorted(keys)}, got {sorted(value)}")
+    return value

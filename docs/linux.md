@@ -8,7 +8,7 @@ portable 評価 CLI は `Package.swift` にある `MacAmbientJevEvaluateSession`
 
 - Python 3.12 以上。Linux 音声評価の Python unit test は pytest を使い、実モデル ASR は portable Swift の Haas-ja ONNX engine を使う。
 - Python unit test には pytest が必要。音声変換には ffmpeg、Swift 評価器には Swift 6 系が必要。
-- 実モデル CLI と `--full` runner は CPU 専用です。device 選択 option や CUDA fallback はありません。
+- 実モデル CLI と `--full` は CPU 専用です。device 選択 option や CUDA fallback はありません。
 
 以下はリポジトリルートから実行する。音声・参照文・出力先は、自分の実在するファイルや保存先を指す環境変数に設定する。
 
@@ -19,34 +19,89 @@ bash scripts/verify_linux_audio.sh --smoke
 
 corpus の取得（`urlopen`）と VOICEVOX CLI の curl 呼び出しには明示的な timeout があり（corpus 取得は接続・読み取りごとに60秒、VOICEVOX は接続5秒、version / speakers 15秒、`audio_query` 60秒、`synthesis` 300秒）、timeout は再試行せず明確なタイムアウトエラーにします。
 
-`tools/linux-audio/run_suite.py` の smoke は portable package 検証、Python unit test、ffmpeg と Swift の有無を確認し、モデル推論を実行しません。full は必要入力の preflight が成功した後に同じ4 checks を実行します。
+`tools/linux-audio/run_suite.py` の smoke は portable package 検証、Python unit test、ffmpeg と Swift の有無を確認し、モデル推論を実行しません。full は[評価セット](#評価セットの全件評価)の全件を実モデルで処理し、CER・処理時間・メモリを出します。
 
 | 全体状態 | 終了コード | 意味 |
 | --- | --- | --- |
 | `PASS` | 0 | 実行対象の check がすべて成功 |
 | `FAIL` | 1 | 少なくとも一つの check が失敗 |
-| `SKIPPED_MISSING_DEPENDENCY` | 2 | 失敗はないが、依存・必要 fixture・artifact が欠けている |
+| `SKIPPED_MISSING_DEPENDENCY` | 2 | 失敗はないが、実行ファイルまたは採用済み baseline が欠けている |
 
-FAIL は SKIP より優先する。標準出力は `overall`、`exit_code`、`checks` の JSON。各 check は `name`、`status`、必要に応じて `detail` を持つ。`--json` で同じ summary の保存先を指定できる。SKIP は推論や精度の合格を意味しない。
+FAIL は SKIP より優先する。標準出力は `overall`、`exit_code`、`checks` の JSON で、full が全件を測定した場合は `evaluation` に合計と各件の値が加わる。各 check は `name`、`status`、必要に応じて `item`、`model`、`revision`、`detail` を持つ。引数の誤りは argparse の usage error（終了コード 2）で、JSON を出さない。`--json` で同じ summary の保存先を指定できる。SKIP は推論や精度の合格を意味しない。
 
-## 全量評価と ASR / CER
+## 評価セットの全件評価
 
-`--full` の必須引数は `--full-audio`、`--full-asr-reference`、`--work-root`、`--threads` です。参照文は UTF-8 で、通常の文字は必須、`(F x)`（フィラー）/`(D x)`（言い直し断片）の非入れ子 ASCII 範囲だけを任意とします。`--threads` は ASR と VAD のすべての ONNX session の intra-op thread 数で、正の整数でなければなりません。preflight は `--threads` の欠落だけを検出し、正でない値は `MacAmbientJevTranscribeFile` の引数検査で失敗します。
+ASR や区切り方を替えるときは、次の 1 コマンドで評価セットの全件を測定し、採用済み baseline と比べます。Linux 専用で、必要なのは ffmpeg、Swift 6.2 系、Python 3.12 以上です。モデルと ONNX Runtime は固定した版を `.build` に取得し、取得済みでも毎回 hash を検証します。
 
 ```bash
 bash scripts/verify_linux_audio.sh --full \
-  --full-audio "$AUDIO_WAV" \
-  --full-asr-reference "$REFERENCE" \
+  --evaluation-set tools/corpora/evaluation-public-v1.json \
   --work-root "$WORK_ROOT" \
   --threads 2 \
   --json "$SUMMARY_JSON"
 ```
 
-`MAC_AMBIENT_JEV_SILERO_MODEL`（絶対 path の readable な既存 model file）と `HAAS_ASR_ONNX_MODEL_DIRECTORY`（絶対 path の readable / searchable な既存 directory）が必要で、manifest の各 model file と音声・参照文も readable な通常ファイルでなければなりません。model の既定値はありません。smoke に full-only options は渡せず、summary 用 `--json` は省略できます。必須 full flags / model environment variable の欠落、または指定した音声・参照文・model paths / Haas model members の欠落、unreadable、wrong type は preflight で検出します。該当時は common checks を実行せず、stdout のみへ `SKIPPED_MISSING_DEPENDENCY` JSON を出力して exit 2 となり、`work-root` と `--json` は作成・変更しません。
+`--evaluation-set`、`--work-root`、`--threads` は必須で、`--json` は省略できます。`--threads` は ASR と VAD のすべての ONNX session の intra-op thread 数で、正の整数です。
 
-preflight 成功後に4 common checks を実行し、全て PASS の場合だけ model checks を開始します。ASR outputs は `work-root` 内の一時 staging directory に作成し、全 model checks が PASS した場合に各ファイルを個別に rename して公開します。common / model check の失敗では以前の結果を更新しません。公開するファイルは `haas-segments.json`、`haas-asr.json`（ASR artifact）、`asr-evaluation.json`、`haas-asr-current.json`（現在の baseline record）です。参照文は指定した `--full-asr-reference` から読み、suite は `reference.txt` を生成しません。baseline record の作成は artifact / evaluation と入力 hash の検証であり、CER 閾値判定や既存 baseline との比較をしません。
+Docker でも同じコマンドを使います。Mac と Windows ではこの方法で実行します。SwiftPM の cache は絶対 path に依存するので、リポジトリを host と同じ path に mount します。work root はリポジトリの外なら別に mount します。
 
-`MacAmbientJevTranscribeFile` は pinned Haas-ja ONNX model で日本語を認識します。固定 repository / revision と取得手順は [Haas ASR](windows.md#haas-asr) を参照してください。full runner は CPU backend を使い、CUDA へ切り替えません。
+```bash
+docker run --rm -v "$PWD:$PWD" -w "$PWD" swift:6.2-noble bash -c '
+  apt-get update && apt-get install -y python3 ffmpeg &&
+  bash scripts/verify_linux_audio.sh --full \
+    --evaluation-set tools/corpora/evaluation-public-v1.json \
+    --work-root .build/asr-evaluation --threads 2'
+```
+
+処理は次の順に進みます。
+
+1. 評価セットの全件の音声と参照文を用意する。1 件でも用意できなければ、用意できなかった全件の理由を出し、推論せずに失敗する。
+2. ONNX Runtime、Silero VAD、Haas-ja を取得し、release の CLI を build する。
+3. 1 件ごとに別の process で `MacAmbientJevTranscribeFile` を実行し、`MacAmbientJevEvaluateASR` で採点する。
+4. 全件が終わったら `results` を置き換え、採用済み baseline と比べる。
+
+`work-root` には次のものができます。
+
+| path | 内容 |
+| --- | --- |
+| `cache/<item id>/` | download した素材。hash が一致すれば次の実行で使う |
+| `results` 内の `record.json` | 評価 record。全件を測定できたときだけ作り、baseline より悪化した場合も残す |
+| `results/<item id>/` | `haas-segments.json`、`haas-asr.json`、`asr-evaluation.json`、`reference.txt` |
+| `failure.json` | 測定を完了できなかった実行の記録。次の実行の開始時に消す |
+
+測定を完了できなかった実行は、以前の `results` を変更しません。`failure.json` の top-level は `schema_version: 1`、`evaluation_set`、`failures` で、`failures` の各要素は `stage`、`item`、`model`、`revision`、`reason` を持ちます。`stage` は `platform`、`ffmpeg`、`swift`、`material`、`onnxruntime`、`silero-vad`、`haas-asr`、`build`、`transcribe`、`evaluate` のどれかで、該当しない key は `null` です。
+
+### 評価セットの manifest
+
+公開素材のセットは [`evaluation-public-v1.json`](../tools/corpora/evaluation-public-v1.json) です。CSJ 公式ページの[公開サンプル](https://clrd.ninjal.ac.jp/csj/sample.html) 5 件（学会講演、再朗読、模擬講演、インタビュー、課題指向対話）と、VOICEVOX の台本 1 件を含みます。CSJ のデータは二次配布が禁止されているため、commit も CI の artifact への upload もしません。
+
+自分の講義録音は、同じ形式の manifest を録音と同じ[ローカル評価用の directory](../test-data/recordings/README.md)（Git 管理外）に置いて評価します。相対 path は manifest の directory から解決します。
+
+```json
+{
+  "schema_version": 1,
+  "id": "lectures-v1",
+  "items": [
+    {
+      "id": "lecture-001",
+      "source": "recording",
+      "audio": {"path": "lecture-001/audio.m4a", "sha256": "<64桁>"},
+      "reference": {"path": "lecture-001/reference.txt", "sha256": "<64桁>"},
+      "reference_method": "人手で確認。フィラーの印は 2 モデルの和集合を裁定"
+    }
+  ]
+}
+```
+
+| `source` | 必須 key | 参照文 |
+| --- | --- | --- |
+| `recording` | `audio`、`reference`、`reference_method` | 指定したファイル。`reference_method` に作り方を書く |
+| `voicevox` | `audio`、`script` | 台本の全発話を連結した文 |
+| `csj` | `audio`、`transcript`（各 `url`、`filename`、`sha256`） | 転記テキストから作る |
+
+どの `source` も `id` が必要です。`id` と `filename` は単一の path 要素、`sha256` は小文字 64 桁の 16 進で、定義にない key、重複した `id`、hash の不一致は失敗です。音声は ffmpeg が読める形式ならよく、実行時に mono PCM16 / 16 kHz へ変換します。
+
+### CER の計算
 
 `MacAmbientJevEvaluateASR` は参照文を先に parse し、mark の構文を本文に含めず、必須片と任意片それぞれに normalizer version 1（NFKC、空白・句読点除去）を適用します。ASCII 括弧は `(F x)` / `(D x)` 以外、未知 tag、閉じていない・入れ子の mark を拒否し、エラー位置は1始まりの Swift 文字位置で示します。hypothesis には同じ normalizer だけを適用し、注釈 parse や任意文字の除去はしません。
 
@@ -211,12 +266,29 @@ CLI の unit tests は引数・path・import decode に加え、モデル不要�
 
 トップレベルは `schema_version: 2`、`engine`、`segments`、`runtime` のみです。`segments` は全音声を包む一つの CER 用 envelope で、発話時刻の精度を表すものではありません。segment は `start_ms: 0`、`end_ms: round(audio_seconds * 1000)`、認識 `text`、`language: ja` の四 key を持ちます。primary JSON にある VAD segment の開始・終了時刻が実際の区間境界です。Python validator は固定キー、engine identity、configuration、segment、runtime の型と整合条件を検証します。
 
-## baseline のスキーマ v2
+## baseline との比較
 
-`tools/linux-audio/common/baseline.py` の record は `schema_version: 2`、`engine`、`conditions`、`corpus`、`metrics` のちょうど5 key です。`engine` は validated Haas-ja artifact の来歴、`conditions` は `normalizer_version` だけ、`corpus` は小文字 SHA-256 の `audio` と `reference` です。`metrics` は有限値の `cer`、`rtf`、`model_load_seconds` のみです。
+`tools/linux-audio/common/baseline.py` の評価 record は `schema_version: 3`、`evaluation_set`、`platform`、`engine`、`normalizer_version`、`items` の 6 key です。`items` の各要素は `corpus`（元の音声と、生成した参照文の SHA-256）と `metrics` を持ちます。`metrics` は `edits`、`required_characters`、`audio_seconds`、`model_load_seconds`、`inference_seconds`、`peak_memory_bytes` です。CER と RTF はこの値から計算します。合計の CER は全件の編集数の和を必須文字数の和で割った値、合計のメモリは各件の最大値です。`peak_memory_bytes` は `MacAmbientJevTranscribeFile` の process の最大常駐メモリです。
 
-`compare_baseline` は engine、conditions、corpus が完全一致した場合だけ各 metric の baseline/current/delta を返します。比較関数は suite に自動接続されません。suite は `haas-asr.json`、`haas-segments.json`、`asr-evaluation.json`、`haas-asr-current.json` を作成し、current record は保存済み baseline と比較しません。
+採用済み baseline は `baselines/<evaluation_set>/<platform>.json` に置きます。`platform` は `linux-x86_64` のように OS と CPU の種類を表し、platform ごとに baseline を分けます。`evaluation_set`、`platform`、`engine`、`normalizer_version`、各件の `corpus` のどれかが baseline と違う場合は、比較を拒否して `FAIL` にします。`engine` は model revision、ONNX Runtime の版、`--threads` を含みます。baseline がない場合は `SKIPPED_MISSING_DEPENDENCY` です。
 
+次のどれかに当てはまると悪化として `FAIL` にします。
+
+| 値 | 許容する増加 |
+| --- | --- |
+| 合計の CER | 0.005（0.5 ポイント） |
+| 1 件ごとの CER | 0.02（2 ポイント） |
+| 合計のメモリ | 10% |
+
+公開素材では、開発機、手元の Docker、GitHub の runner（すべて x86_64）で全件の編集数が一致し、メモリの差は 1% 未満でした。1 件の必須文字数は 200〜400 字で、2 ポイントは 4〜8 文字にあたります。RTF は同じ条件でも 0.074〜0.108 と変わるため、値と所要時間を表示するだけで、合否には使いません。
+
+baseline の採用は、結果を確認した人が明示的に行います。suite は `baselines` に書き込みません。
+
+```bash
+python3 tools/linux-audio/promote_baseline.py "$WORK_ROOT/results/record.json"
+```
+
+record には音声・参照文・認識結果の本文が入らないので、講義録音の baseline も commit できます。
 
 ## VOICEVOX の評価 corpus
 
@@ -231,25 +303,28 @@ python3 -m common.voicevox_cli \
   --query-output "$VOICEVOX_QUERY"
 ```
 
-## CSJ の評価素材と外部音声
-
-`tools/linux-audio/prepare_fixture.py` は schema version 1 の manifest を受け取る。必要な `resources` は role `audio` と `csj-transcript` が一つずつで、各 resource に `url`、`filename`、固定した `sha256` を指定する。`schema_version` は整数の 1、`sha256` は小文字 64 桁の 16 進、manifest の `id` と `filename` は区切り文字（`/`、`\`、`:`）を含まず `.` / `..` でもない単一のパス要素でなければならず、違反は ValueError です。cache の resource ファイルは通常ファイル、cache / output の `id` directory は実 directory でなければならず、シンボリックリンクは拒否します。
+評価セットは、台本の全発話を 1 秒の無音でつないだ `tools/corpora/voicevox-ja-core-v1.wav` を使うので、評価の実行に VOICEVOX ENGINE は要りません。台本を変えたときは次のコマンドで WAV を作り直し、表示された SHA-256 を manifest に書きます。生成条件とクレジットは [`voicevox-ja-core-v1.LICENSE.txt`](../tools/corpora/voicevox-ja-core-v1.LICENSE.txt) にあります。
 
 ```bash
-python3 tools/linux-audio/prepare_fixture.py "$CORPUS_MANIFEST" \
-  --cache-root "$CACHE_ROOT" --output-root "$FIXTURE_ROOT"
+PYTHONPATH=tools/linux-audio python3 tools/linux-audio/synthesize_script.py \
+  tools/corpora/voicevox-ja-core-v1.json \
+  --base-url http://127.0.0.1:50021 \
+  --style-id 3 \
+  --output tools/corpora/voicevox-ja-core-v1.wav
 ```
 
-生成物は mono PCM16 / 16 kHz の `audio.wav`、`reference.txt`、`fixture.json` です。`fixture.json` の top-level は `schema_version`、`id`、`files` で、`files` は `audio` と `reference` の2 keyです。参照文は UTF-8 です。
+## CSJ の評価素材と外部音声
 
 音声正規化 `normalize_to_wav` は source と destination に異なるファイルを要求する。同一ファイルへ解決されるパス（シンボリックリンクを含む）は、出力先を変更する前に ValueError で拒否する。成功時は mono PCM16 / 16 kHz WAV を出力する。
 
 `tools/linux-audio/common/csj.py` の parser は番号・秒単位 start-end・英字ラベルを持つ header と、surface と katakana を `&` で区切る本文を読み、空行と `%` コメントを無視します。CSJ の入れ子 F/D/? 注釈では外側 F/D を任意 mark として保ち、その内側の注釈を外側の本文へ平坦化します。`(? x)` は必須の `x`、`(?)` は空になり、任意 mark の外側にある `?` wrapper 内の F/D mark は保ちます。header の `<笑>`・`<雑音>` 等は非言語区間で、本文や参照文を持ちません。未知の書式、本文のない speech、非言語区間の本文、不正時刻は明示エラーです。
 
-既存 cache の SHA-256 不一致は直ちに失敗し、暗黙の再取得で上書きしない。新規 download も hash を検証してから公開する。外部音声は Git に入れず、利用条件と音声・参照文の対応を確認してローカルで準備する。`tools/corpora/public-ja-candidates-v1.json` は CSJ、RWCP、青空文庫/LibriVox の候補一覧であり、prepare 用の hash 固定済み resource manifest ではない。
+既存 cache の SHA-256 不一致は直ちに失敗し、暗黙の再取得で上書きしない。新規 download も hash を検証してから公開する。cache のファイルは通常ファイルでなければならず、シンボリックリンクは拒否する。
 
 ## CI の実推論
 
-[portable-core.yml](../.github/workflows/portable-core.yml) の `linux-model-e2e` は通常の Linux build / test job と並ぶ実モデル検証 job です。`swift:6.2-noble` 上で45分以内に ProcessRecording acceptance driver の self-test を行い、続けて `bash scripts/verify_portable.sh --full-model` を実行します。Silero VAD、Haas ASR、clause tagger の数値 suite と ProcessRecording / fake-capture engine acceptance を実行します。
+[portable-core.yml](../.github/workflows/portable-core.yml) の `linux-model-e2e` は通常の Linux build / test job と並ぶ実モデル検証 job です。`swift:6.2-noble` 上で45分以内に `tools/linux-audio` の Python unit test を行い、続けて `bash scripts/verify_portable.sh --full-model` を実行します。Silero VAD、Haas ASR、clause tagger の数値 suite と ProcessRecording / fake-capture engine acceptance を実行します。
 
 job は `.build/haas-asr-model`、`.build/silero-vad`、`.build/clause-tagger-onnx` を OS・architecture と pinned manifest / fetcher / `pinned_download.py` の hash を含む key で cache します。cache hit でも verification を行い、ONNX Runtime は毎回取得します。明示 cache save は main への push で restore miss の場合だけです。
+
+同じ workflow の `asr-evaluation` job は、main への push と、`run_linux` を有効にした手動実行で、公開素材の評価セットに[同じコマンド](#評価セットの全件評価)を実行します。pull request では実行しません。upload するのは数値だけの `record.json`、`failure.json`、summary で、CSJ の音声・転記・認識結果は upload しません。

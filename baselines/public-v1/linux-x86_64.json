@@ -1,0 +1,111 @@
+{
+  "engine": {
+    "backend": "onnxruntime",
+    "device": "cpu",
+    "inference_config": {
+      "decoding": "tdt-greedy",
+      "intra_op_threads": 2,
+      "language": "ja",
+      "max_symbols_per_frame": 10,
+      "maximum_input_seconds": 30,
+      "minimum_input_seconds": 0.02,
+      "segmentation": "silero-final-transcript"
+    },
+    "model": "Sanami/haas-ja-onnx/int8dyn",
+    "name": "onnxruntime-haas-tdt",
+    "package_versions": {
+      "onnxruntime": "1.31.0"
+    },
+    "revision": "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0"
+  },
+  "evaluation_set": "public-v1",
+  "items": {
+    "csj-academic-talk": {
+      "corpus": {
+        "audio": "20ffae526789de55597d2db966d7c427215efbad53b9ab33cd13e2c30971d3ba",
+        "reference": "1e0466baa1a1c2c1d58436c713757f0ba827c0d050fa4d01e258afd309c0a65a"
+      },
+      "metrics": {
+        "audio_seconds": 35.172,
+        "edits": 8,
+        "inference_seconds": 2.4636932210000007,
+        "model_load_seconds": 1.671596189,
+        "peak_memory_bytes": 1040318464,
+        "required_characters": 221
+      }
+    },
+    "csj-interview": {
+      "corpus": {
+        "audio": "8e973febf4c2bfc8592cb385380d617bac2fd660b0bb3fbf01be64c6b12a9bcd",
+        "reference": "04d7861f3d7767b358f6cf4481307e61fa27a8c31fbef0e3fb98aaf6732fcd25"
+      },
+      "metrics": {
+        "audio_seconds": 71.750125,
+        "edits": 54,
+        "inference_seconds": 4.584541396,
+        "model_load_seconds": 1.673391823,
+        "peak_memory_bytes": 1082699776,
+        "required_characters": 360
+      }
+    },
+    "csj-read-speech": {
+      "corpus": {
+        "audio": "d293b45c2e79fea121492c3586b0948e0e55f8f5942e894e8b5cd10c69e41df6",
+        "reference": "e725d114507c222f158aac8c3c9125b1117d7e45564cb60c46df6ac8579348e0"
+      },
+      "metrics": {
+        "audio_seconds": 41.076,
+        "edits": 9,
+        "inference_seconds": 2.6380316049999997,
+        "model_load_seconds": 1.641166089,
+        "peak_memory_bytes": 1030758400,
+        "required_characters": 221
+      }
+    },
+    "csj-simulated-talk": {
+      "corpus": {
+        "audio": "f8e512d817d845b9f7ff9472650c658720a83da21ef0d46ac63153dfb4f78629",
+        "reference": "0b279266564beee10c9403871e6fb36063b24ade0ddbd63726772e456ece90f4"
+      },
+      "metrics": {
+        "audio_seconds": 69.336,
+        "edits": 41,
+        "inference_seconds": 4.544432050999999,
+        "model_load_seconds": 1.6351454589999999,
+        "peak_memory_bytes": 1091637248,
+        "required_characters": 393
+      }
+    },
+    "csj-task-dialogue": {
+      "corpus": {
+        "audio": "52e457eaf72c56a75f7eb87e704133395db250dee1f59135a47304649777ed45",
+        "reference": "7847845e248ec70a558fe90b941fc1bee69d09a1852164153e887b60888fe61d"
+      },
+      "metrics": {
+        "audio_seconds": 40.562,
+        "edits": 73,
+        "inference_seconds": 2.5532081810000005,
+        "model_load_seconds": 1.647331329,
+        "peak_memory_bytes": 1065304064,
+        "required_characters": 213
+      }
+    },
+    "voicevox-core": {
+      "corpus": {
+        "audio": "0f31be39f3ff8f81648cfe2ab77e1038eea779aa31c47d9199fd79076774e627",
+        "reference": "a1d0289b2f5f557026ddf70eceef9ef9aa7b46dc9c24521371ee7060ac4462b7"
+      },
+      "metrics": {
+        "audio_seconds": 61.8855,
+        "edits": 20,
+        "inference_seconds": 3.6908303920000005,
+        "model_load_seconds": 1.671209535,
+        "peak_memory_bytes": 1141719040,
+        "required_characters": 250
+      }
+    }
+  },
+  "normalizer_version": "1",
+  "platform": "linux-x86_64",
+  "schema_version": 3
+}

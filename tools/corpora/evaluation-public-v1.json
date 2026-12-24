@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "id": "public-v1",
+  "items": [
+    {
+      "id": "csj-academic-talk",
+      "source": "csj",
+      "audio": {
+        "url": "https://clrd.ninjal.ac.jp/csj/sound-f/aps-smp.mp3",
+        "filename": "aps-smp.mp3",
+        "sha256": "20ffae526789de55597d2db966d7c427215efbad53b9ab33cd13e2c30971d3ba"
+      },
+      "transcript": {
+        "url": "https://clrd.ninjal.ac.jp/csj/trans-f/aps-smp.txt",
+        "filename": "aps-smp.txt",
+        "sha256": "256197c8e55e4002e760754fd77769df7374cdeac4a32aed374a49ddd5262d8d"
+      }
+    },
+    {
+      "id": "csj-read-speech",
+      "source": "csj",
+      "audio": {
+        "url": "https://clrd.ninjal.ac.jp/csj/sound-f/reproduction-smp.mp3",
+        "filename": "reproduction-smp.mp3",
+        "sha256": "d293b45c2e79fea121492c3586b0948e0e55f8f5942e894e8b5cd10c69e41df6"
+      },
+      "transcript": {
+        "url": "https://clrd.ninjal.ac.jp/csj/trans-f/reproduction-smp.txt",
+        "filename": "reproduction-smp.txt",
+        "sha256": "2c0609ec2e011720a6ad765025ad4227cb0bb342618e29379c175f9c7876dbc1"
+      }
+    },
+    {
+      "id": "csj-simulated-talk",
+      "source": "csj",
+      "audio": {
+        "url": "https://clrd.ninjal.ac.jp/csj/sound-f/sps-smp.mp3",
+        "filename": "sps-smp.mp3",
+        "sha256": "f8e512d817d845b9f7ff9472650c658720a83da21ef0d46ac63153dfb4f78629"
+      },
+      "transcript": {
+        "url": "https://clrd.ninjal.ac.jp/csj/trans-f/sps-smp.txt",
+        "filename": "sps-smp.txt",
+        "sha256": "d1f48fc6f7d8983c8e8b60daf254cfd6e5ecbefb6cb5a1d45895e6165887c661"
+      }
+    },
+    {
+      "id": "csj-interview",
+      "source": "csj",
+      "audio": {
+        "url": "https://clrd.ninjal.ac.jp/csj/sound-f/interview_aps-smp.mp3",
+        "filename": "interview_aps-smp.mp3",
+        "sha256": "8e973febf4c2bfc8592cb385380d617bac2fd660b0bb3fbf01be64c6b12a9bcd"
+      },
+      "transcript": {
+        "url": "https://clrd.ninjal.ac.jp/csj/trans-f/interview_aps-smp.txt",
+        "filename": "interview_aps-smp.txt",
+        "sha256": "faf2a9a0f2d385e18b4d46c55e7990adf7f9db09f9b921f3ee8864b3a98813ac"
+      }
+    },
+    {
+      "id": "csj-task-dialogue",
+      "source": "csj",
+      "audio": {
+        "url": "https://clrd.ninjal.ac.jp/csj/sound-f/task-smp.mp3",
+        "filename": "task-smp.mp3",
+        "sha256": "52e457eaf72c56a75f7eb87e704133395db250dee1f59135a47304649777ed45"
+      },
+      "transcript": {
+        "url": "https://clrd.ninjal.ac.jp/csj/trans-f/task-smp.txt",
+        "filename": "task-smp.txt",
+        "sha256": "40a3f3ca1888ae6ff4e91bfc737fdcebf2a877cc78e84f5a78ef4a500f8e3641"
+      }
+    },
+    {
+      "id": "voicevox-core",
+      "source": "voicevox",
+      "script": "voicevox-ja-core-v1.json",
+      "audio": {
+        "path": "voicevox-ja-core-v1.wav",
+        "sha256": "0f31be39f3ff8f81648cfe2ab77e1038eea779aa31c47d9199fd79076774e627"
+      }
+    }
+  ]
+}

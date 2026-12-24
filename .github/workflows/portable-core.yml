@@ -51,9 +51,10 @@ on:
       - 'scripts/test_fetch_haas_asr_model.py'
       - 'scripts/generate_haas_asr_fixtures.py'
       - 'app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/**'
-      - 'tools/linux-audio/process_recording_acceptance.py'
-      - 'tools/linux-audio/tests/fake_process_recording.py'
-      - 'tools/linux-audio/tests/test_process_recording_acceptance.py'
+      - 'tools/linux-audio/**'
+      - 'tools/corpora/**'
+      - 'baselines/**'
+      - 'scripts/verify_linux_audio.sh'
       - 'app/MacAmbientJev/Package.swift'
       - 'scripts/*portable*'
       - 'scripts/check_test_time_limits.py'
@@ -119,9 +120,10 @@ on:
       - 'scripts/test_fetch_haas_asr_model.py'
       - 'scripts/generate_haas_asr_fixtures.py'
       - 'app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/**'
-      - 'tools/linux-audio/process_recording_acceptance.py'
-      - 'tools/linux-audio/tests/fake_process_recording.py'
-      - 'tools/linux-audio/tests/test_process_recording_acceptance.py'
+      - 'tools/linux-audio/**'
+      - 'tools/corpora/**'
+      - 'baselines/**'
+      - 'scripts/verify_linux_audio.sh'
       - 'app/MacAmbientJev/Package.swift'
       - 'scripts/*portable*'
       - 'scripts/check_test_time_limits.py'
@@ -313,11 +315,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - name: Install Python, pytest and FLAC
-        run: apt-get update && apt-get install -y python3 python3-pytest flac
-      - name: Test the acceptance driver without models
+      - name: Install Python, pytest, FFmpeg and FLAC
+        run: apt-get update && apt-get install -y python3 python3-pytest ffmpeg flac
+      - name: Test the evaluation tools without models
         working-directory: tools/linux-audio
-        run: python3 -m pytest -q tests/test_process_recording_acceptance.py
+        run: python3 -m pytest -q tests
       - name: Restore model directories
         id: model-directories
         uses: actions/cache/restore@v4
@@ -345,6 +347,35 @@ jobs:
           name: test-events-linux-model-e2e
           path: .build/test-events/*.jsonl
           if-no-files-found: warn
+
+  asr-evaluation:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_linux)
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Python and FFmpeg
+        run: apt-get update && apt-get install -y python3 ffmpeg
+      - name: Score the public evaluation set and compare it with the accepted baseline
+        run: >-
+          bash scripts/verify_linux_audio.sh --full
+          --evaluation-set tools/corpora/evaluation-public-v1.json
+          --work-root .build/asr-evaluation
+          --threads 2
+          --json .build/asr-evaluation/summary.json
+      # Only numbers: the CSJ samples and anything derived from their text must not be redistributed.
+      - name: Upload the evaluation numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asr-evaluation-linux
+          include-hidden-files: true
+          path: |
+            .build/asr-evaluation/results/record.json
+            .build/asr-evaluation/failure.json
+            .build/asr-evaluation/summary.json
+          if-no-files-found: error
 
   windows:
     name: Windows (${{ matrix.architecture }})

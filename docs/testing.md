@@ -840,7 +840,7 @@ swift run --package-path app/MacAmbientJev MacAmbientJevEvaluateSession \
 
 `reference` は `text` または `file` のどちらか一つ。file は UTF-8 で、相対パスなら manifest のディレクトリから解決する。inline/file とも EvaluateASR と同じ平坦な `(F x)` / `(D x)` mark を使い、無印が必須、mark 内が任意。括弧の不正や未知 tag は1始まりの Swift 文字位置付きで失敗する。audio は必須だが、この CLI は音声を読み込んだり認識したりしない。
 
-入力する `segments.json` の各要素から `start_ms` と `text` を読む。保存順に本文を改行で連結して CER を求める。参照文は mark を parse 後に必須片・任意片ごとに正規化し、hypothesis は既存 normalizer の適用だけで変更する。分母は正規化後の必須参照文字数とする。レポートは `id` と `asr_evaluation` を持ち、その key は `cer` object と `normalizer_version` の2つだけ。CER object の項目定義は [Linux の CER 定義](linux.md#全量評価と-asr--cer)を参照する。
+入力する `segments.json` の各要素から `start_ms` と `text` を読む。保存順に本文を改行で連結して CER を求める。参照文は mark を parse 後に必須片・任意片ごとに正規化し、hypothesis は既存 normalizer の適用だけで変更する。分母は正規化後の必須参照文字数とする。レポートは `id` と `asr_evaluation` を持ち、その key は `cer` object と `normalizer_version` の2つだけ。CER object の項目定義は [Linux の CER 定義](linux.md#cer-の計算)を参照する。
 
 Linux runner の ASR artifact は `MacAmbientJevEvaluateASR` で評価します。参照・artifact の二位置引数と任意の末尾 `--output` を受け取ります。詳細は [linux.md](linux.md) を参照してください。
 
@@ -947,4 +947,4 @@ suite はリポジトリルートで実行する。
 bash scripts/verify_linux_audio.sh --smoke
 ```
 
-Python unit test は artifact、baseline、CSJ parser、VOICEVOX CLI、ProcessRecording acceptance driver、suite runner を検証します。suite は portable Swift と依存の有無も確認します。full mode の入力と実モデル実行は [linux.md](linux.md) を参照してください。依存欠落や未実行を PASS と解釈しません。
+Python unit test は artifact、評価セットの manifest、baseline、CSJ parser、VOICEVOX CLI、ProcessRecording acceptance driver、suite runner を検証します。suite は portable Swift と依存の有無も確認します。full mode の入力と実モデル実行は [linux.md](linux.md) を参照してください。依存欠落や未実行を PASS と解釈しません。

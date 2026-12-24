@@ -1,180 +1,214 @@
 import json
-from pathlib import Path
+import pathlib
+import sys
 
 import pytest
 
+import promote_baseline
 import run_suite
-from common.baseline import load_baseline
-from run_suite import CheckResult, Status
+from common import full_evaluation
+from common.checks import CheckResult, Status, summarize
+from common.full_evaluation import Measured
+from evaluation_helpers import ENGINE, recording, write_set
 
 
-MODEL_REVISION = "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0"
+HAAS_COMMIT = "354baedfd9612b00e74cc1ae87dff7f2c558db6f"
 
 
-def test_optional_command_check_skips_missing_executable(monkeypatch, tmp_path):
-    calls = []
-    monkeypatch.setattr(run_suite.shutil, "which", lambda _: None)
-    monkeypatch.setattr(run_suite, "run_command", lambda *args: calls.append(args))
+class FakeTools:
+    """Stands in for the fetch scripts, swift, and the two evaluation CLIs."""
 
-    result = run_suite.optional_command_check(
-        "haas", ["swift", "run"], tmp_path, executables=("swift",)
-    )
+    def __init__(self):
+        self.commands = []
+        self.failing = None
+        self.edits = 10
+        self.engine = ENGINE
 
-    assert result.status is Status.SKIPPED_MISSING_DEPENDENCY
-    assert calls == []
+    def run(self, command):
+        self.commands.append(command)
+        if self.failing and any(self.failing in part for part in command):
+            return Measured(1, "simulated failure", 1)
+        program = pathlib.Path(command[0]).name
+        if program == "MacAmbientJevTranscribeFile":
+            self.write(command, "--output", {})
+            self.write(command, "--artifact-output", {
+                "schema_version": 2,
+                "engine": self.engine,
+                "segments": [
+                    {"start_ms": 0, "end_ms": 1_000, "text": "参照文", "language": "ja"}
+                ],
+                "runtime": {
+                    "audio_seconds": 1.0, "model_load_seconds": 5.0,
+                    "inference_seconds": 0.5, "rtf": 0.5,
+                },
+            })
+        elif program == "MacAmbientJevEvaluateASR":
+            self.write(command, "--output", {
+                "normalizer_version": "1",
+                "cer": {
+                    "substitutions": self.edits, "deletions": 0, "insertions": 0,
+                    "required_reference_characters": 100,
+                },
+            })
+        return Measured(0, "building...\n/printed/path", 1_000_000)
+
+    @staticmethod
+    def write(command, option, payload):
+        path = pathlib.Path(command[command.index(option) + 1])
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    def ran(self, name):
+        return [command for command in self.commands if any(name in part for part in command)]
+
+
+class Suite:
+    def __init__(self, tmp_path, tools, capsys):
+        self.root = tmp_path
+        self.tools = tools
+        self.capsys = capsys
+        self.work = tmp_path / "work"
+        self.baselines = tmp_path / "baselines"
+        self.manifest = write_set(
+            tmp_path / "set.json",
+            [recording(tmp_path, "one"), recording(tmp_path, "two", frames=1_600)],
+        )
+
+    def run(self):
+        code = run_suite.main(
+            ["--full", "--evaluation-set", str(self.manifest), "--work-root", str(self.work),
+             "--threads", "2"],
+            baseline_root=self.baselines,
+        )
+        return code, json.loads(self.capsys.readouterr().out)
+
+    def promote(self):
+        assert promote_baseline.main(
+            [str(self.work / "results/record.json")], baseline_root=self.baselines
+        ) == 0
+        self.capsys.readouterr()
+
+    def failures(self):
+        return json.loads((self.work / "failure.json").read_text(encoding="utf-8"))["failures"]
 
 
 @pytest.fixture
-def full_cli_run(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    Path("fixture.wav").write_bytes(b"audio")
-    Path("reference.txt").write_text("参照文\n", encoding="utf-8")
-    silero = tmp_path / "silero.onnx"
-    silero.write_text("readable test model", encoding="utf-8")
-    haas = tmp_path / "haas"
-    manifest = Path(__file__).resolve().parents[3] / "app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
-    for model_file in json.loads(manifest.read_text(encoding="utf-8"))["files"]:
-        path = haas / model_file["name"]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-    monkeypatch.setenv("MAC_AMBIENT_JEV_SILERO_MODEL", str(silero))
-    monkeypatch.setenv("HAAS_ASR_ONNX_MODEL_DIRECTORY", str(haas))
-    work = Path("work")
-    work.mkdir()
-    previous = {work / name: f"prior {name}" for name in (
-        "haas-asr.json", "haas-segments.json", "asr-evaluation.json", "haas-asr-current.json"
-    )}
-    previous[work / "summary.json"] = "prior summary"
-    for path, content in previous.items():
-        path.write_text(content, encoding="utf-8")
-    argv = [
-        "--full", "--full-audio", "fixture.wav", "--full-asr-reference", "reference.txt",
-        "--work-root", "work", "--threads", "2", "--json", "work/summary.json",
-    ]
-    return argv, previous
-
-
-def test_full_missing_input_preserves_outputs_and_runs_no_commands(full_cli_run, monkeypatch, capsys):
-    argv, previous = full_cli_run
-    monkeypatch.delenv("HAAS_ASR_ONNX_MODEL_DIRECTORY")
-    calls = []
-    monkeypatch.setattr(run_suite.shutil, "which", lambda _: "available")
-    monkeypatch.setattr(run_suite, "run_command", lambda name, *args: calls.append(name) or CheckResult(name, Status.PASS))
-
-    assert run_suite.main(argv) == 2
-    summary = json.loads(capsys.readouterr().out)
-    assert summary["overall"] == Status.SKIPPED_MISSING_DEPENDENCY.value
-    assert any(
-        check["status"] == Status.SKIPPED_MISSING_DEPENDENCY.value
-        and "HAAS_ASR_ONNX_MODEL_DIRECTORY" in check.get("detail", "")
-        for check in summary["checks"]
+def suite(tmp_path, monkeypatch, capsys):
+    tools = FakeTools()
+    monkeypatch.setattr(full_evaluation, "run_measured", tools.run)
+    monkeypatch.setattr(
+        full_evaluation, "executable_check", lambda name: CheckResult(name, Status.PASS)
     )
-    assert calls == []
-    assert all(path.read_text(encoding="utf-8") == content for path, content in previous.items())
+    monkeypatch.setattr(full_evaluation.sys, "platform", "linux")
+    return Suite(tmp_path, tools, capsys)
 
 
-def test_full_evaluation_failure_preserves_outputs(full_cli_run, monkeypatch, capsys):
-    argv, previous = full_cli_run
-    monkeypatch.setattr(run_suite.shutil, "which", lambda _: "available")
+def test_every_item_is_scored_but_an_unaccepted_run_is_not_a_pass(suite):
+    code, summary = suite.run()
 
-    def run_command(name, command, cwd):
-        if name == "haas-asr-runner":
-            Path(command[command.index("--output") + 1]).write_text("new segments")
-            Path(command[command.index("--artifact-output") + 1]).write_text("new artifact")
-            return CheckResult(name, Status.PASS)
-        if name == "asr-evaluator":
-            Path(command[command.index("--output") + 1]).write_text("partial evaluation")
-            return CheckResult(name, Status.FAIL, "evaluation failed")
-        return CheckResult(name, Status.PASS)
-
-    monkeypatch.setattr(run_suite, "run_command", run_command)
-    assert run_suite.main(argv) == 1
-    summary = json.loads(capsys.readouterr().out)
-    assert summary["overall"] == Status.FAIL.value
-    assert any(check["name"] == "asr-evaluator" and check["status"] == "FAIL" for check in summary["checks"])
-    assert all(path.read_bytes() == content.encode() for path, content in previous.items() if path.name != "summary.json")
-    assert set(Path("work").iterdir()) == set(previous)
+    assert (code, summary["overall"]) == (2, "SKIPPED_MISSING_DEPENDENCY")
+    assert set(summary["evaluation"]["items"]) == {"one", "two"}
+    assert summary["evaluation"]["total"]["cer"] == 0.1
+    assert summary["evaluation"]["total"]["rtf"] == 0.5
+    assert summary["evaluation"]["total"]["peak_memory_mib"] == 1
+    assert (suite.work / "results/record.json").is_file()
+    assert not suite.baselines.exists()
+    assert not (suite.work / "failure.json").exists()
 
 
-def artifact_payload():
-    return {
-        "schema_version": 2,
-        "engine": {
-            "name": "onnxruntime-haas-tdt",
-            "model": "Sanami/haas-ja-onnx/int8dyn",
-            "revision": MODEL_REVISION,
-            "backend": "onnxruntime",
-            "device": "cpu",
-            "package_versions": {"onnxruntime": "1.31.0"},
-            "inference_config": {
-                "language": "ja", "minimum_input_seconds": 0.02,
-                "maximum_input_seconds": 30.0, "decoding": "tdt-greedy",
-                "max_symbols_per_frame": 10, "intra_op_threads": 2,
-                "segmentation": "silero-final-transcript",
-            },
-        },
-        "segments": [{"start_ms": 0, "end_ms": 1_000, "text": "参照文", "language": "ja"}],
-        "runtime": {"audio_seconds": 1.0, "model_load_seconds": 5.0, "inference_seconds": 0.5, "rtf": 0.5},
+def test_promoted_baseline_passes_and_then_catches_a_regression(suite):
+    suite.run()
+    suite.promote()
+    assert suite.run()[0] == 0
+
+    suite.tools.edits = 11
+    code, summary = suite.run()
+
+    assert code == 1
+    assert "total: CER 0.1000 -> 0.1100" in summary["checks"][-1]["detail"]
+    record = json.loads((suite.work / "results/record.json").read_text())
+    assert record["items"]["one"]["metrics"]["edits"] == 11
+
+
+def test_comparison_with_another_engine_is_refused(suite):
+    suite.run()
+    suite.promote()
+    suite.tools.engine = {
+        **ENGINE, "inference_config": {**ENGINE["inference_config"], "intra_op_threads": 1},
     }
+    code, summary = suite.run()
+    assert code == 1
+    assert "Comparison refused: engine does not match" in summary["checks"][-1]["detail"]
 
 
-def write_baseline_inputs(tmp_path):
-    audio = tmp_path / "audio.wav"
-    audio.write_bytes(b"audio")
-    reference = tmp_path / "reference.txt"
-    reference.write_text("参照文\n", encoding="utf-8")
-    artifact = tmp_path / "haas-asr.json"
-    artifact.write_text(json.dumps(artifact_payload()), encoding="utf-8")
-    evaluation = tmp_path / "asr-evaluation.json"
-    evaluation.write_text(json.dumps({"cer": {"rate": 0.25}, "normalizer_version": "1"}))
-    return audio, reference, artifact, evaluation
+def test_every_missing_material_is_named_and_nothing_is_inferred(suite):
+    suite.run()
+    previous = (suite.work / "results/record.json").read_bytes()
+    suite.tools.commands.clear()
+    (suite.root / "one.wav").unlink()
+    (suite.root / "two.txt").write_text("changed", encoding="utf-8")
+
+    code, summary = suite.run()
+
+    assert (code, "evaluation" in summary) == (1, False)
+    assert [failure["item"] for failure in suite.failures()] == ["one", "two"]
+    assert "one.wav" in suite.failures()[0]["reason"]
+    assert suite.tools.commands == []
+    assert (suite.work / "results/record.json").read_bytes() == previous
 
 
-def test_asr_baseline_check_writes_valid_record(tmp_path):
-    audio, reference, artifact, evaluation = write_baseline_inputs(tmp_path)
-    output = tmp_path / "current.json"
-    result = run_suite.asr_baseline_check(
-        name="baseline", audio_path=audio, reference_path=reference,
-        artifact_path=artifact, evaluation_path=evaluation, output_path=output,
+@pytest.mark.parametrize("failing, stage, model, revision", [
+    ("fetch_haas_asr_model", "haas-asr", "Sanami/haas-ja-onnx", HAAS_COMMIT),
+    ("fetch_onnxruntime", "onnxruntime", "Microsoft.ML.OnnxRuntime", "1.31.0"),
+    ("TranscribeFile", "build", None, None),
+])
+def test_setup_failure_is_recorded_apart_from_results(suite, failing, stage, model, revision):
+    suite.tools.failing = failing
+    code, _ = suite.run()
+    assert code == 1
+    assert suite.failures() == [{
+        "stage": stage, "item": None, "model": model, "revision": revision,
+        "reason": "exit code 1: simulated failure",
+    }]
+    assert not (suite.work / "results").exists()
+
+
+def test_transcription_failure_names_the_item_and_a_later_success_clears_it(suite):
+    suite.tools.failing = "--artifact-output"
+    suite.run()
+    (failure,) = suite.failures()
+    assert (failure["stage"], failure["item"], failure["revision"]) == (
+        "transcribe", "one", HAAS_COMMIT
     )
-    assert result.status is Status.PASS
-    assert load_baseline(output).metrics["cer"] == 0.25
+    assert len(suite.tools.ran("--artifact-output")) == 1
+
+    suite.tools.failing = None
+    assert suite.run()[0] == 2
+    assert not (suite.work / "failure.json").exists()
 
 
-def test_asr_baseline_check_rejects_invalid_artifact(tmp_path):
-    audio, reference, artifact, evaluation = write_baseline_inputs(tmp_path)
-    artifact.write_text('{"schema_version": 1}')
-    output = tmp_path / "current.json"
-    output.write_text("stale")
-    result = run_suite.asr_baseline_check(
-        name="baseline", audio_path=audio, reference_path=reference,
-        artifact_path=artifact, evaluation_path=evaluation, output_path=output,
-    )
-    assert result.status is Status.FAIL
-    assert "schema_version" in (result.detail or "")
-    assert output.read_text() == "stale"
-
-
-def test_full_mode_requires_threads_and_rejects_smoke_options(full_cli_run, monkeypatch, capsys):
-    argv, _ = full_cli_run
-    argv.remove("--threads")
-    argv.remove("2")
-    monkeypatch.setattr(run_suite, "run_command", lambda *args: pytest.fail("ran command"))
-    result = run_suite.main(argv)
-    assert result == 2
-    summary = json.loads(capsys.readouterr().out)
-    assert summary["overall"] == Status.SKIPPED_MISSING_DEPENDENCY.value
-    assert any("--threads" in check.get("detail", "") for check in summary["checks"])
+@pytest.mark.parametrize("argv", [
+    ["--full", "--threads", "2"],
+    ["--full", "--evaluation-set", "x", "--work-root", "y", "--threads", "0"],
+    ["--smoke", "--threads", "2"],
+])
+def test_invalid_arguments_are_refused(argv):
     with pytest.raises(SystemExit) as exit_info:
-        run_suite.main(["--smoke", "--threads", "2"])
+        run_suite.main(argv)
     assert exit_info.value.code == 2
 
 
-def test_summary_fails_before_skip_and_reports_missing_dependencies():
-    summary = run_suite.summarize([
-        CheckResult("swift", Status.SKIPPED_MISSING_DEPENDENCY),
-        CheckResult("haas", Status.FAIL, "model missing"),
-    ])
-    assert summary.overall is Status.FAIL and summary.exit_code == 1
-    skipped = run_suite.summarize([CheckResult("swift", Status.SKIPPED_MISSING_DEPENDENCY)])
-    assert skipped.overall is Status.SKIPPED_MISSING_DEPENDENCY and skipped.exit_code == 2
+def test_failure_outranks_a_missing_dependency():
+    skipped = CheckResult("swift", Status.SKIPPED_MISSING_DEPENDENCY)
+    assert summarize([skipped]) == (Status.SKIPPED_MISSING_DEPENDENCY, 2)
+    assert summarize([skipped, CheckResult("haas", Status.FAIL)]) == (Status.FAIL, 1)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="ru_maxrss is in KiB only on Linux")
+def test_run_measured_reports_the_peak_of_its_own_process():
+    size = 200 * 2**20
+    large = full_evaluation.run_measured([sys.executable, "-c", f"print(len(b'x' * {size}))"])
+    small = full_evaluation.run_measured([sys.executable, "-c", "raise SystemExit(3)"])
+    assert (large.returncode, large.output) == (0, str(size))
+    assert size < large.peak_memory_bytes < size * 2
+    assert small.returncode == 3
+    assert small.peak_memory_bytes < size

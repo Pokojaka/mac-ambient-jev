@@ -1,0 +1,21 @@
+VOICEVOX 評価用音声 — 利用条件・クレジット・生成元
+
+対象ファイル: voicevox-ja-core-v1.wav
+
+クレジット
+VOICEVOX:ずんだもん
+
+このファイルは、VOICEVOX:ずんだもんの音声合成出力を収録した ASR 評価用の音声です。適用される規約、禁止される用途、権利の範囲は、同じ話者の音声に付けた次の注意書きと同じです。再配布する場合は、両方の注意書きを音声ファイルとともに保持してください。
+app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox.LICENSE.txt
+
+- VOICEVOX 利用規約: https://voicevox.hiroshiba.jp/term/
+- 音源利用規約: https://zunko.jp/con_ongen_kiyaku.html
+
+生成元・再現情報
+- 生成イメージ: voicevox/voicevox_engine@sha256:eb8c7f46a7d01217d1ff2b6f018261faedeceded3cc756b4fbbf371791ad6c90
+  タグ cpu-0.25.2 をこの digest に解決して、CPU linux/amd64 で使用。Engine `/version` は 0.25.2。
+- 話者・スタイル: ずんだもん／ノーマル（style id 3）。合成 query は engine の既定値。
+- 台本: tools/corpora/voicevox-ja-core-v1.json の全10発話を、1秒の無音でつないだもの。
+- 生成: tools/linux-audio/synthesize_script.py。各発話を ffmpeg で mono PCM16 16 kHz に変換してから連結。
+- 同じ設定で2回生成した出力はビット単位で一致。
+- SHA-256: 0f31be39f3ff8f81648cfe2ab77e1038eea779aa31c47d9199fd79076774e627

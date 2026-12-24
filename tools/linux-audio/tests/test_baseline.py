@@ -4,163 +4,113 @@ import json
 import pytest
 
 from common.baseline import (
-    build_asr_baseline_record,
-    compare_baseline,
-    load_baseline,
+    EvaluationRecord,
+    ItemMetrics,
+    ItemRecord,
+    load_record,
+    regressions,
 )
+from evaluation_helpers import ENGINE
 
 
-MODEL = "Sanami/haas-ja-onnx/int8dyn"
-REVISION = "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0"
-
-
-def cer(rate: float) -> dict:
-    return {
-        "rate": rate,
-        "substitutions": 1,
-        "deletions": 0,
-        "insertions": 0,
-        "required_reference_characters": 8,
-        "optional_reference_characters": 2,
-        "hypothesis_characters": 10,
-    }
-
-
-def write_json(path, payload):
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    return path
-
-
-def asr_inputs(tmp_path, *, cer_rate=0.0, threads=2):
-    audio = tmp_path / "audio.wav"
-    audio.write_bytes(b"audio")
-    reference = tmp_path / "reference.txt"
-    reference.write_text("今日は音声認識です。\n", encoding="utf-8")
-    artifact = {
-        "schema_version": 2,
-        "engine": {
-            "name": "onnxruntime-haas-tdt",
-            "model": MODEL,
-            "revision": REVISION,
-            "backend": "onnxruntime",
-            "device": "cpu",
-            "package_versions": {"onnxruntime": "1.31.0"},
-            "inference_config": {
-                "language": "ja",
-                "minimum_input_seconds": 0.02,
-                "maximum_input_seconds": 30.0,
-                "decoding": "tdt-greedy",
-                "max_symbols_per_frame": 10,
-                "intra_op_threads": threads,
-                "segmentation": "silero-final-transcript",
-            },
-        },
-        "segments": [{
-            "start_ms": 0,
-            "end_ms": 10_000,
-            "text": "今日は音声認識です",
-            "language": "ja",
-        }],
-        "runtime": {
-            "audio_seconds": 10.0,
-            "model_load_seconds": 20.0,
-            "inference_seconds": 2.0,
-            "rtf": 0.2,
-        },
-    }
-    return {
-        "artifact_path": write_json(tmp_path / "haas-asr.json", artifact),
-        "evaluation_path": write_json(
-            tmp_path / "asr-evaluation.json",
-            {"cer": cer(cer_rate), "normalizer_version": "1"},
+def item(*, edits=10, required=1_000, peak=1_000_000, audio="a" * 64):
+    return ItemRecord(
+        {"audio": audio, "reference": "b" * 64},
+        ItemMetrics(
+            edits=edits, required_characters=required, audio_seconds=10.0,
+            model_load_seconds=2.0, inference_seconds=1.0, peak_memory_bytes=peak,
         ),
-        "audio_path": audio,
-        "reference_path": reference,
+    )
+
+
+def record(**overrides):
+    fields = {
+        "evaluation_set": "set", "platform": "linux-x86_64", "engine": ENGINE,
+        "normalizer_version": "1", "items": {"short": item(required=100, edits=1), "long": item()},
     }
+    return EvaluationRecord(**{**fields, **overrides})
 
 
-def asr_record(tmp_path, **kwargs):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    return build_asr_baseline_record(**asr_inputs(tmp_path, **kwargs))
+def test_record_round_trip(tmp_path):
+    record().write(tmp_path / "record.json")
+    assert load_record(tmp_path / "record.json") == record()
 
 
-def test_asr_baseline_records_engine_conditions_and_metrics(tmp_path):
-    record = asr_record(tmp_path)
-
-    assert record.engine["name"] == "onnxruntime-haas-tdt"
-    assert record.engine["inference_config"]["intra_op_threads"] == 2
-    assert record.conditions == {"normalizer_version": "1"}
-    assert record.metrics == {"cer": 0.0, "rtf": 0.2, "model_load_seconds": 20.0}
-    assert set(record.corpus) == {"audio", "reference"}
-
-
-def test_baseline_round_trip(tmp_path):
-    record = asr_record(tmp_path)
-    path = tmp_path / "baseline.json"
-    record.write(path)
-    assert load_baseline(path) == record
+def test_total_weights_cer_by_characters_and_takes_the_largest_peak():
+    total = record(items={
+        "short": item(edits=5, required=10, peak=7), "long": item(edits=0, required=90, peak=9),
+    }).total
+    assert total.cer == pytest.approx(0.05)
+    assert total.rtf == pytest.approx(0.1)
+    assert total.peak_memory_bytes == 9
 
 
-def test_load_baseline_rejects_missing_conditions(tmp_path):
-    record = asr_record(tmp_path)
-    payload = dataclasses.asdict(record)
-    del payload["conditions"]
-    path = write_json(tmp_path / "bad.json", payload)
-
-    with pytest.raises(ValueError, match="baseline keys"):
-        load_baseline(path)
+def test_identical_record_has_no_regression():
+    assert regressions(record(), record()) == []
 
 
-def test_asr_baseline_requires_normalizer_version(tmp_path):
-    inputs = asr_inputs(tmp_path)
-    evaluation = json.loads(inputs["evaluation_path"].read_text())
-    del evaluation["normalizer_version"]
-    write_json(inputs["evaluation_path"], evaluation)
-
-    with pytest.raises(ValueError, match="normalizer_version"):
-        build_asr_baseline_record(**inputs)
+def test_small_changes_and_improvements_are_accepted():
+    current = record(items={
+        "short": item(required=100, edits=2), "long": item(edits=9, peak=1_050_000),
+    })
+    assert regressions(record(), current) == []
 
 
-def test_compare_reports_metric_delta(tmp_path):
-    result = compare_baseline(
-        asr_record(tmp_path / "a", cer_rate=0.10),
-        asr_record(tmp_path / "b", cer_rate=0.12),
-    )
-    assert result["cer"]["baseline"] == 0.10
-    assert result["cer"]["current"] == 0.12
-    assert result["cer"]["delta"] == pytest.approx(0.02)
+def test_total_cer_regression_is_reported():
+    current = record(items={"short": item(required=100, edits=1), "long": item(edits=17)})
+    (found,) = regressions(record(), current)
+    assert found.startswith("total: CER")
 
 
-def test_compare_rejects_different_inference_config(tmp_path):
-    with pytest.raises(ValueError, match="engine"):
-        compare_baseline(
-            asr_record(tmp_path / "a"),
-            asr_record(tmp_path / "b", threads=1),
+def test_one_bad_item_is_reported_even_when_the_total_hides_it():
+    current = record(items={"short": item(required=100, edits=5), "long": item(edits=6)})
+    (found,) = regressions(record(), current)
+    assert found.startswith("short: CER")
+
+
+def test_peak_memory_regression_is_reported():
+    current = record(items={"short": item(required=100, edits=1), "long": item(peak=1_200_000)})
+    (found,) = regressions(record(), current)
+    assert "peak memory" in found
+
+
+def test_slower_run_is_not_a_regression():
+    slow = {
+        name: dataclasses.replace(
+            value, metrics=dataclasses.replace(value.metrics, inference_seconds=9.0)
         )
+        for name, value in record().items.items()
+    }
+    assert regressions(record(), record(items=slow)) == []
 
 
-def test_compare_rejects_different_normalizer_version(tmp_path):
-    baseline = asr_record(tmp_path)
-    current = dataclasses.replace(
-        baseline,
-        conditions={**baseline.conditions, "normalizer_version": "2"},
-    )
-
-    with pytest.raises(ValueError, match="conditions"):
-        compare_baseline(baseline, current)
-
-
-def test_record_with_missing_metric_is_invalid(tmp_path):
-    baseline = asr_record(tmp_path)
-    metrics = dict(baseline.metrics)
-    del metrics["model_load_seconds"]
-
-    with pytest.raises(ValueError, match="metrics must be exactly"):
-        dataclasses.replace(baseline, metrics=metrics).validate()
+@pytest.mark.parametrize("overrides, name", [
+    ({"engine": {**ENGINE, "revision": "other"}}, "engine"),
+    ({"platform": "linux-aarch64"}, "platform"),
+    ({"normalizer_version": "2"}, "normalizer_version"),
+    ({"items": {"short": item(required=100, edits=1)}}, "corpus"),
+    ({"items": {"short": item(required=100, edits=1), "long": item(audio="c" * 64)}}, "corpus"),
+])
+def test_different_conditions_are_refused(overrides, name):
+    with pytest.raises(ValueError, match=f"{name} does not match"):
+        regressions(record(), record(**overrides))
 
 
-@pytest.mark.parametrize("version", [2.0, True])
-def test_record_rejects_non_int_schema_version(tmp_path, version):
-    record = dataclasses.replace(asr_record(tmp_path), schema_version=version)
-    with pytest.raises(ValueError, match="schema_version"):
-        record.validate()
+@pytest.mark.parametrize("change", [
+    {"schema_version": 2}, {"schema_version": 3.0}, {"extra": 1}, {"items": {}},
+])
+def test_invalid_record_files_are_refused(tmp_path, change):
+    path = tmp_path / "record.json"
+    record().write(path)
+    path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
+    with pytest.raises(ValueError):
+        load_record(path)
+
+
+@pytest.mark.parametrize("change", [
+    {"edits": -1}, {"required_characters": 0}, {"audio_seconds": 0},
+    {"inference_seconds": float("nan")}, {"peak_memory_bytes": 1.5},
+])
+def test_invalid_metrics_are_refused(change):
+    with pytest.raises(ValueError, match="metric"):
+        dataclasses.replace(item().metrics, **change)
