@@ -750,7 +750,10 @@ python -B scripts/run_swift_tests.py --package-path app/MacAmbientJev --event-st
 
 ARM64 の Windows 11 では、管理者の PowerShell で [setup-winvm.ps1](../scripts/setup-winvm.ps1) を 1 回実行すると、
 Visual Studio 2022 Build Tools（MSVC と Windows SDK 26100）、Swift 6.2、Python 3.12 を入れ、
-symlink の作成に必要な開発者モードを有効にします。実行後はサインインし直してから検証します。
+symlink の作成に必要な開発者モードを有効にします。3 つの installer は URL の版と SHA-256 を script 内で固定し、
+download したファイルの SHA-256 が一致しなければ起動せずに失敗します。Build Tools は
+[Visual Studio 2022 Release History](https://learn.microsoft.com/en-us/visualstudio/releases/2022/release-history#fixed-version-bootstrappers)
+の Fixed version bootstrappers にある URL を使います。版を上げるときは、同じ表の URL と、取得したファイルの SHA-256 を一緒に書き換えます。実行後はサインインし直してから検証します。
 
 Core の FLAC テストは codec の round-trip と破損データの拒否を検証します。参照用 `flac` CLI との比較は `PATH` から実行ファイルを解決できる場合だけ実行し、見つからない場合は Swift Testing の `enabled` trait で無効になります。`flac` はテスト専用で、実行時依存ではありません。詳細は [RecordingFLACEncoderTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevCoreTests/RecordingFLACEncoderTests.swift) と [FLACTimelineReaderTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevCoreTests/FLACTimelineReaderTests.swift) を参照してください。
 
