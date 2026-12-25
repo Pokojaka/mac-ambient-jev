@@ -243,6 +243,34 @@ func durableWriteFailureProcessesHealthyPrefix() async throws {
 }
 
 @MainActor
+@Test("a stop that saves the recording but fails to release the system audio tap warns", .timeLimit(.minutes(10)))
+func releaseFailureAfterASavedRecordingIsAWarning() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let engine = FakeAppCaptureEngine()
+    engine.stopResult = AudioCaptureStopResult(
+        checkpoint: testCheckpoint(), didOverflow: false, dropoutCount: 0, gapCount: 0,
+        totalGapFrames: 0, sleepAssertionHeld: true,
+        writerFailure: nil, systemAudioReleaseFailure: "tap release failed"
+    )
+    let state = AppState(
+        paths: paths, captureEngine: engine, microphoneAccess: { true }, pausesProcessing: true,
+        userDefaults: defaults, engines: productionEngines(paths: paths), modelProvisioning: ReadyModelProvisioning(),
+        makeLiveVADSession: idleLiveVADFactory(), thermalMonitor: TestThermalMonitor(.nominal),
+        liveTranscriptionSleep: { try await Task.sleep(for: $0) }
+    )
+    await state.startRecording()
+    try #require(state.recordingPhase == .recording)
+
+    await state.stopRecording()
+
+    #expect(state.statusText == "録音は保存しましたが、tap release failed")
+    #expect(state.statusTone == .warning)
+}
+
+@MainActor
 @Test("automatic capture failure and normal stop finish VAD with the stopped checkpoint", .timeLimit(.minutes(10)))
 func automaticFailureProcessesLikeNormalStop() async throws {
     let (root, paths) = temporaryRecordingPaths()

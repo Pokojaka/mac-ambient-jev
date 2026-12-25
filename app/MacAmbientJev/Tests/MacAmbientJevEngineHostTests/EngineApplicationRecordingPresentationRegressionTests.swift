@@ -243,4 +243,29 @@ struct SavedFinishToneCase: Sendable, CustomTestStringConvertible {
         #expect(finishedPresentation.recordingStatusText == finishCase.expectedText, Comment(rawValue: finishCase.name))
         #expect(finishedPresentation.recordingTone == finishCase.expectedTone, Comment(rawValue: finishCase.name))
     }
+
+    @Test func stoppingWithOnlyAReleaseFailureWarnsThatTheRecordingWasSaved() async throws {
+        let harness = try makeHarness()
+        defer { removeRoot(harness.root) }
+        harness.start()
+        try await harness.hello()
+        try await harness.replaceSettings(engineTestSettings(), expectedRevision: nil)
+        await harness.awaitModels()
+        guard case let .recordingStart(started) = try await harness.call(
+            "recording.start", payload: "{\"source\":\"microphone\",\"device\":{\"kind\":\"default\"}}"
+        ) else {
+            Issue.record("recording.start did not return a recording")
+            return
+        }
+        let session = try #require(harness.capture.session)
+        try await session.appendSpeech(seconds: 1)
+        session.releaseFailure = "オーディオタップの解放に失敗しました"
+
+        try await harness.call("recording.stop", payload: "{\"session_id\":\"\(started.sessionID)\"}")
+
+        let presentation = try await harness.state().presentation
+        #expect(presentation.recordingStatusText == "録音は保存しましたが、オーディオタップの解放に失敗しました")
+        #expect(presentation.recordingTone == .warning)
+        #expect(try await harness.shutdown() == .shutdownRequested)
+    }
 }
