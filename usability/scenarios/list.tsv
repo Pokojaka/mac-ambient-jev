@@ -1,0 +1,71 @@
+sh	python3 usability/audio.py usability/speech.wav "$HOME/Desktop"
+wait	4
+click	音声ファイルを読み込む	AXButton
+wait	3
+clickxy	200	254
+wait	2
+click	short.wav
+wait	2
+click	読み込む	AXButton
+wait	3
+click	音声ファイルを読み込む	AXButton
+wait	3
+click	long.wav
+wait	2
+click	読み込む	AXButton
+wait	3
+click	音声ファイルを読み込む	AXButton
+wait	3
+click	silent.wav
+wait	2
+click	読み込む	AXButton
+wait	3
+shot	a01-imported
+click	保存済み録音	AXButton
+wait	2
+shot	a02-nothing-selected
+click	long.wav
+wait	1
+shot	a03-waiting-for-models
+key	cmd+43
+wait	2
+click	モデルを取得	AXButton
+wait	1
+key	cmd+13
+waitfor	残りを処理中	400
+wait	6
+shot	a04-processing
+wait	12
+shot	a05-processing-later
+waitfor	処理完了	500
+wait	2
+shot	a06-finished-while-open
+click	short.wav
+wait	1
+shot	a07-short
+click	long.wav
+wait	1
+shot	a08-long-top
+scroll	700	450	-1500
+wait	1
+shot	a09-long-scrolled
+click	short.wav
+wait	1
+shot	a10-short-after-scroll
+click	silent.wav
+wait	1
+shot	a11-no-speech
+sh	bash usability/damage.sh
+click	更新	AXButton
+wait	2
+click	short.wav
+wait	1
+shot	a12-broken-transcript
+click	silent.wav
+wait	1
+shot	a13-missing-audio
+click	long.wav
+wait	1
+key	cmd+13
+wait	1
+shot	a14-main-window

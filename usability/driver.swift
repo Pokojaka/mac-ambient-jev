@@ -113,6 +113,10 @@ for line in script.split(separator: "\n") where !line.hasPrefix("#") {
         if fields[0] == "click" { click(point) } else { post(.mouseMoved, CGPoint(x: point.x - 3, y: point.y)); post(.mouseMoved, point) }
         usleep(700_000)
     case "clickxy": click(CGPoint(x: Double(argument)!, y: Double(fields[2])!)); usleep(700_000)
+    case "scroll":
+        post(.mouseMoved, CGPoint(x: Double(argument)!, y: Double(fields[2])!))
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(fields[3])!, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
+        usleep(700_000)
     case "key":
         let parts = argument.split(separator: "+")
         var flags: CGEventFlags = []

@@ -1,0 +1,41 @@
+sh	python3 usability/audio.py usability/speech.wav "$HOME/Desktop"
+wait	4
+click	音声ファイルを読み込む	AXButton
+wait	3
+clickxy	200	254
+wait	2
+click	longer.wav
+wait	2
+click	読み込む	AXButton
+wait	3
+key	cmd+43
+wait	2
+click	モデルを取得	AXButton
+wait	1
+key	cmd+13
+waitfor	残りを処理中	400
+wait	5
+click	保存済み録音	AXButton
+wait	1
+shot	q01-processing
+key	cmd+12
+wait	1
+shot	q02-confirm
+click	終了	AXButton
+wait	0.3
+shot	q03-quitting
+wait	8
+sh	open run/MacAmbientJev.app
+wait	2
+front
+click	保存済み録音	AXButton
+wait	1
+shot	q04-relaunched
+wait	4
+shot	q05
+wait	5
+shot	q06
+wait	8
+shot	q07
+wait	10
+shot	q08

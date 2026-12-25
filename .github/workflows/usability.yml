@@ -15,20 +15,23 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [main, fixes, saved-view]
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.variant == 'main' && 'main' || format('claude/blissful-bell-ynxn3o-{0}', matrix.variant) }}
+          path: src
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Restore the built app
-        id: app
-        uses: actions/cache@v4
-        with:
-          path: usability-app.tar
-          key: usability-app-${{ hashFiles('app/**', 'scripts/build_app.sh', 'scripts/app_info_plist.sh') }}
       - name: Build the app
-        if: steps.app.outputs.cache-hit != 'true'
+        working-directory: src
         run: |
+          git log -1 --format=%H
           WORK="$RUNNER_TEMP/signing"
           KEYCHAIN="$WORK/signing.keychain-db"
           mkdir -p "$WORK"
@@ -47,34 +50,34 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           bash scripts/build_app.sh
-          tar -cf usability-app.tar -C .build MacAmbientJev.app
+          tar -cf ../usability-app.tar -C .build MacAmbientJev.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.variant }}
+          path: usability-app.tar
+          retention-days: 2
   capture:
     needs: build
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        scenario: [second, finder]
+        include:
+          - {variant: main, scenario: list}
+          - {variant: saved-view, scenario: list}
+          - {variant: main, scenario: quit}
+          - {variant: fixes, scenario: quit}
     steps:
       - uses: actions/checkout@v5
-      - name: Restore the built app
-        uses: actions/cache/restore@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: usability-app.tar
-          fail-on-cache-miss: true
-          key: usability-app-${{ hashFiles('app/**', 'scripts/build_app.sh', 'scripts/app_info_plist.sh') }}
+          name: app-${{ matrix.variant }}
       - name: Make room for a recording
         run: |
           df -h /
           rm -rf /Users/runner/Library/Android/sdk
           df -h /
-      - name: Install a loopback microphone
-        run: |
-          brew install --quiet blackhole-2ch switchaudio-osx
-          sudo killall coreaudiod; sleep 4
-          SwitchAudioSource -a
-          SwitchAudioSource -t input -s "BlackHole 2ch"
       - name: Use a Japanese system
         run: |
           defaults write -g AppleLanguages -array ja-JP
@@ -87,13 +90,31 @@ jobs:
           tar -xf usability-app.tar -C run
           swiftc -O usability/driver.swift -o run/driver
           open run/MacAmbientJev.app
-          run/driver out usability/scenarios/${{ matrix.scenario }}.tsv 2>&1 | tee out/driver-${{ matrix.scenario }}.log
-      - name: Collect crash reports
-        if: always()
-        run: cp "$HOME"/Library/Logs/DiagnosticReports/MacAmbientJev* out/ 2>/dev/null || true
+          run/driver out usability/scenarios/${{ matrix.scenario }}.tsv 2>&1 | tee out/driver.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capture-${{ matrix.scenario }}
+          name: capture-${{ matrix.scenario }}-${{ matrix.variant }}
           path: out
           retention-days: 7
+  defects-before:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: claude/blissful-bell-ynxn3o-fixes
+          path: src
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Put the three defects back under the new tests
+        run: python3 usability/restore_defects.py src
+      - name: Run the new tests, which must fail
+        working-directory: src
+        run: |
+          python3 -B scripts/fetch_onnxruntime.py
+          export MAC_AMBIENT_JEV_SILERO_MODEL="$(python3 -B scripts/fetch_silero_vad.py)"
+          swift build --build-tests --package-path app/MacAmbientJev 2>&1 | tail -5
+          swift test --skip-build --package-path app/MacAmbientJev --filter 'releaseFailureAfterASavedRecordingIsAWarning|quitInterruptionIsNotReportedAsHeat|heatHoldIsReportedAsHeat' 2>&1 | tail -40
