@@ -112,6 +112,11 @@ for line in script.split(separator: "\n") where !line.hasPrefix("#") {
         let point = CGPoint(x: box.midX, y: box.midY)
         if fields[0] == "click" { click(point) } else { post(.mouseMoved, CGPoint(x: point.x - 3, y: point.y)); post(.mouseMoved, point) }
         usleep(700_000)
+    case "resize":
+        var extent = CGSize(width: Double(argument)!, height: Double(fields[2])!)
+        guard let window = nodes(processName, includeMenuBar: false).first(where: { $0.role == "AXWindow" }) else { log("  NOT FOUND"); missed += 1; continue }
+        AXUIElementSetAttributeValue(window.element, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &extent)!)
+        usleep(900_000)
     case "clickxy": click(CGPoint(x: Double(argument)!, y: Double(fields[2])!)); usleep(700_000)
     case "scroll":
         post(.mouseMoved, CGPoint(x: Double(argument)!, y: Double(fields[2])!))
