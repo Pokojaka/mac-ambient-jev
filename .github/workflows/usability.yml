@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  capture:
+  build:
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -48,32 +48,47 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           bash scripts/build_app.sh
           tar -cf usability-app.tar -C .build MacAmbientJev.app
-      - name: Describe the machine
+  capture:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [record, import, explore, deny]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore the built app
+        uses: actions/cache/restore@v4
+        with:
+          path: usability-app.tar
+          fail-on-cache-miss: true
+          key: usability-app-${{ hashFiles('app/**', 'scripts/build_app.sh', 'scripts/app_info_plist.sh') }}
+      - name: Install a loopback microphone
         run: |
-          sw_vers; csrutil status || true; sysctl -n hw.memsize hw.ncpu
-          system_profiler SPAudioDataType SPDisplaysDataType || true
-          DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-          sqlite3 "$DB" 'select service,client,auth_value from access' || true
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" 'select service,client,auth_value from access' || true
+          brew install --quiet blackhole-2ch switchaudio-osx
+          sudo killall coreaudiod; sleep 4
+          SwitchAudioSource -a
+          SwitchAudioSource -t input -s "BlackHole 2ch"
       - name: Use a Japanese system
         run: |
           defaults write -g AppleLanguages -array ja-JP
           defaults write -g AppleLocale ja_JP
           sudo systemsetup -settimezone Asia/Tokyo || true
-          killall Dock Finder SystemUIServer ControlCenter UserNotificationCenter || true
+          killall Dock Finder SystemUIServer ControlCenter UserNotificationCenter tccd || true
       - name: Drive the app
         run: |
           mkdir -p out run
           tar -xf usability-app.tar -C run
           swiftc -O usability/driver.swift -o run/driver
           open run/MacAmbientJev.app
-          run/driver out usability/steps.tsv 2>&1 | tee out/driver.log
+          run/driver out usability/scenarios/${{ matrix.scenario }}.tsv 2>&1 | tee out/driver-${{ matrix.scenario }}.log
       - name: Collect crash reports
         if: always()
         run: cp "$HOME"/Library/Logs/DiagnosticReports/MacAmbientJev* out/ 2>/dev/null || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capture
+          name: capture-${{ matrix.scenario }}
           path: out
           retention-days: 7

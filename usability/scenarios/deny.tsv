@@ -1,0 +1,27 @@
+wait	4
+click	録音を開始
+wait	3
+app	UserNotificationCenter
+click	許可しない	AXButton
+app	Mac Ambient Jev
+wait	2
+shot	d01-denied
+click	録音を開始
+wait	3
+shot	d02-denied-again
+click	システム音声
+wait	1
+shot	d03-system-audio
+click	録音を開始
+wait	4
+shot	d04-system-audio-start
+app	UserNotificationCenter
+shot	d05-system-audio-dialog
+click	許可	AXButton
+app	Mac Ambient Jev
+sh	(SwitchAudioSource -t output -s "BlackHole 2ch"; for i in 1 2 3; do afplay usability/speech.wav; done) >/dev/null 2>&1 &
+wait	40
+shot	d06-system-audio-recording
+click	録音を停止
+wait	3
+shot	d07-system-audio-stopped

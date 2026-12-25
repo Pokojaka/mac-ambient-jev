@@ -1,0 +1,37 @@
+wait	4
+click	録音を開始
+wait	3
+shot	a01-after-record
+app	UserNotificationCenter
+shot	a02-permission-dialog
+click	許可	AXButton
+app	Mac Ambient Jev
+wait	2
+shot	a03-allowed
+sh	(SwitchAudioSource -t output -s "BlackHole 2ch"; for i in 1 2 3; do afplay usability/speech.wav; done) >/dev/null 2>&1 &
+wait	15
+shot	a04-recording-15s
+wait	30
+shot	a05-recording-45s
+wait	45
+shot	a06-recording-90s
+wait	60
+shot	a07-recording-150s
+click	録音を停止
+wait	1
+shot	a08-stopped
+wait	40
+shot	a09-stopped-40s
+wait	80
+shot	a10-finished
+click	の行の発話文の判定状態	AXButton
+shot	a11-click-time
+key	53
+click	保存済み録音	AXButton
+wait	2
+shot	a12-saved
+clickxy	250	200
+shot	a13-saved-selected
+click	書き出す
+wait	3
+shot	a14-export

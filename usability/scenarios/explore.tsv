@@ -1,0 +1,32 @@
+wait	4
+hover	保存済み録音
+wait	2
+shot	c01-hover-saved
+hover	録音を開始
+wait	2
+shot	c02-hover-record
+hover	設定
+wait	2
+shot	c03-hover-settings
+click	保存済み録音	AXButton
+wait	2
+shot	c04-saved-empty
+key	cmd+13
+click	設定	AXButton
+wait	2
+shot	c05-settings
+key	121
+wait	1
+shot	c06-settings-pagedown
+click	モデルを取得	AXButton
+wait	3
+shot	c07-get-models
+click	診断
+wait	1
+shot	c08-diagnostics
+key	cmd+13
+wait	1
+shot	c09-main-while-downloading
+click	ヘルプ	AXMenuBarItem
+shot	c10-help-menu
+key	53

@@ -1,0 +1,28 @@
+sh	cp usability/speech.wav "$HOME/Desktop/lecture.wav"
+wait	4
+hover	音声ファイルを読み込む
+wait	2
+shot	b01-hover-import
+click	音声ファイルを読み込む
+wait	3
+shot	b02-open-panel
+key	cmd+shift+5
+wait	2
+type	/Users/runner/Desktop/lecture.wav
+wait	1
+shot	b03-goto
+key	36
+wait	2
+shot	b04-chosen
+key	36
+wait	2
+shot	b05-imported
+wait	45
+shot	b06-45s
+wait	90
+shot	b07-135s
+wait	60
+shot	b08-195s
+click	保存済み録音	AXButton
+wait	2
+shot	b09-saved
