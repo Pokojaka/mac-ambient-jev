@@ -362,6 +362,8 @@ private struct SavedSessionsWindow: View {
             isMaintainingStorage: appState.processingQueue.isMaintainingStorage,
             queuedSessionIDs: appState.queuedProcessingSessionIDs,
             modelHeldSessionIDs: Set(appState.processingQueue.modelHeld.map(\.sessionID)),
+            thermalHeldSessionIDs: appState.thermalHeldSessionIDs,
+            processingSessionID: appState.processingQueue.currentSessionID,
             modelWaitingText: appState.modelPreparation.waitingText,
             sessionExports: appState.sessionExports,
             exportProbeFailures: appState.exportProbeFailures,

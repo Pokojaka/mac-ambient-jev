@@ -401,6 +401,16 @@ private struct OneSegmentVAD: SessionVADSegmenter {
     }
 }
 
+private struct TwoSegmentVAD: SessionVADSegmenter {
+    let provenance = RunProvenance(engine: "two-segment-vad", model: nil, version: "test", configuration: [:])
+    func segment(reader: any TimelineAudioReading, runID: String) async throws -> [SegmentReference] {
+        [
+            SegmentReference(segmentationRunID: runID, segmentID: "seg_0", speechRanges: [0..<8_000]),
+            SegmentReference(segmentationRunID: runID, segmentID: "seg_1", speechRanges: [8_000..<16_000]),
+        ]
+    }
+}
+
 private struct GatedModelProvisioning: ModelProvisioning {
     let gate: QuitGate
     func byteCount(_ model: MacModel) -> Int64 { 1 }
@@ -561,4 +571,88 @@ func quitStoppingRefusesModelPreparationRetry() async throws {
     #expect(state.modelPhase == .idle)
     #expect(state.processingStatusText == "終了処理中のためモデルの取得を開始できません")
     await state.awaitModelPreparation()
+}
+
+@MainActor
+private func listedStatus(_ sessionID: UUID, in state: AppState) throws -> String {
+    let session = try #require(state.readableSavedSession(sessionID))
+    return SavedSessionsView(
+        sessions: state.savedSessions, selectedSessionURL: nil,
+        isRecordingOrImporting: false, isStoppingForQuit: state.isStoppingForQuit, isMaintainingStorage: false,
+        queuedSessionIDs: state.queuedProcessingSessionIDs, modelHeldSessionIDs: [],
+        thermalHeldSessionIDs: state.thermalHeldSessionIDs, processingSessionID: state.processingQueue.currentSessionID,
+        modelWaitingText: "", sessionExports: [:], exportProbeFailures: [:], hasExportDestination: false,
+        onRefresh: {}, onSelect: { _ in }, onReprocess: { _ in }, onExport: { _ in },
+        onRevealExport: { _ in }, onRevealSessionFolder: { _ in }
+    ).statusText(session)
+}
+
+@MainActor
+@Test("processing interrupted by a quit is not reported as heat, and reads as running once the next launch resumes it", .timeLimit(.minutes(10)))
+func quitInterruptionIsNotReportedAsHeat() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let firstGate = QuitGate()
+    await firstGate.arm()
+    let first = gatedState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults, asrGate: firstGate)
+    await first.startupMaintenanceTask?.value
+    first.prepareModels()
+    await first.awaitModelPreparation()
+    let sessionID = try pendingImportedSession(paths: paths, root: root)
+    first.enqueueProcessing(.process(sessionID: sessionID, metadataPolicy: .reject))
+    await firstGate.waitUntilSuspended()
+    let quit = await startQuitStopping(first)
+    await firstGate.release()
+    try await quit.value
+
+    #expect(first.processingStatusText == "文字起こし処理を一時停止しています")
+    #expect(first.readableSavedSession(sessionID)?.processingStatus == .paused)
+    #expect(try listedStatus(sessionID, in: first) == "一時停止中")
+
+    let secondGate = QuitGate()
+    await secondGate.arm()
+    let second = gatedState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults, asrGate: secondGate)
+    await second.startupMaintenanceTask?.value
+    second.refreshSavedSessions()
+    #expect(try listedStatus(sessionID, in: second) == "一時停止中")
+    second.prepareModels()
+    await secondGate.waitUntilSuspended()
+    #expect(try listedStatus(sessionID, in: second) == "処理中")
+
+    await secondGate.release()
+    await second.processingCoordinator.waitUntilIdle()
+    #expect(second.processingQueue.summaries.isEmpty)
+}
+
+@MainActor
+@Test("processing held for heat is reported as heat", .timeLimit(.minutes(10)))
+func heatHoldIsReportedAsHeat() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let asrGate = QuitGate()
+    await asrGate.arm()
+    let thermalMonitor = TestThermalMonitor(.nominal)
+    let state = AppState(
+        paths: paths, captureEngine: FakeAppCaptureEngine(), microphoneAccess: { true }, pausesProcessing: false,
+        userDefaults: defaults, engines: SessionProcessingEngines(asr: GatedASR(gate: asrGate), sessionVAD: TwoSegmentVAD()),
+        modelProvisioning: ReadyModelProvisioning(), makeLiveVADSession: idleLiveVADFactory(),
+        thermalMonitor: thermalMonitor, liveTranscriptionSleep: { try await Task.sleep(for: $0) }
+    )
+    await state.startupMaintenanceTask?.value
+    state.prepareModels()
+    await state.awaitModelPreparation()
+    let sessionID = try pendingImportedSession(paths: paths, root: root)
+    state.enqueueProcessing(.process(sessionID: sessionID, metadataPolicy: .reject))
+    await asrGate.waitUntilSuspended()
+    thermalMonitor.pressure = .critical
+    await asrGate.release()
+    await state.processingCoordinator.waitUntilIdle()
+
+    #expect(state.readableSavedSession(sessionID)?.processingStatus == .paused)
+    #expect(state.processingStatusText == UserFacingStatus.processingPausedForHeat.text)
+    #expect(try listedStatus(sessionID, in: state) == "一時停止中（発熱）")
 }

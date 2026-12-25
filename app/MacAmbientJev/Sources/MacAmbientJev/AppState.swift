@@ -296,6 +296,10 @@ final class AppState: ObservableObject {
         return activities
     }
 
+    var thermalHeldSessionIDs: Set<UUID> {
+        Set(processingQueue.held.filter { $0.holdReason == .inference(.thermal) }.map(\.sessionID))
+    }
+
     var queuedProcessingSessionIDs: Set<UUID> {
         processingQueue.sessionIDs.union(liveCoordinator.processingWorkerSessionIDs)
     }

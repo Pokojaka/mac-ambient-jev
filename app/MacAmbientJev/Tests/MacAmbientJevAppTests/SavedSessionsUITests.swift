@@ -365,6 +365,7 @@ private func helpView(
         sessions: [.readable(session)], selectedSessionURL: session.sessionURL,
         isRecordingOrImporting: false, isStoppingForQuit: isStoppingForQuit,
         isMaintainingStorage: isMaintainingStorage, queuedSessionIDs: heldIDs, modelHeldSessionIDs: heldIDs,
+        thermalHeldSessionIDs: [], processingSessionID: nil,
         modelWaitingText: modelPreparation.waitingText, sessionExports: [:], exportProbeFailures: [:], hasExportDestination: true,
         onRefresh: {}, onSelect: { _ in }, onReprocess: { _ in }, onExport: { _ in },
         onRevealExport: { _ in }, onRevealSessionFolder: { _ in }

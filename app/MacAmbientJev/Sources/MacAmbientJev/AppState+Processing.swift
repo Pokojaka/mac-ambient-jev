@@ -341,9 +341,14 @@ extension AppState: SessionProcessingEffects, SessionRecoveryEffects {
         case .held(let item):
             clearProcessingSession(item.sessionID)
             processingState = .backlogged
-            processingStatusText = UserFacingStatus.processingPausedForHeat.text
+            let text = if case .inference(let reason) = item.holdReason {
+                reason.processingExplanation
+            } else {
+                "文字起こし処理を一時停止しています"
+            }
+            processingStatusText = text
             if displayedSessionID == item.sessionID {
-                transcriptViewModel.setStatus(UserFacingStatus.processingPausedForHeat.text)
+                transcriptViewModel.setStatus(text)
             }
         case .heldForModels(let item):
             clearProcessingSession(item.sessionID)

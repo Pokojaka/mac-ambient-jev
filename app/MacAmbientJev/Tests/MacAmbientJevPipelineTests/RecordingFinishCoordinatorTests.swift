@@ -562,11 +562,12 @@ func captureStopFailureCleansUpAndReleasesIdleResourcesWithConditionalRefresh() 
 
 @MainActor
 @Test
-func savedReleaseFailureIsDeduplicatedAndRefreshDependsOnIncomingFailure() async throws {
+func savedReleaseFailureJoinsOnlyAnIncomingFailureAndRefreshDependsOnIt() async throws {
     let checkpoint = makeCheckpoint(96_000)
-    let cases: [(String?, String, String, Int)] = [
+    let cases: [(String?, String, String?, Int)] = [
         ("tap release failed", "tap release failed", "tap release failed", 1),
-        (nil, "tap release failed", "tap release failed", 0)
+        ("input lost", "tap release failed", "input lost。tap release failed", 1),
+        (nil, "tap release failed", nil, 0)
     ]
     for (incoming, releaseFailure, expectedMessage, expectedRefreshCount) in cases {
         let sessionID = UUID()

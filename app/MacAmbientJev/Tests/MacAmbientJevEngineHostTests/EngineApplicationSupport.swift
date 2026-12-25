@@ -266,6 +266,7 @@ final class FakeCaptureSession: EngineCaptureSession {
     private(set) var isStopped = false
     /// When set, `stop()` finishes the producer and then throws this error.
     var stopError: (any Error)?
+    var releaseFailure: String?
 
     init(sessionURL: URL) throws {
         writer = try DurableAudioWriter(
@@ -333,7 +334,7 @@ final class FakeCaptureSession: EngineCaptureSession {
         return AudioCaptureStopResult(
             checkpoint: checkpoint, didOverflow: ring.overflowCount > 0, dropoutCount: ring.dropoutCount,
             gapCount: gaps.count, totalGapFrames: gaps.frames,
-            sleepAssertionHeld: false, writerFailure: nil, systemAudioReleaseFailure: nil
+            sleepAssertionHeld: false, writerFailure: nil, systemAudioReleaseFailure: releaseFailure
         )
     }
 }

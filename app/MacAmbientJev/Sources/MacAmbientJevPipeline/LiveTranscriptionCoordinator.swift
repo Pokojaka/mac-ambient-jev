@@ -262,9 +262,10 @@ public final class LiveTranscriptionCoordinator {
                 return
             }
 
-            let stopFailureMessage = Self.combinedFailureMessage(
-                failureMessage, result.systemAudioReleaseFailure
-            )
+            // A release failure alone leaves a saved recording: `result` carries it as a warning, not as a failure.
+            let stopFailureMessage = failureMessage.flatMap {
+                Self.combinedFailureMessage($0, result.systemAudioReleaseFailure)
+            }
             await finishVAD(sessionID: sessionID, checkpoint: checkpoint)
             let vadFailureText = state.vadFailureText
             let vadSegmentCount = state.vadSegmentCount

@@ -10,6 +10,8 @@ struct SavedSessionsView: View {
     let isMaintainingStorage: Bool
     let queuedSessionIDs: Set<UUID>
     let modelHeldSessionIDs: Set<UUID>
+    let thermalHeldSessionIDs: Set<UUID>
+    let processingSessionID: UUID?
     let modelWaitingText: String
     let sessionExports: [UUID: SessionExportState]
     let exportProbeFailures: [UUID: String]
@@ -312,7 +314,7 @@ struct SavedSessionsView: View {
         }
     }
 
-    private func statusText(_ session: SavedSession) -> String {
+    func statusText(_ session: SavedSession) -> String {
         switch session.audio {
         case .missing: return "保存済み音声がありません"
         case .unreadable(let reason): return "音声を読めません: \(reason)"
@@ -322,12 +324,19 @@ struct SavedSessionsView: View {
         return switch session.processingStatus {
         case .notProcessed: "未処理"
         case .running: "処理中"
-        case .paused: "一時停止中（発熱）"
+        case .paused: pausedText(session.sessionID)
         case .complete: session.hasTranscriptRows ? "文字起こしあり" : "処理完了"
         case .classificationPending: "文字起こしあり・判定を再試行"
         case .failed(let reason): "再処理が必要: \(reason ?? "処理に失敗しました")"
         case .corrupted: "文字起こしデータが破損しています（音声から再処理できます）"
         }
+    }
+
+    /// The saved state says only that processing paused, and stays so after it resumes until the list is read again.
+    /// The queue knows whether it runs now and whether heat holds it.
+    private func pausedText(_ sessionID: UUID) -> String {
+        if processingSessionID == sessionID { return "処理中" }
+        return thermalHeldSessionIDs.contains(sessionID) ? "一時停止中（発熱）" : "一時停止中"
     }
 
     private func reprocessAccessibilityLabel(_ summary: SavedSessionSummary) -> String {
