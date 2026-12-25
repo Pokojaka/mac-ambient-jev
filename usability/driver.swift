@@ -37,7 +37,9 @@ func frame(_ element: AXUIElement) -> CGRect? {
 struct Node { let element: AXUIElement; let depth: Int; let role: String; let labels: [String]; let enabled: Bool; let frame: CGRect? }
 
 func pids(_ name: String) -> [pid_t] {
-    NSWorkspace.shared.runningApplications.filter {
+    // runningApplications only changes while the main run loop runs.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    return NSWorkspace.shared.runningApplications.filter {
         $0.localizedName == name || $0.bundleIdentifier == name || $0.executableURL?.lastPathComponent == name
     }.map(\.processIdentifier)
 }

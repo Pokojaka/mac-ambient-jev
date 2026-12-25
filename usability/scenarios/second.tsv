@@ -9,8 +9,8 @@ key	cmd+13
 wait	1
 shot	e02-main-ready
 click	録音を開始
-wait	3
 app	UserNotificationCenter
+waitfor	許可しない	20
 click	許可	AXButton
 app	Mac Ambient Jev
 sh	(SwitchAudioSource -t output -s "BlackHole 2ch"; for i in $(seq 1); do afplay usability/speech.wav; done) >/dev/null 2>&1 &
@@ -33,6 +33,18 @@ wait	4
 sh	open run/MacAmbientJev.app
 wait	5
 shot	e09-relaunched
+click	表示	AXMenuBarItem
+shot	e09b-view-menu
+key	53
+click	ウインドウ	AXMenuBarItem
+shot	e09c-window-menu
+key	53
+click	ヘルプ	AXMenuBarItem
+click	Mac Ambient Jevヘルプ	AXMenuItem
+wait	3
+shot	e09d-help
+key	53
+front
 click	保存済み録音	AXButton
 wait	2
 shot	e10-saved

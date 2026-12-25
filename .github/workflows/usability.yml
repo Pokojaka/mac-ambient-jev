@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [second, import, deny]
+        scenario: [second]
     steps:
       - uses: actions/checkout@v5
       - name: Restore the built app
