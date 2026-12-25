@@ -5,6 +5,7 @@ import SwiftUI
 struct SavedSessionsView: View {
     let sessions: [SavedSessionSummary]
     let selectedSessionURL: URL?
+    let transcript: LiveTranscriptViewModel
     let isRecordingOrImporting: Bool
     let isStoppingForQuit: Bool
     let isMaintainingStorage: Bool
@@ -57,7 +58,7 @@ struct SavedSessionsView: View {
                 ContentUnavailableView(
                     "録音を選択してください",
                     systemImage: "waveform",
-                    description: Text("選んだ録音の処理状態を確認できます。")
+                    description: Text("選んだ録音の文字起こしと処理状態を表示します。")
                 )
             }
         }
@@ -130,6 +131,8 @@ struct SavedSessionsView: View {
                 .padding(AppSpacing.lg)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        // A new selection starts at the top instead of keeping the previous recording's scroll position.
+        .id(summary.sessionURL)
     }
 
     @ViewBuilder
@@ -172,13 +175,6 @@ struct SavedSessionsView: View {
         case .unknown:
             EmptyView()
         }
-        if session.hasTranscriptRows {
-            Label("保存済みの文字起こしを表示中", systemImage: "text.alignleft")
-                .foregroundStyle(.secondary)
-        } else {
-            Text("この録音には表示できる文字起こしがありません。")
-                .foregroundStyle(.secondary)
-        }
         exportControls(for: session)
         revealSessionFolderButton(session.sessionURL)
         switch session.audio {
@@ -196,6 +192,12 @@ struct SavedSessionsView: View {
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        Divider()
+        SavedTranscriptView(
+            viewModel: transcript,
+            isQueued: queuedSessionIDs.contains(session.sessionID),
+            modelHoldText: modelHoldText(session.sessionID)
+        )
     }
 
     @ViewBuilder

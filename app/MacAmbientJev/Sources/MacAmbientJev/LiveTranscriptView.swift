@@ -4,7 +4,6 @@ import MacAmbientJevCore
 struct LiveTranscriptView: View {
     @ObservedObject var viewModel: LiveTranscriptViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var detailRowID: String?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -56,12 +55,8 @@ struct LiveTranscriptView: View {
     private func transcriptList(proxy: ScrollViewProxy) -> some View {
         let rows = viewModel.rows
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: AppSpacing.xs) {
-                ForEach(rows) { row in
-                    transcriptRow(row).id(row.id)
-                }
-            }
-            .padding(AppSpacing.lg)
+            TranscriptRowsView(rows: rows)
+                .padding(AppSpacing.lg)
         }
         .onChange(of: viewModel.rows.count) {
             guard viewModel.autoFollowEnabled else { return }
@@ -85,6 +80,20 @@ struct LiveTranscriptView: View {
         } else {
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(last.id, anchor: .bottom)
+            }
+        }
+    }
+}
+
+/// Transcript rows without their own scrolling, so each window places them in its own scroll view.
+struct TranscriptRowsView: View {
+    let rows: [LiveTranscriptRow]
+    @State private var detailRowID: String?
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: AppSpacing.xs) {
+            ForEach(rows) { row in
+                transcriptRow(row).id(row.id)
             }
         }
     }

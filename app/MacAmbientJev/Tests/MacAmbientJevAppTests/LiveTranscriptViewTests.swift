@@ -12,7 +12,7 @@ func waitingAndPendingRowsDescribeTheirDecisionStateWithoutHidingText() throws {
             clauseState: .awaitingNextSegment
         )
     )
-    #expect(LiveTranscriptView.awaitingNextSegmentTitle == "発話文の続き待ち")
+    #expect(TranscriptRowsView.awaitingNextSegmentTitle == "発話文の続き待ち")
     #expect(TranscriptClauseState.awaitingNextSegment.rowDetailsDescription == "発話文: 続き待ち")
     #expect(TranscriptClauseState.boundaryPending.rowDetailsDescription == "発話文: 境界判定を保留中")
     #expect(TranscriptClauseState.priorityPending.rowDetailsDescription == "発話文: 優先度判定を待っています")
