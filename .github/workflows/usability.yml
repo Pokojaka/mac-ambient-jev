@@ -12,13 +12,14 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  hang:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 58
     strategy:
       fail-fast: false
       matrix:
         variant: [main, fixes]
+        attempt: [1, 2]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
@@ -28,70 +29,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Build the app
+      - name: Repeat the suite and sample it when it stops
         working-directory: src
-        run: |
-          git log -1 --format=%H
-          WORK="$RUNNER_TEMP/signing"
-          KEYCHAIN="$WORK/signing.keychain-db"
-          mkdir -p "$WORK"
-          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
-            -subj "/CN=MacAmbientJev Local Signing" \
-            -addext "basicConstraints=critical,CA:false" \
-            -addext "keyUsage=critical,digitalSignature" \
-            -addext "extendedKeyUsage=critical,codeSigning" \
-            -keyout "$WORK/key.pem" -out "$WORK/cert.pem"
-          /usr/bin/openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
-            -out "$WORK/identity.p12" -passout pass:ci
-          security create-keychain -p ci "$KEYCHAIN"
-          security set-keychain-settings "$KEYCHAIN"
-          security unlock-keychain -p ci "$KEYCHAIN"
-          security import "$WORK/identity.p12" -k "$KEYCHAIN" -P ci -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          bash scripts/build_app.sh
-          tar -cf ../usability-app.tar -C .build MacAmbientJev.app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: app-${{ matrix.variant }}
-          path: usability-app.tar
-          retention-days: 2
-  capture:
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {variant: main, scenario: quit}
-          - {variant: fixes, scenario: quit}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: app-${{ matrix.variant }}
-      - name: Make room for a recording
-        run: |
-          df -h /
-          rm -rf /Users/runner/Library/Android/sdk
-          df -h /
-      - name: Use a Japanese system
-        run: |
-          defaults write -g AppleLanguages -array ja-JP
-          defaults write -g AppleLocale ja_JP
-          sudo systemsetup -settimezone Asia/Tokyo || true
-          killall Dock Finder SystemUIServer ControlCenter UserNotificationCenter tccd || true
-      - name: Drive the app
-        run: |
-          mkdir -p out run
-          tar -xf usability-app.tar -C run
-          swiftc -O usability/driver.swift -o run/driver
-          open run/MacAmbientJev.app
-          run/driver out usability/scenarios/${{ matrix.scenario }}.tsv 2>&1 | tee out/driver.log
+        run: bash ../usability/repeat.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: capture-${{ matrix.scenario }}-${{ matrix.variant }}
-          path: out
+          name: hang-${{ matrix.variant }}-${{ matrix.attempt }}
+          path: src/hang
           retention-days: 7
