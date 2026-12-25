@@ -28,7 +28,7 @@ wait	2
 shot	f09-finished
 key	cmd+12
 wait	4
-sh	pkill afplay; open run/MacAmbientJev.app
+sh	pkill -f speech.wav; sleep 1; pgrep -fl afplay; open run/MacAmbientJev.app
 wait	6
 shot	f10-relaunched
 resize	720	480
