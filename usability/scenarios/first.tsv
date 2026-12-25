@@ -45,8 +45,10 @@ wait	1
 shot	f14-main-after-list
 click	録音を開始
 sh	(SwitchAudioSource -t output -s "BlackHole 2ch"; for i in 1 2 3; do afplay usability/speech.wav; done) >/dev/null 2>&1 &
-wait	25
+wait	20
 shot	f15-second-recording
+wait	35
+shot	f15b-second-later
 click	録音を停止
 wait	6
 shot	f16-second-stopped
