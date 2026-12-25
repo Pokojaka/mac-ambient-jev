@@ -33,7 +33,7 @@ struct SavedTranscriptView: View {
     /// Why there are no rows. Loading reports its own result, including a read failure, in the view model's status.
     var emptyText: String {
         if let modelHoldText { return modelHoldText }
-        if isQueued { return "処理が進むと、できた行からここに表示します。" }
+        if isQueued { return EmptyTranscriptMessage.queuedText }
         return viewModel.statusText
     }
 }

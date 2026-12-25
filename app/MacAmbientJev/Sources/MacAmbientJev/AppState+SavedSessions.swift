@@ -10,9 +10,20 @@ import MacAmbientJevRuntime
 import UniformTypeIdentifiers
 
 extension AppState {
+    /// Lists folders only. Reading the catalog opens every session, which launch must not wait for.
+    func findSavedRecordings() {
+        do {
+            hasSavedRecordings = try SavedSessionCatalog(fileManager: .default)
+                .hasSessions(sessionsRoot: paths.sessionsRoot)
+        } catch {
+            processingStatusText = "保存済み録音を読み込めませんでした: \(error.localizedDescription)"
+        }
+    }
+
     func refreshSavedSessions() {
         do {
             try savedSessionOperations.refresh(sessionsRoot: paths.sessionsRoot)
+            hasSavedRecordings = !savedSessions.isEmpty
             let probeable = Set(savedSessions.compactMap { summary -> UUID? in
                 guard case .readable(let session) = summary, session.exportUnavailableReason == nil else { return nil }
                 return session.sessionID

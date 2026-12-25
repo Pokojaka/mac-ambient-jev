@@ -187,6 +187,16 @@ public struct SavedSessionCatalog {
         return inspect(layout: SessionLayout(sessionURL: entry.url), manifest: manifest)
     }
 
+    /// Whether `list` would return anything, without opening any session.
+    public func hasSessions(sessionsRoot: URL) throws -> Bool {
+        guard try SessionFileAccess.isDirectoryIfPresent(sessionsRoot, relativeTo: sessionsRoot) == true else {
+            return false
+        }
+        return try SessionFileAccess.contentsOfDirectory(sessionsRoot, relativeTo: sessionsRoot).contains {
+            try SessionFileAccess.isDirectoryIfPresent($0, relativeTo: sessionsRoot) == true
+        }
+    }
+
     public func list(sessionsRoot: URL) throws -> [SavedSessionSummary] {
         try mapSessions(sessionsRoot: sessionsRoot) { $0.summary }
     }
