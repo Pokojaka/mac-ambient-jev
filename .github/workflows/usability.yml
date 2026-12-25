@@ -1,0 +1,79 @@
+name: Usability capture
+
+on:
+  push:
+    branches: [claude/blissful-bell-ynxn3o-usability]
+
+concurrency:
+  group: usability
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Restore the built app
+        id: app
+        uses: actions/cache@v4
+        with:
+          path: usability-app.tar
+          key: usability-app-${{ hashFiles('app/**', 'scripts/build_app.sh', 'scripts/app_info_plist.sh') }}
+      - name: Build the app
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          WORK="$RUNNER_TEMP/signing"
+          KEYCHAIN="$WORK/signing.keychain-db"
+          mkdir -p "$WORK"
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
+            -subj "/CN=MacAmbientJev Local Signing" \
+            -addext "basicConstraints=critical,CA:false" \
+            -addext "keyUsage=critical,digitalSignature" \
+            -addext "extendedKeyUsage=critical,codeSigning" \
+            -keyout "$WORK/key.pem" -out "$WORK/cert.pem"
+          /usr/bin/openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
+            -out "$WORK/identity.p12" -passout pass:ci
+          security create-keychain -p ci "$KEYCHAIN"
+          security set-keychain-settings "$KEYCHAIN"
+          security unlock-keychain -p ci "$KEYCHAIN"
+          security import "$WORK/identity.p12" -k "$KEYCHAIN" -P ci -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          bash scripts/build_app.sh
+          tar -cf usability-app.tar -C .build MacAmbientJev.app
+      - name: Describe the machine
+        run: |
+          sw_vers; csrutil status || true; sysctl -n hw.memsize hw.ncpu
+          system_profiler SPAudioDataType SPDisplaysDataType || true
+          DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          sqlite3 "$DB" 'select service,client,auth_value from access' || true
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" 'select service,client,auth_value from access' || true
+      - name: Use a Japanese system
+        run: |
+          defaults write -g AppleLanguages -array ja-JP
+          defaults write -g AppleLocale ja_JP
+          sudo systemsetup -settimezone Asia/Tokyo || true
+          killall Dock Finder SystemUIServer ControlCenter UserNotificationCenter || true
+      - name: Drive the app
+        run: |
+          mkdir -p out run
+          tar -xf usability-app.tar -C run
+          swiftc -O usability/driver.swift -o run/driver
+          open run/MacAmbientJev.app
+          run/driver out usability/steps.tsv 2>&1 | tee out/driver.log
+      - name: Collect crash reports
+        if: always()
+        run: cp "$HOME"/Library/Logs/DiagnosticReports/MacAmbientJev* out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capture
+          path: out
+          retention-days: 7

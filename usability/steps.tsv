@@ -1,0 +1,5 @@
+wait	6
+shot	01-first-launch
+front
+shot	02-front
+sh	ls -la ~/Library/Application\ Support | head -40
