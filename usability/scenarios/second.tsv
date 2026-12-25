@@ -1,0 +1,56 @@
+wait	4
+click	設定	AXButton
+wait	2
+click	モデルを取得	AXButton
+waitfor	準備完了	240
+wait	3
+shot	e01-models-ready
+key	cmd+13
+wait	1
+shot	e02-main-ready
+click	録音を開始
+wait	3
+app	UserNotificationCenter
+click	許可	AXButton
+app	Mac Ambient Jev
+sh	(SwitchAudioSource -t output -s "BlackHole 2ch"; for i in $(seq 1); do afplay usability/speech.wav; done) >/dev/null 2>&1 &
+wait	12
+shot	e03-live-12s
+wait	25
+shot	e04-live-37s
+hover	録音を停止
+wait	2
+shot	e05-hover-stop
+wait	22
+shot	e06-live-60s
+click	録音を停止
+wait	1
+shot	e07-stopping
+wait	30
+shot	e08-finished
+key	cmd+12
+wait	4
+sh	open run/MacAmbientJev.app
+wait	5
+shot	e09-relaunched
+click	保存済み録音	AXButton
+wait	2
+shot	e10-saved
+clickxy	250	200
+wait	2
+shot	e11-selected
+key	cmd+13
+wait	1
+shot	e12-main-after-select
+click	保存済み録音	AXButton
+wait	2
+click	書き出す	AXButton
+wait	3
+shot	e13-export-folder
+click	選択	AXButton
+wait	6
+shot	e14-exported
+click	書き出し先を Finder で表示	AXButton
+wait	4
+shot	e15-finder
+sh	find "$HOME/Documents" -maxdepth 3 	 head -20

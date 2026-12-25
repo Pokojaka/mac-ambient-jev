@@ -127,11 +127,24 @@ for line in script.split(separator: "\n") where !line.hasPrefix("#") {
             var unit = character
             for down in [true, false] {
                 let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
+                event.flags = []
                 event.keyboardSetUnicodeString(stringLength: 1, unicodeString: &unit)
                 event.post(tap: .cghidEventTap)
             }
             usleep(20_000)
         }
+    case "dclick":
+        guard let box = find(argument, role: fields.count > 2 ? fields[2] : nil)?.frame else { log("  NOT FOUND"); missed += 1; continue }
+        let point = CGPoint(x: box.midX, y: box.midY)
+        for state in [1, 2] {
+            for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)!
+                event.setIntegerValueField(.mouseEventClickState, value: Int64(state))
+                event.post(tap: .cghidEventTap)
+                usleep(40_000)
+            }
+        }
+        usleep(900_000)
     case "shot":
         log("  screencapture \(run("/usr/sbin/screencapture", ["-x", out.appendingPathComponent(argument + ".png").path]))")
         dump(argument)
