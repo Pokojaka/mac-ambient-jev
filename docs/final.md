@@ -8,7 +8,7 @@
 保存音声の処理タイムライン
   → VAD（macOS: FluidAudio、Linux / Windows: Silero）
   → speech range 群を外側 span 30 秒以内にまとめ、segment.created を保存
-  → segment ごとの ASR（全 OS: Haas-ja-v1.0 / ONNX Runtime CPU）。成功行は直ちに保存・表示
+  → segment ごとの ASR（全 OS: Haas-ja-v1.5 / ONNX Runtime CPU）。成功行は直ちに保存・表示
   → 同じ選択 run pair の任意な境界判定・BTSJ 発話文の組み立て
   → 閉じた発話文を最大 40 件ずつ任意に優先度判定
   → sealed source の segmentation / ASR 完了を確認し generation を complete
@@ -22,7 +22,7 @@
 
 ライブとセッション処理は共通の `VADSegmentationState` を使い、同じ 4096-sample VAD probability stream chunking（settle・finish を含む）で区間と segment を作ります。セッション処理だけの別 regrouping は行いません。VAD threshold はライブと同じです。speech range の規則もライブと同じで、pre-roll 0.10 秒、14 秒到達時の静音位置分割、0.5 秒未満の独立 speech range の除外は変更しません。
 
-エンジン入力は **16,000 Hz・mono・float32 PCM** だけを受け付けます。VAD は保存済み floats を直接読み、ASR loader は speech range のサンプルを変更せず連結し、range 間の gap 音声を含めません。Mac の Haas-ja-v1.0（モデル ID [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn)、engine `onnxruntime-haas-tdt`）は ONNX Runtime の CPU で固定 4 演算スレッドを使い、16,000 Hz の入力を受け取ります。日本語専用モデルです。20 ms 未満の入力は推論せず空本文を返し、30 秒を超える入力は分割せず拒否します。source frame は original や device ではなく保存タイムラインの座標です。
+エンジン入力は **16,000 Hz・mono・float32 PCM** だけを受け付けます。VAD は保存済み floats を直接読み、ASR loader は speech range のサンプルを変更せず連結し、range 間の gap 音声を含めません。Mac の Haas-ja-v1.5（モデル ID [third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8](https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8)、engine `onnxruntime-haas-tdt`）は ONNX Runtime の CPU で固定 4 演算スレッドを使い、16,000 Hz の入力を受け取ります。日本語専用モデルです。20 ms 未満の入力は推論せず空本文を返し、30 秒を超える入力は分割せず拒否します。source frame は original や device ではなく保存タイムラインの座標です。
 
 ASR 区間の実行はライブ・セッション処理・ファイル評価で同じ [`PipelineCoordinator.execute`](../app/MacAmbientJev/Sources/MacAmbientJevCore/PipelineCoordinator.swift) を使い、音声読取・認識・pacing・計測・区間結果保存を共有します。録音の live と処理は `LiveASRSession.finish` が ASR run の完了を保存し、standalone file evaluation は `PipelineCoordinator.run` が完了を保存します。
 

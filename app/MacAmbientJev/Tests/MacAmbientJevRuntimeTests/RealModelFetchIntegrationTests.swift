@@ -34,13 +34,11 @@ struct RealModelFetchIntegrationTests {
         )
         let store = try realModelStore()
         #expect(store.entry(.asr).files.map(\.name).sorted() == [
-            "int8dyn/encoder.onnx",
-            "int8dyn/encoder.onnx.data",
-            "int8dyn/decoder_joint.onnx",
-            "int8dyn/decoder_joint.onnx.data",
-            "tokenizer.model",
-            "LICENSE",
-            "NOTICE",
+            "Haas-ja-v1.5-int8/encoder.onnx",
+            "Haas-ja-v1.5-int8/encoder_weights.bin",
+            "Haas-ja-v1.5-int8/decoder_step.onnx",
+            "Haas-ja-v1.5-int8/decoder_joint.onnx",
+            "Haas-ja-v1.5-int8/tokenizer.json",
         ].sorted())
         // Bytes already on disk for the models this run has to fetch (finished files and `.partial`
         // files). They are not downloaded again, so they stay out of the throughput.

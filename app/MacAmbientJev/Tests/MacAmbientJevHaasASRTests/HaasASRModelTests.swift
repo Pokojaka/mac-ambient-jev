@@ -5,12 +5,11 @@ struct HaasASRModelTests {
     @Test
     func bundledManifest() throws {
         let manifest = try HaasASRModel.manifest()
-        #expect(manifest.repository == "Sanami/haas-ja-onnx")
-        #expect(manifest.commit == "354baedfd9612b00e74cc1ae87dff7f2c558db6f")
+        #expect(manifest.repository == "third-intelligence/Haas-ja-v1.5-ONNX")
+        #expect(manifest.commit == "c456bae7792f550169e40c6141ce311f112795c7")
         #expect(Set(manifest.files.map(\.name)) == Set([
-            "int8dyn/encoder.onnx", "int8dyn/encoder.onnx.data",
-            "int8dyn/decoder_joint.onnx", "int8dyn/decoder_joint.onnx.data",
-            "tokenizer.model", "LICENSE", "NOTICE"
+            "Haas-ja-v1.5-int8/encoder.onnx", "Haas-ja-v1.5-int8/encoder_weights.bin", "Haas-ja-v1.5-int8/decoder_step.onnx",
+            "Haas-ja-v1.5-int8/decoder_joint.onnx", "Haas-ja-v1.5-int8/tokenizer.json"
         ]))
         #expect(manifest.files.allSatisfy { $0.byteCount > 0 })
     }

@@ -2,10 +2,9 @@ import Foundation
 import MacAmbientJevCore
 
 struct HaasMelFeatures: Equatable {
-    /// 128 bin-major rows of `paddedFrames` values; frames after `validFrames` are zero.
+    /// 128 bin-major rows of `frameCount` values.
     let values: [Float]
-    let paddedFrames: Int
-    let validFrames: Int
+    let frameCount: Int
 }
 
 enum HaasMelFrontend {
@@ -14,7 +13,6 @@ enum HaasMelFrontend {
     static let windowLength = 400
     static let hop = 160
     static let melBins = 128
-    static let padTo = 16
 
     static let window: [Float] = {
         var result = [Float](repeating: 0, count: fftSize)
@@ -53,8 +51,8 @@ enum HaasMelFrontend {
     }()
 
     static func features(of samples: [Float]) -> HaasMelFeatures {
-        let validFrames = samples.count / hop
-        precondition(validFrames >= 2, "Haas mel frontend requires at least 320 samples (two valid frames).")
+        let frameCount = samples.count / hop
+        precondition(frameCount >= 2, "Haas mel frontend requires at least 320 samples (two frames).")
 
         var emphasized = samples
         for index in 1..<samples.count {
@@ -62,8 +60,6 @@ enum HaasMelFrontend {
             emphasized[index] = samples[index] - previous
         }
 
-        let frameCount = 1 + samples.count / hop
-        let paddedFrames = ((frameCount + padTo - 1) / padTo) * padTo
         var melFrames = [[Float]](
             repeating: [Float](repeating: 0, count: frameCount), count: melBins
         )
@@ -97,26 +93,26 @@ enum HaasMelFrontend {
             }
         }
 
-        var values = [Float](repeating: 0, count: melBins * paddedFrames)
+        var values = [Float](repeating: 0, count: melBins * frameCount)
         for mel in 0..<melBins {
             let row = melFrames[mel]
             var mean: Float = 0
-            for frame in 0..<validFrames { mean = mean + row[frame] }
-            mean = mean / Float(validFrames)
+            for frame in 0..<frameCount { mean = mean + row[frame] }
+            mean = mean / Float(frameCount)
             var squaredDifferences: Float = 0
-            for frame in 0..<validFrames {
+            for frame in 0..<frameCount {
                 let difference = row[frame] - mean
                 squaredDifferences = squaredDifferences + difference * difference
             }
             let standardDeviation = Foundation.sqrt(
-                squaredDifferences / Float(validFrames - 1)
+                squaredDifferences / Float(frameCount - 1)
             ) + Float(1e-5)
-            let offset = mel * paddedFrames
-            for frame in 0..<validFrames {
+            let offset = mel * frameCount
+            for frame in 0..<frameCount {
                 values[offset + frame] = (row[frame] - mean) / standardDeviation
             }
         }
-        return HaasMelFeatures(values: values, paddedFrames: paddedFrames, validFrames: validFrames)
+        return HaasMelFeatures(values: values, frameCount: frameCount)
     }
 
     private static func bf16(_ value: Float) -> Float {

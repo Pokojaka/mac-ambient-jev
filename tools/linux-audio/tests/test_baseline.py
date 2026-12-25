@@ -10,8 +10,8 @@ from common.baseline import (
 )
 
 
-MODEL = "Sanami/haas-ja-onnx/int8dyn"
-REVISION = "haas-ja-v1.0@354baedfd9612b00e74cc1ae87dff7f2c558db6f+onnxruntime@1.31.0"
+MODEL = "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8"
+REVISION = "haas-ja-v1.5@c456bae7792f550169e40c6141ce311f112795c7+onnxruntime@1.31.0"
 
 
 def cer(rate: float) -> dict:
@@ -50,6 +50,7 @@ def asr_inputs(tmp_path, *, cer_rate=0.0, threads=2):
                 "minimum_input_seconds": 0.02,
                 "maximum_input_seconds": 30.0,
                 "decoding": "tdt-greedy",
+                "output_style": "verbatim",
                 "max_symbols_per_frame": 10,
                 "intra_op_threads": threads,
                 "segmentation": "silero-final-transcript",

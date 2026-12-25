@@ -10,7 +10,7 @@ from typing import Any
 SCHEMA_VERSION = 2
 ASR_ENGINE_NAME = "onnxruntime-haas-tdt"
 ASR_BACKEND = "onnxruntime"
-ASR_MODEL = "Sanami/haas-ja-onnx/int8dyn"
+ASR_MODEL = "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8"
 _PINS = Path(__file__).resolve().parents[3] / "scripts/pins.json"
 _HAAS_MANIFEST = Path(__file__).resolve().parents[3] / "app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json"
 ENGINE_KEYS = {
@@ -27,6 +27,7 @@ INFERENCE_CONFIG_KEYS = {
     "minimum_input_seconds",
     "maximum_input_seconds",
     "decoding",
+    "output_style",
     "max_symbols_per_frame",
     "intra_op_threads",
     "segmentation",
@@ -76,7 +77,7 @@ def validate_engine(engine: object) -> dict[str, Any]:
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None:
         raise ValueError(f"{_HAAS_MANIFEST}: commit must be a 40-character lowercase hexadecimal string")
     onnxruntime_version = json.loads(_PINS.read_text(encoding="utf-8"))["onnxruntime"]["version"]
-    expected_revision = f"haas-ja-v1.0@{commit}+onnxruntime@{onnxruntime_version}"
+    expected_revision = f"haas-ja-v1.5@{commit}+onnxruntime@{onnxruntime_version}"
     if engine["revision"] != expected_revision:
         raise ValueError(f"engine.revision must be {expected_revision!r}")
     if engine["device"] != "cpu":
@@ -91,6 +92,7 @@ def validate_engine(engine: object) -> dict[str, Any]:
     for key, expected in {
         "language": "ja",
         "decoding": "tdt-greedy",
+        "output_style": "verbatim",
         "segmentation": "silero-final-transcript",
     }.items():
         if configuration[key] != expected:

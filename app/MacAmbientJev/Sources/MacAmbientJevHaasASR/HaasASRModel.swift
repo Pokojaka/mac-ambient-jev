@@ -3,14 +3,16 @@ import MacAmbientJevCore
 
 public struct HaasASRModelFiles: Sendable, Equatable {
     let encoder: URL
+    let decoderStep: URL
     let decoderJoint: URL
     let tokenizer: URL
 
     public init(verifiedDirectory: URL) {
-        let int8Directory = verifiedDirectory.appendingPathComponent("int8dyn")
-        encoder = int8Directory.appendingPathComponent("encoder.onnx")
-        decoderJoint = int8Directory.appendingPathComponent("decoder_joint.onnx")
-        tokenizer = verifiedDirectory.appendingPathComponent("tokenizer.model")
+        let modelDirectory = verifiedDirectory.appendingPathComponent("Haas-ja-v1.5-int8")
+        encoder = modelDirectory.appendingPathComponent("encoder.onnx")
+        decoderStep = modelDirectory.appendingPathComponent("decoder_step.onnx")
+        decoderJoint = modelDirectory.appendingPathComponent("decoder_joint.onnx")
+        tokenizer = modelDirectory.appendingPathComponent("tokenizer.json")
     }
 }
 

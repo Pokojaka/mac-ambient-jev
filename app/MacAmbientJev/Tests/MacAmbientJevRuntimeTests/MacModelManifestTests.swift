@@ -12,10 +12,10 @@ func bundledManifestDecodesAndPinsEveryModel() throws {
     }
     #expect(manifest[.asr] == (try HaasASRModel.manifest()))
     #expect(manifest[.asr]?.files.map(\.name) == [
-        "int8dyn/encoder.onnx", "int8dyn/encoder.onnx.data", "int8dyn/decoder_joint.onnx",
-        "int8dyn/decoder_joint.onnx.data", "tokenizer.model", "LICENSE", "NOTICE"
+        "Haas-ja-v1.5-int8/encoder.onnx", "Haas-ja-v1.5-int8/encoder_weights.bin", "Haas-ja-v1.5-int8/decoder_step.onnx",
+        "Haas-ja-v1.5-int8/decoder_joint.onnx", "Haas-ja-v1.5-int8/tokenizer.json"
     ])
-    #expect(MacModel.asr.relativeDirectory == "haas-ja-onnx-int8dyn")
+    #expect(MacModel.asr.relativeDirectory == "haas-ja-v1.5-onnx-int8")
     #expect(manifest[.vad] == ModelManifestEntry(repository: "FluidInference/silero-vad-coreml",
         commit: "b419383c55c110e2c9271fa6ee0ea83d03c70d96", files: [
             .init(name: "silero-vad-unified-256ms-v6.2.1.mlmodelc/analytics/coremldata.bin", role: "vad_analytics", byteCount: 243, sha256: "8067594eb3126ab8318af507f0c00cabfed40d5fedb8a0ee5075dd02e903d909"),

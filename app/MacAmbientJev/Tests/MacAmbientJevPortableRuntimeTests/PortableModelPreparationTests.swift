@@ -98,7 +98,7 @@ struct PortableModelPreparationTests {
         )
         #expect(layout.sileroModelURL.path == "/bundled/silero/\(SileroVADModel.revision)/silero_vad_16k_op15.onnx")
         let manifest = try HaasASRModel.manifest()
-        #expect(try layout.haasDirectory().path == "/downloaded/haas-ja-onnx-int8dyn-\(manifest.commit)")
+        #expect(try layout.haasDirectory().path == "/downloaded/haas-ja-v1.5-onnx-int8-\(manifest.commit)")
         let source = try ClauseTaggerManifest.bundled().source
         #expect(source.commit == "5c0213592cf8d59fc0b665183ab7536ddde05d1f")
         #expect(try layout.clauseTaggerDirectory().path == "/bundled/clause-tagger/\(source.commit)/clause-tagger-onnx")

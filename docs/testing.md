@@ -302,35 +302,35 @@ cache hit は dependency resolution、build、test、app build を省略しま�
 
 [`MacAmbientJevHaasASR`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASRModel.swift) とその tests は macOS / Windows / Linux で定義され、Core / ONNX に依存します。app は [`SessionProcessingEngines.production(models:)`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/SessionProcessingEngines.swift) から [`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) を使い、[`MacModelStore`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/MacModelStore.swift) が検証した pinned model directory を渡します。app の model 取得・検証は `ModelPreparer` と `MacModelProvisioning` を通ります。
 
-[`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) は ONNX Runtime の CPU 実行、`ORT_ENABLE_ALL`、inter-op 1 で動く actor です。macOS production engine は intra-op 4 を使い、portable processing は CLI の `--threads` 値を使います。encoder の channel-major 出力は frame-major に転置し、TDT greedy decoding 中の recurrent state は ONNX Runtime value のまま次 step に渡します。`unload()` は prepare generation を無効化して pending prepare を cancel し、読み込み済み graph を解放します。
+[`HaasASREngine`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasASREngine.swift) は ONNX Runtime の CPU 実行、`ORT_ENABLE_ALL`、inter-op 1 で動く actor です。macOS production engine は intra-op 4 を使い、portable processing は CLI の `--threads` 値を使います。model は `encoder`、`decoder_step`、`decoder_joint` の3つの graph です。encoder には話者を絞る入力（`speaker_embedding` と `speaker_weight`）があり、常に0を渡して無効にします。`decoder_step` には `verbatim`（フィラーと言い直しを残す書き方）を示す `mode=0` を渡します。TDT greedy decoding 中の decoder state は ONNX Runtime value のまま次 step に渡します。`unload()` は prepare generation を無効化して pending prepare を cancel し、読み込み済み graph を解放します。
 
 入力は canonical 16,000 Hz mono float32 のみです。30秒超は `inputTooLong` で拒否し分割せず、20 ms 未満は prepare 前でも空結果を返します。モデル不要の [`HaasASREngineTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasASREngineTests.swift) はこれらの境界、準備前の20 ms入力の `notPrepared`、非canonical sample rate の拒否、pending prepare 中の unload による cancellation を検証します。認識言語は日本語で、返却する `detectedLanguage` は `nil` です。
 
 共有 short WAV と利用条件は [`voicevox_short.wav`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_short.wav) と [`voicevox.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox.LICENSE.txt) にあります（[日本語音声 fixture の参照文・hash 表](windows.md#日本語音声-fixture)）。
 
-[`haas_mel_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_mel_golden.json) は共有 short WAV の先頭1秒から作った log-mel golden です。shape は `1×128×112`、`validLength` は100で、Float32 の数値を丸めず全112 frameを保持します（約257 KB）。[HaasMelFrontendTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasMelFrontendTests.swift) は最大絶対誤差 `1e-4` 以内を検証し、standalone 測定値は `6.2286854e-6` です。差は Float32 reduction / log rounding と NumPy の演算差によります。この test に model は不要です。
+[`haas_mel_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_mel_golden.json) は共有 short WAV の先頭1秒から作った log-mel golden です。shape は `128×100` で、Float32 の数値を丸めず保持します（約257 KB）。[HaasMelFrontendTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasMelFrontendTests.swift) は最大絶対誤差 `1e-4` 以内を検証し、standalone 測定値は `5.6028366e-6` です。差は Float32 reduction / log rounding と、参照実装が正規化を Float64 で計算する差によります。この test に model は不要です。
 
-[`haas_parity_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_parity_golden.json) は ONNX 参照実装で作った token ID と decode text の完全一致 golden です。[`HaasParityTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasParityTests.swift) は short（52,907 samples、3.3066875秒）と long WAV の全295,424 samples（18.464秒）を比較します。long WAV は30秒未満なので先頭30秒への切り詰めはありません。参照手順は `load_wav` → `logmel` → `sessions(threads=4)` → `encode` → `greedy_tdt` → `haas_ort.Tokenizer.decode` で、各 clip の全 `tokenIDs` と `text` は parity golden に固定されています。
+[`haas_parity_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_parity_golden.json) は 公式の ONNX 実行コードで作った token ID と decode text の完全一致 golden です。[`HaasParityTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasParityTests.swift) は short（52,907 samples、3.3066875秒）と long WAV の全295,424 samples（18.464秒）を比較します。long WAV は30秒未満なので先頭30秒への切り詰めはありません。参照手順は OnnxTranscriber の CPU 4スレッド、`decoder_backend="onnx"`、`verbatim` で、各 clip の全 `tokenIDs` と `text` は parity golden に固定されています。
 
 repository root からの生成 command は次のとおりです。
 
 ```bash
-uv run --python 3.12 scripts/generate_haas_asr_fixtures.py --reference-dir /absolute/path/to/onnx-354baedfd9612b00e74cc1ae87dff7f2c558db6f
+git clone https://github.com/third-intelligence/Haas-ASR /absolute/path/to/Haas-ASR
+git -C /absolute/path/to/Haas-ASR checkout e8764a8b01a3db66b1260eb43b424c3a3536828a
+uv run --python 3.12 scripts/generate_haas_asr_fixtures.py --reference-repository /absolute/path/to/Haas-ASR --model-dir /absolute/path/to/Haas-ja-v1.5-int8
 ```
 
-[`generate_haas_asr_fixtures.py`](../scripts/generate_haas_asr_fixtures.py) は import 前に local haas_ort.py の未変更 SHA-256 `b709d2f6279275a04ae50c7991249566a8b8591af9fcbc754bfb363d9bd57177` を検証します。`--reference-dir` には固定済み haas_ort.py、tokenizer、encoder / decoder ONNX model files が必要です。PEP 723 の固定依存は `onnxruntime==1.31.0`、`librosa==0.11.0`、`numpy==1.26.4`、`soundfile==0.13.1`、`sentencepiece==0.2.1` です。NumPy 1.26.4 は FFT が double に昇格する挙動に合わせています。
+[`generate_haas_asr_fixtures.py`](../scripts/generate_haas_asr_fixtures.py) は、[Haas-ASR](https://github.com/third-intelligence/Haas-ASR) の checkout が commit `e8764a8b01a3db66b1260eb43b424c3a3536828a` で変更がないことと、model file の SHA-256 を検証してから実行します。`--model-dir` には pinned commit の `Haas-ja-v1.5-int8` directory を渡します。アプリが取得する5ファイルに加えて、config.json、vocab.json、`mel_window.f32`、`mel_filterbank.f32` が必要です。PEP 723 の固定依存は `onnxruntime==1.31.0`、`numpy==1.26.4`、`soundfile==0.13.1` です。
 
-[`SentencePieceDecoder.swift`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/SentencePieceDecoder.swift) と [`SentencePieceDecoderTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/SentencePieceDecoderTests.swift) は tokenizer を純 Swift で decode し、[`haas_spm_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_spm_golden.json) の3,575件（3072個すべての単独 ID、`[0]`・`[33, 66]`・`[227, 151, 130]`、Python 3.12 `random.Random(146005)` の Mersenne Twister による長さ1〜40の500件）を照合します。
-上記 `uv` command は PEP 723 定義の `sentencepiece==0.2.1` を使い、3つの golden を byte-for-byte 同一に再生成します。
-`▁` は NORMAL / USER piece 内では U+0020 に置換し、BYTE piece から復元した U+2581 はそのまま保持します。不正 UTF-8 は無効 byte ごとに U+FFFD、UNKNOWN piece は `U+0020 U+2047 U+0020` を出力します。`add_dummy_prefix` が有効な場合、dummy 未消費かつ出力が空のときに限り、NORMAL / USER piece の先頭の `▁` を取り除きます。BYTE piece の空白や UNKNOWN surface は対象外です。`remove_extra_whitespaces=false` のため、先頭が marker のみの piece でも出力が空のまま dummy を1回消費します。truncate した model と piece 数不一致の model は拒否します。
-[`tokenizer.model`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/tokenizer.model) は [pinned Haas-ja ONNX snapshot](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f) 由来（279711 bytes、SHA-256 `9bd7bcdff62e43200001cd4c258d22e475b7b3b1e0f64f8be8e6e046f402f38c`）で、NOTICE に記載のとおり Third Intelligence の [Haas-ja-v1.0](https://huggingface.co/third-intelligence/Haas-ja-v1.0) から派生した Apache-2.0 model です。再配布条件と attribution は [`haas_tokenizer.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer.LICENSE.txt) と [`haas_tokenizer.NOTICE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer.NOTICE.txt) を参照してください。
-SentencePiece proto2 の absent-field default は `add_dummy_prefix=true` と `unk_surface`=`U+0020 U+2047 U+0020` です。model は `remove_extra_whitespaces=false` を明示します。
-[`TDTGreedyDecoder.swift`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/TDTGreedyDecoder.swift) と [`TDTGreedyDecoderTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/TDTGreedyDecoderTests.swift) は合成 joint を使い、blank の duration advance と0 durationの進行、frameあたり10 emissions上限、frame終端を越える emission の state commit、token / duration の tie、blank 後の state 維持を純 Swift で検査します。
+[`HaasTokenizer.swift`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/HaasTokenizer.swift) は tokenizer.json の piece で token ID を本文に戻します。[`HaasTokenizerTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/HaasTokenizerTests.swift) は [`haas_tokenizer_golden.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer_golden.json) の3,580件（3072個すべての単独 ID、空列と境界の8件、Python 3.12 `random.Random(146005)` の Mersenne Twister による長さ1〜40の500件）を照合します。
+`▁` は U+0020 に置換し、byte piece から復元した U+2581 はそのまま保持します。不正 UTF-8 は無効 byte ごとに U+FFFD、unknown piece は `U+0020 U+2047 U+0020` を出力します。最後に、句読点の直前の空白と本文の前後の空白を除きます。truncate した file、piece 数の不一致、不正な byte piece、未対応の piece の種類は拒否します。
+[`haas_tokenizer.json`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer.json) は pinned model の tokenizer.json と同じ内容で、Third Intelligence の Apache-2.0 の配布物です。利用条件は [`haas_tokenizer.LICENSE.txt`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer.LICENSE.txt) を参照してください。
+[`TDTGreedyDecoder.swift`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/TDTGreedyDecoder.swift) と [`TDTGreedyDecoderTests.swift`](../app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/TDTGreedyDecoderTests.swift) は合成 joint を使い、blank の duration advance と0 durationの進行、frameあたり10 emissions上限、frame終端を越える emission、blank 後の state 維持を純 Swift で検査します。
 
 [`haas_asr_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の Hugging Face commit から model を取得する command は次のとおりです。
 
 ```bash
-python3 -B scripts/fetch_haas_asr_model.py --destination /absolute/path/to/haas-ja-onnx-int8dyn
+python3 -B scripts/fetch_haas_asr_model.py --destination /absolute/path/to/haas-ja-v1.5-onnx-int8
 ```
 
 [`fetch_haas_asr_model.py`](../scripts/fetch_haas_asr_model.py) は Hugging Face の pinned commit から取得し、manifest の byte 数と SHA-256 を検証します。検証済みの既存 file は再利用し、破損時は失敗します。
@@ -558,7 +558,7 @@ Apple Silicon / macOS で実行する。実 ASR model tests には、production 
 
 `ASR_SMOKE_AUDIO` は絶対 path の読み取り可能な WAV で、16 kHz・mono・0 秒超〜30 秒以下の日本語音声が必須です。[ASRIntegrationTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevRuntimeTests/ASRIntegrationTests.swift) は production factory と `MacModelStore` から作った Haas engine で `prepare`、`transcribe`、`unload` を行い、trim 後の本文が非空で日本語文字を含むことを確認しますが、参照文との一致率は測りません。`RUN_MODEL_TESTS=1` と、production data と分離した絶対 path の `MAC_AMBIENT_JEV_TEST_APP_SUPPORT` を明示します。engine は model を自動取得せず、未取得なら検証失敗になります。[VADParityFixtureTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevRuntimeTests/VADParityFixtureTests.swift) の FluidAudio 一致検査は `RUN_MODEL_TESTS=1` または `MAC_AMBIENT_JEV_TEST_APP_SUPPORT` があるときに動き、CI は後者で pinned VAD model を渡します。
 
-実際の取得は [RealModelFetchIntegrationTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevRuntimeTests/RealModelFetchIntegrationTests.swift) が検証します。`URLSessionModelTransport` と `ModelPreparer` を使い、shared [`haas_asr_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の7個の pinned Haas files（約670 MB）と [`fluid_vad_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/Resources/fluid_vad_model.json) の FluidAudio VAD files を、同じ `MAC_AMBIENT_JEV_TEST_APP_SUPPORT` root 配下へ取得・検証します。その後 production Haas ASR を prepare し、VAD fixture の短い音声 clip で ASR、VAD model で VAD を実行します。`RUN_MODEL_TESTS=1` と production data から分離した絶対 path の `MAC_AMBIENT_JEV_TEST_APP_SUPPORT` が必要です（`verify_v1_tests.sh` は `RUN_MODEL_TESTS` を外すためこの network test は実行しません）。実行途中で止めて同じ root で再実行すると、取得済み file と `.partial` を使って Range で再開します。表示する throughput はその実行で実際に取得した byte 数だけで計算します。
+実際の取得は [RealModelFetchIntegrationTests.swift](../app/MacAmbientJev/Tests/MacAmbientJevRuntimeTests/RealModelFetchIntegrationTests.swift) が検証します。`URLSessionModelTransport` と `ModelPreparer` を使い、shared [`haas_asr_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の5個の pinned Haas files（約690 MB）と [`fluid_vad_model.json`](../app/MacAmbientJev/Sources/MacAmbientJevRuntime/Resources/fluid_vad_model.json) の FluidAudio VAD files を、同じ `MAC_AMBIENT_JEV_TEST_APP_SUPPORT` root 配下へ取得・検証します。その後 production Haas ASR を prepare し、VAD fixture の短い音声 clip で ASR、VAD model で VAD を実行します。`RUN_MODEL_TESTS=1` と production data から分離した絶対 path の `MAC_AMBIENT_JEV_TEST_APP_SUPPORT` が必要です（`verify_v1_tests.sh` は `RUN_MODEL_TESTS` を外すためこの network test は実行しません）。実行途中で止めて同じ root で再実行すると、取得済み file と `.partial` を使って Range で再開します。表示する throughput はその実行で実際に取得した byte 数だけで計算します。
 
 実モデル検査は次の順に実行します。まず fetch test が同じ test root に Haas と FluidAudio model を取得し、その後 ASR smoke が日本語 WAV を認識し、最後に Haas parity が参照 golden と照合します。
 
@@ -569,7 +569,7 @@ RUN_MODEL_TESTS=1 MAC_AMBIENT_JEV_TEST_APP_SUPPORT=/absolute/isolated/applicatio
 RUN_MODEL_TESTS=1 MAC_AMBIENT_JEV_TEST_APP_SUPPORT=/absolute/isolated/application-support \
   ASR_SMOKE_AUDIO=/absolute/path/to/japanese-16k-mono.wav \
   swift test --package-path app/MacAmbientJev --filter ASRIntegrationTests
-RUN_MODEL_TESTS=1 HAAS_ASR_ONNX_MODEL_DIRECTORY=/absolute/isolated/application-support/mac-ambient-jev/models/haas-ja-onnx-int8dyn \
+RUN_MODEL_TESTS=1 HAAS_ASR_ONNX_MODEL_DIRECTORY=/absolute/isolated/application-support/mac-ambient-jev/models/haas-ja-v1.5-onnx-int8 \
   swift test --package-path app/MacAmbientJev --filter HaasParityTests
 ```
 
@@ -765,7 +765,7 @@ parser policy の simulation は portable runtime / CLI composition を macOS �
 Linux / Windows 専用の `processingASRVerificationRejectsAMissingNotice()` は、取得済み pinned Haas ASR assets を必要とする手動 opt-in test です。リポジトリ root から実行します。
 
 ```bash
-RUN_MODEL_TESTS=1 HAAS_ASR_ONNX_MODEL_DIRECTORY=/absolute/path/to/haas-ja-onnx-int8dyn \
+RUN_MODEL_TESTS=1 HAAS_ASR_ONNX_MODEL_DIRECTORY=/absolute/path/to/haas-ja-v1.5-onnx-int8 \
 swift test --package-path app/MacAmbientJev --filter processingASRVerificationRejectsAMissingNotice
 ```
 
@@ -811,7 +811,7 @@ uv run --python 3.12 --with pytest python -m pytest -q tests/test_process_record
 3. `MacAmbientJevProcessRecording`、`MacAmbientJevEvaluateASR`、`MacAmbientJevEngineHarness` を release で build し、既存の `tools/linux-audio/process_recording_acceptance.py` を実行する。
 4. 続けて `scripts/engine_acceptance.py full-model` を `--threads 2` で実行し、実モデルを使う canonical 16 kHz mono の fake-capture host scenario と ProcessRecording baseline / resume の一致を検証する。full-model acceptance の契約は [偽キャプチャ engine テストハーネス](windows.md#偽キャプチャ-engine-テストハーネス) を参照する。
 
-fixture は pinned Haas-ja `int8dyn` model を使い、full-model acceptance はその固定 engine profile の処理経路を検証します。
+fixture は pinned Haas-ja int8 model を使い、full-model acceptance はその固定 engine profile の処理経路を検証します。
 
 Windows の `./scripts/test-windows.ps1 -FullModel` は通常の build / test、driver self-tests、deterministic fake-capture acceptance の後に pinned model fetch と同じ3つの数値 suite を実行します。release の ProcessRecording / EvaluateASR / EngineHarness を build して ONNX Runtime DLL を配置し、既存 ProcessRecording acceptance driver の後に `full-model` engine acceptance を実行します。Linux と異なり、Windows は canonical 16 kHz mono に加えて、fixture の各 PCM16 sample を3回繰り返して両 channel に置いた 48 kHz stereo scenario を実行します。Windows full-model run は手動 opt-in であり、通常の Windows CI は deterministic acceptance のみで、実モデル acceptance を主張しません。
 

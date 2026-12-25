@@ -2,66 +2,84 @@ import MacAmbientJevONNX
 
 internal struct HaasDecoderJoint: TDTJoint {
     struct State {
-        let previousToken: Int32
-        let states1: ONNXValue
-        let states2: ONNXValue
+        let decoderState: ONNXValue
+        let decoderProjected: ONNXValue
     }
 
-    private let session: ONNXSession
+    static let stateSize = 48_640
+    /// `mode` index of the verbatim style, which keeps fillers and restarts in the text.
+    private static let verbatimMode: Int32 = 0
+
+    private let step: ONNXSession
+    private let joint: ONNXSession
     private let environment: ONNXEnvironment
     private let encoded: HaasEncodedAudio
+    private let mode: ONNXValue
 
-    init(session: ONNXSession, environment: ONNXEnvironment, encoded: HaasEncodedAudio) {
-        self.session = session
+    init(step: ONNXSession, joint: ONNXSession, environment: ONNXEnvironment, encoded: HaasEncodedAudio) throws {
+        self.step = step
+        self.joint = joint
         self.environment = environment
         self.encoded = encoded
+        self.mode = try ONNXValue(environment: environment, tensor: .int32(shape: [1], values: [Self.verbatimMode]))
     }
 
-    func initialState() throws -> State {
-        let zeros = [Float](repeating: 0, count: 2 * 20_480)
-        return State(
-            previousToken: Int32(TDTGreedyDecoder.blank),
-            states1: try ONNXValue(environment: environment, tensor: .float32(shape: [2, 1, 20_480], values: zeros)),
-            states2: try ONNXValue(environment: environment, tensor: .float32(shape: [2, 1, 20_480], values: zeros))
-        )
+    func start(frame: Int) throws -> (state: State, prediction: TDTPrediction) {
+        let zeros = try ONNXValue(environment: environment, tensor: .float32(
+            shape: [1, Int64(Self.stateSize)], values: [Float](repeating: 0, count: Self.stateSize)
+        ))
+        return try runStep(token: TDTGreedyDecoder.blank, frame: frame, decoderState: zeros)
     }
 
-    func step(frame: Int, state: State) throws -> (logits: [Float], stateAfterEmitting: (Int) -> State) {
-        let offset = frame * HaasEncodedAudio.width
-        let frameValues = Array(encoded.frames[offset..<(offset + HaasEncodedAudio.width)])
-        let frameInput = try ONNXValue(
-            environment: environment,
-            tensor: .float32(shape: [1, Int64(HaasEncodedAudio.width), 1], values: frameValues)
-        )
-        let targetInput = try ONNXValue(
-            environment: environment,
-            tensor: .int32(shape: [1, 1], values: [state.previousToken])
-        )
-        let targetLength = try ONNXValue(
-            environment: environment,
-            tensor: .int32(shape: [1], values: [1])
-        )
-        let outputs = try session.runValues(
+    func predict(frame: Int, state: State) throws -> TDTPrediction {
+        let outputs = try joint.runValues(
             inputs: [
-                (name: "encoder_outputs", value: frameInput),
-                (name: "targets", value: targetInput),
-                (name: "target_length", value: targetLength),
-                (name: "input_states_1", value: state.states1),
-                (name: "input_states_2", value: state.states2)
+                (name: "encoded_projected", value: try frameValue(frame)),
+                (name: "decoder_projected", value: state.decoderProjected)
             ],
-            outputNames: ["outputs", "output_states_1", "output_states_2"]
+            outputNames: ["token", "duration"]
         )
-        let logitsTensor = try outputs[0].tensor()
-        guard case let .float32(shape: logitsShape, values: logits) = logitsTensor,
-              logitsShape == [1, 1, 1, 3078],
-              outputs[1].shape == [2, 1, 20_480],
-              outputs[2].shape == [2, 1, 20_480] else {
-            throw HaasASRError.unexpectedGraph("decoder_joint returned invalid logits or recurrent-state shapes/types")
+        return try prediction(token: outputs[0], duration: outputs[1])
+    }
+
+    func emit(_ token: Int, frame: Int, state: State) throws -> (state: State, prediction: TDTPrediction) {
+        try runStep(token: token, frame: frame, decoderState: state.decoderState)
+    }
+
+    private func runStep(
+        token: Int, frame: Int, decoderState: ONNXValue
+    ) throws -> (state: State, prediction: TDTPrediction) {
+        let label = try ONNXValue(environment: environment, tensor: .int32(shape: [1], values: [Int32(token)]))
+        let outputs = try step.runValues(
+            inputs: [
+                (name: "label", value: label),
+                (name: "decoder_state", value: decoderState),
+                (name: "mode", value: mode),
+                (name: "encoded_projected", value: try frameValue(frame))
+            ],
+            outputNames: ["next_decoder_state", "decoder_projected", "token", "duration"]
+        )
+        return (
+            State(decoderState: outputs[0], decoderProjected: outputs[1]),
+            try prediction(token: outputs[2], duration: outputs[3])
+        )
+    }
+
+    private func frameValue(_ frame: Int) throws -> ONNXValue {
+        let offset = frame * HaasEncodedAudio.width
+        return try ONNXValue(environment: environment, tensor: .float32(
+            shape: [1, Int64(HaasEncodedAudio.width)],
+            values: Array(encoded.frames[offset..<(offset + HaasEncodedAudio.width)])
+        ))
+    }
+
+    /// The graphs return a duration index; index `n` advances `n` frames.
+    private func prediction(token: ONNXValue, duration: ONNXValue) throws -> TDTPrediction {
+        guard case let .int32(shape: [1], values: tokens) = try token.tensor(),
+              case let .int32(shape: [1], values: durations) = try duration.tensor(),
+              (0...TDTGreedyDecoder.blank).contains(Int(tokens[0])), (0...4).contains(durations[0]) else {
+            throw HaasASRError.unexpectedGraph("decoder returned an invalid token or duration")
         }
-        let nextStates1 = outputs[1]
-        let nextStates2 = outputs[2]
-        return (logits, { token in
-            State(previousToken: Int32(token), states1: nextStates1, states2: nextStates2)
-        })
+        return TDTPrediction(token: Int(tokens[0]), duration: Int(durations[0]))
     }
 }

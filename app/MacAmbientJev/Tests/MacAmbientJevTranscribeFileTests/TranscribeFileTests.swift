@@ -516,6 +516,7 @@ struct TranscribeFileTests {
             "minimum_input_seconds": 0.25,
             "maximum_input_seconds": 30.0,
             "decoding": "tdt-greedy",
+            "output_style": "verbatim",
             "max_symbols_per_frame": 10,
             "intra_op_threads": 7,
             "segmentation": "silero-final-transcript"
@@ -576,7 +577,7 @@ struct TranscribeFileTests {
 
     @Test
     func payloadRejectsMissingOrMalformedHaasConfiguration() {
-        let requiredKeys = ["language", "minimum_input_seconds", "maximum_input_seconds", "decoding", "max_symbols_per_frame", "intra_op_threads"]
+        let requiredKeys = ["language", "minimum_input_seconds", "maximum_input_seconds", "decoding", "output_style", "max_symbols_per_frame", "intra_op_threads"]
         for key in requiredKeys {
             var configuration = validASRConfiguration()
             configuration.removeValue(forKey: key)
@@ -608,6 +609,7 @@ struct TranscribeFileTests {
             "minimum_input_seconds": "0.25",
             "maximum_input_seconds": "30.0",
             "decoding": "tdt-greedy",
+            "output_style": "verbatim",
             "max_symbols_per_frame": "10",
             "intra_op_threads": "7"
         ]

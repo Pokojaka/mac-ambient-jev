@@ -25,10 +25,10 @@ public struct PortableInstalledModelLayout: Sendable, Equatable {
             .appending(path: SileroVADModel.filename, directoryHint: .notDirectory)
     }
 
-    /// `haas-ja-onnx-int8dyn-<commit>`, the directory fetched under `downloadedRoot`.
+    /// `haas-ja-v1.5-onnx-int8-<commit>`, the directory fetched under `downloadedRoot`.
     public func haasDirectory() throws -> URL {
         let manifest = try HaasASRModel.manifest()
-        return downloadedRoot.appending(path: "haas-ja-onnx-int8dyn-\(manifest.commit)", directoryHint: .isDirectory)
+        return downloadedRoot.appending(path: "haas-ja-v1.5-onnx-int8-\(manifest.commit)", directoryHint: .isDirectory)
     }
 
     /// `clause-tagger/<Hugging Face commit>/clause-tagger-onnx`

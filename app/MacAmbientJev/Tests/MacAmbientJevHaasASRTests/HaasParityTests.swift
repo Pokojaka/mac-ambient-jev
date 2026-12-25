@@ -54,7 +54,7 @@ struct HaasParityTests {
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RUN_MODEL_TESTS"] == "1", "Set RUN_MODEL_TESTS=1 and HAAS_ASR_ONNX_MODEL_DIRECTORY to run model parity."))
     func rejectsDecoderGraphAtEncoderPath() throws {
-        let source = try haasModelDirectory().appendingPathComponent("int8dyn", isDirectory: true)
+        let source = try haasModelDirectory().appendingPathComponent("Haas-ja-v1.5-int8", isDirectory: true)
         let manager = FileManager.default
         let temporary = manager.temporaryDirectory.appendingPathComponent("haas-wrong-graph-\(UUID().uuidString)", isDirectory: true)
         try manager.createDirectory(at: temporary, withIntermediateDirectories: false)
@@ -62,10 +62,9 @@ struct HaasParityTests {
             do { try manager.removeItem(at: temporary) }
             catch { Issue.record("Could not remove test directory \(temporary.path): \(error)") }
         }
-        let int8dyn = temporary.appendingPathComponent("int8dyn", isDirectory: true)
-        try manager.createDirectory(at: int8dyn, withIntermediateDirectories: false)
-        try manager.copyItem(at: source.appendingPathComponent("decoder_joint.onnx"), to: int8dyn.appendingPathComponent("encoder.onnx"))
-        try manager.copyItem(at: source.appendingPathComponent("decoder_joint.onnx.data"), to: int8dyn.appendingPathComponent("decoder_joint.onnx.data"))
+        let modelDirectory = temporary.appendingPathComponent("Haas-ja-v1.5-int8", isDirectory: true)
+        try manager.createDirectory(at: modelDirectory, withIntermediateDirectories: false)
+        try manager.copyItem(at: source.appendingPathComponent("decoder_joint.onnx"), to: modelDirectory.appendingPathComponent("encoder.onnx"))
         do {
             _ = try HaasONNXGraphs(files: HaasASRModelFiles(verifiedDirectory: temporary), environment: ONNXEnvironment.shared(), intraOpThreads: 4)
             Issue.record("Expected HaasASRError.unexpectedGraph for decoder at encoder path")

@@ -29,7 +29,7 @@ extension MacModel {
     /// The model directory relative to `modelsRoot`.
     var relativeDirectory: String {
         switch self {
-        case .asr: "haas-ja-onnx-int8dyn"
+        case .asr: "haas-ja-v1.5-onnx-int8"
         case .vad: "fluidaudio-silero-vad"
         }
     }

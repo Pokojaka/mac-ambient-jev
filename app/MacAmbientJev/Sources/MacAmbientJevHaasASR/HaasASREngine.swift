@@ -4,7 +4,7 @@ import MacAmbientJevONNX
 
 internal struct LoadedHaasModel {
     let graphs: HaasONNXGraphs
-    let tokenizer: SentencePieceDecoder
+    let tokenizer: HaasTokenizer
 }
 
 /// 最大時間を超える音声入力は拒否し、分割して処理しません。
@@ -31,11 +31,12 @@ public actor HaasASREngine: ASREngine {
         self.locateModel = locateModel
         self.provenanceValue = RunProvenance(
             engine: "onnxruntime-haas-tdt",
-            model: "Sanami/haas-ja-onnx/int8dyn",
-            version: "haas-ja-v1.0@\(modelCommit)+onnxruntime@\(ONNXEnvironment.runtimeVersion)",
+            model: "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8",
+            version: "haas-ja-v1.5@\(modelCommit)+onnxruntime@\(ONNXEnvironment.runtimeVersion)",
             configuration: [
                 "language": "ja",
                 "decoding": "tdt-greedy",
+                "output_style": "verbatim",
                 "max_symbols_per_frame": String(TDTGreedyDecoder.maxSymbolsPerFrame),
                 "intra_op_threads": String(intraOpThreads),
                 "minimum_input_seconds": String(ASRAudioInput.minimumDurationSeconds),
@@ -67,7 +68,7 @@ public actor HaasASREngine: ASREngine {
                 environment: ONNXEnvironment.shared(),
                 intraOpThreads: intraOpThreads
             )
-            let tokenizer = try SentencePieceDecoder(modelData: Data(contentsOf: files.tokenizer))
+            let tokenizer = try HaasTokenizer(json: Data(contentsOf: files.tokenizer))
             guard preparationGeneration == generation else { throw CancellationError() }
             loaded = LoadedHaasModel(graphs: graphs, tokenizer: tokenizer)
             state = .ready
@@ -111,7 +112,7 @@ public actor HaasASREngine: ASREngine {
             let encoded = try loaded.graphs.encode(features)
             let tokenIDs = try TDTGreedyDecoder.decode(
                 frameCount: encoded.frameCount,
-                joint: loaded.graphs.joint(encoded)
+                joint: try loaded.graphs.joint(encoded)
             )
             let text = loaded.tokenizer.decode(tokenIDs)
             state = .ready

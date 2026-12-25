@@ -37,8 +37,8 @@ MODEL_VARIABLES = (
     CLAUSE_TAGGER_VARIABLE,
 )
 ASR_ENGINE = "onnxruntime-haas-tdt"
-ASR_MODEL = "Sanami/haas-ja-onnx/int8dyn"
-ASR_VERSION_PREFIX = "haas-ja-v1.0@"
+ASR_MODEL = "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8"
+ASR_VERSION_PREFIX = "haas-ja-v1.5@"
 ONNX_RUNTIME_VERSION = json.loads((REPOSITORY_ROOT / "scripts/pins.json").read_text(encoding="utf-8"))["onnxruntime"]["version"]
 
 THREADS = 2
@@ -156,7 +156,7 @@ def expected_asr_model(manifest: Path = HAAS_MANIFEST) -> str:
     require(isinstance(entry, dict), f"{manifest} has an invalid Haas ASR model identity")
     commit = entry.get("commit")
     require(
-        entry.get("repository") == "Sanami/haas-ja-onnx"
+        entry.get("repository") == "third-intelligence/Haas-ja-v1.5-ONNX"
         and isinstance(commit, str)
         and re.fullmatch(r"[0-9a-f]{40}", commit) is not None,
         f"{manifest} has an invalid Haas ASR model identity",
