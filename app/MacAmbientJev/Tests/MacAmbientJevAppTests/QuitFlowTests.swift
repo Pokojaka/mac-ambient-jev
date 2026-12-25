@@ -615,6 +615,8 @@ func quitInterruptionIsNotReportedAsHeat() async throws {
     await secondGate.arm()
     let second = gatedState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults, asrGate: secondGate)
     await second.startupMaintenanceTask?.value
+    // The recovered session is parked until the models are ready.
+    await second.processingCoordinator.waitUntilIdle()
     second.refreshSavedSessions()
     #expect(try listedStatus(sessionID, in: second) == "一時停止中")
     second.prepareModels()
