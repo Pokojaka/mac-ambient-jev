@@ -320,9 +320,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
                     "録音は保存しましたが、一部の音声が欠落した可能性があります。",
                     tone: .warning
                 )
-            } else if hadNoLiveText {
-                setCaptureStatus("録音を保存しました。続けて全文を文字起こしします", tone: .neutral)
-            } else if let vadFailureText {
+            } else if let vadFailureText, !hadNoLiveText {
                 setCaptureStatus(
                     "録音を保存しました。発話検出を後で再実行します: \(vadFailureText)",
                     tone: .warning

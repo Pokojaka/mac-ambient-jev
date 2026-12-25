@@ -102,12 +102,12 @@ func recordingWithoutModelsExplainsTheMissingText() async throws {
     await state.modelPreparer.runTask?.value
     #expect(state.modelPreparation.phase == .ready)
     #expect(state.emptyTranscriptMessage == .recordingContinues(
-        "モデルの準備前に始めた録音のため、録音中は文字が出ません。録音を止めると、全文がここに出ます。"
+        "準備が終わりました。この録音は、止めると全文がここに出ます。次の録音からは、話しながら文字が出ます。"
     ))
 
     await state.stopRecording()
     #expect(!state.isRecordingWithoutLiveText)
-    #expect(state.statusText == "録音を保存しました。続けて全文を文字起こしします")
+    #expect(state.statusText == "録音を保存しました（00:01）")
     #expect(state.statusTone == .neutral)
     await state.processingCoordinator.waitUntilIdle()
 }
@@ -153,6 +153,31 @@ func failedModelsExplainTheRetry() async throws {
     await state.modelPreparer.runTask?.value
     #expect(state.emptyTranscriptMessage == .recordingContinues(
         "モデルを準備できなかったため、文字はまだ出ません。設定の「モデルを取得」でやり直すと、録音を止めた後に全文が出ます。"
+    ))
+    await state.stopRecording()
+    await state.processingCoordinator.waitUntilIdle()
+}
+
+@MainActor
+@Test("a recording with ready models says when text appears, and says so when live text stopped", .timeLimit(.minutes(10)))
+func recordingWithModelsSaysWhenTextAppears() async throws {
+    let (root, paths) = temporaryRecordingPaths()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (defaults, suiteName) = try temporaryDefaults()
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let engine = FakeAppCaptureEngine()
+    engine.stopResult = cleanStopResult(testCheckpoint())
+    let state = makeState(paths: paths, defaults: defaults, engine: engine)
+    await state.startupMaintenanceTask?.value
+
+    await state.startRecording()
+    await state.modelPreparer.runTask?.value
+    #expect(state.emptyTranscriptMessage == .recordingContinues(
+        "話した内容は、区切りごとにここに出ます。最初の文字が出るまで、30秒以上かかることがあります。"
+    ))
+    state.liveTranscription.vadFailureText = "テスト"
+    #expect(state.emptyTranscriptMessage == .recordingContinues(
+        "録音中の文字起こしは止まりました。録音を止めた後に、残りを文字起こしします。"
     ))
     await state.stopRecording()
     await state.processingCoordinator.waitUntilIdle()

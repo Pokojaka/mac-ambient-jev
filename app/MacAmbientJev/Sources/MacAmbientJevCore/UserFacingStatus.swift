@@ -62,7 +62,7 @@ extension MicInputStatus {
         "発話検出が使えないため、声の大きさを確認できません。マイクの位置と入力音量を確認してください。"
     /// The models are not on disk yet, so the microphone is not the cause.
     public static let speechMonitoringWaitsForModelsText =
-        "モデルの準備前に始めた録音のため、声が小さくても注意を出せません。マイクの問題ではありません。"
+        "声が小さいときの注意は、次の録音から表示します。"
 }
 
 extension MicInputAdjustment {

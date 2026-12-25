@@ -1,3 +1,4 @@
+import Foundation
 import MacAmbientJevCore
 
 /// What the main window says while it has no transcript rows.
@@ -27,8 +28,8 @@ struct EmptyTranscriptMessage: Equatable {
 
 extension AppState {
     var emptyTranscriptMessage: EmptyTranscriptMessage {
-        if isRecordingWithoutLiveText || isRecording {
-            return recordingMessage ?? .nothingRecorded
+        if let recordingSessionID, isRecordingWithoutLiveText || isRecording {
+            return recordingMessage(sessionID: recordingSessionID)
         }
         if let displayedSessionID {
             guard queuedProcessingSessionIDs.contains(displayedSessionID) else { return .nothingRecorded }
@@ -38,8 +39,7 @@ extension AppState {
         return hasSavedRecordings ? .savedRecordings : .nothingRecorded
     }
 
-    /// Nil when live transcription can show text.
-    private var recordingMessage: EmptyTranscriptMessage? {
+    private func recordingMessage(sessionID: UUID) -> EmptyTranscriptMessage {
         if case .failed = modelPreparation.phase {
             return .recordingContinues(
                 "モデルを準備できなかったため、文字はまだ出ません。設定の「モデルを取得」でやり直すと、録音を止めた後に全文が出ます。"
@@ -48,15 +48,18 @@ extension AppState {
         if isRecordingWithoutLiveText {
             return .recordingContinues(
                 modelPreparation.phase == .ready
-                    ? "モデルの準備前に始めた録音のため、録音中は文字が出ません。録音を止めると、全文がここに出ます。"
+                    ? "準備が終わりました。この録音は、止めると全文がここに出ます。次の録音からは、話しながら文字が出ます。"
                     : "初回はモデルの準備が必要なため、録音中は文字が出ません。録音を止めて準備が終わると、全文がここに出ます。"
             )
+        }
+        if liveTranscription.vadFailureText != nil || liveTranscription.failure(sessionID: sessionID) != nil {
+            return .recordingContinues("録音中の文字起こしは止まりました。録音を止めた後に、残りを文字起こしします。")
         }
         switch modelPreparation.phase {
         case .idle, .downloading:
             return .recordingContinues("モデルの準備が終わるまで、文字は出ません。それまでに話した分は、録音を止めた後に出ます。")
         case .loading, .ready, .failed:
-            return nil
+            return .recordingContinues("話した内容は、区切りごとにここに出ます。最初の文字が出るまで、30秒以上かかることがあります。")
         }
     }
 }
