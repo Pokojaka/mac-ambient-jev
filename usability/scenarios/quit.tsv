@@ -36,3 +36,7 @@ wait	3
 shot	q07
 wait	6
 shot	q08
+wait	2
+shot	q09
+wait	2
+shot	q10
