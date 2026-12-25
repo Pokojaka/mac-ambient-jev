@@ -3,6 +3,8 @@ import MacAmbientJevCore
 
 struct LiveTranscriptView: View {
     @ObservedObject var viewModel: LiveTranscriptViewModel
+    let emptyMessage: EmptyTranscriptMessage
+    let onOpenSavedRecordings: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -12,11 +14,15 @@ struct LiveTranscriptView: View {
                 Divider()
 
                 if viewModel.rows.isEmpty {
-                    ContentUnavailableView(
-                        "文字起こしはまだありません",
-                        systemImage: "waveform",
-                        description: Text("録音を開始するか、音声ファイルを読み込むとここに文字起こしが表示されます。")
-                    )
+                    ContentUnavailableView {
+                        Label(emptyMessage.title, systemImage: "waveform")
+                    } description: {
+                        Text(emptyMessage.description)
+                    } actions: {
+                        if emptyMessage == .savedRecordings {
+                            Button("保存済み録音を開く", action: onOpenSavedRecordings)
+                        }
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     transcriptList(proxy: proxy)

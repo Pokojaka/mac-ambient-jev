@@ -104,6 +104,18 @@ final class AppState: ObservableObject {
     @Published var processingStatusText: String?
     @Published private(set) var processingQueue = ProcessingQueueSnapshot.empty
     @Published var savedSessionOperations = SavedSessionOperations()
+    /// Known from launch, before the catalog is read, so the main window can point to earlier recordings.
+    @Published var hasSavedRecordings = false
+    /// The recording that started before the speech-detection model was on disk. It shows no text until it stops.
+    @Published private(set) var recordingWithoutLiveTextID: UUID?
+
+    func markRecordingWithoutLiveText(_ sessionID: UUID) {
+        recordingWithoutLiveTextID = sessionID
+    }
+
+    var isRecordingWithoutLiveText: Bool {
+        recordingSessionID != nil && recordingSessionID == recordingWithoutLiveTextID
+    }
 
     func processingQueueDidChange(_ snapshot: ProcessingQueueSnapshot) {
         processingQueue = snapshot
@@ -245,6 +257,7 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated { self?.terminateCapture() }
         }
         processingQueue = processingCoordinator.queueSnapshot
+        findSavedRecordings()
         if !pausesProcessing {
             processingCoordinator.beginStorageMaintenance()
             startupMaintenanceTask = Task { [weak self] in

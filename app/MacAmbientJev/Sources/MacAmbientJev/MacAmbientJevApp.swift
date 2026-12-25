@@ -84,7 +84,9 @@ private struct ContentView: View {
             statusBar
             Divider()
             LiveTranscriptView(
-                viewModel: appState.transcriptViewModel
+                viewModel: appState.transcriptViewModel,
+                emptyMessage: appState.emptyTranscriptMessage,
+                onOpenSavedRecordings: openSavedRecordings
             )
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -104,10 +106,10 @@ private struct ContentView: View {
                 .help(importHelp)
 
                 Button {
-                    appState.refreshSavedSessions()
-                    openWindow(id: SavedSessionsWindow.id)
+                    openSavedRecordings()
                 } label: {
-                    Label("保存済み録音", systemImage: "waveform.and.mic")
+                    Label("保存済み録音", systemImage: "list.bullet")
+                        .labelStyle(.titleAndIcon)
                 }
                 .help("これまでの録音と読み込んだ音声を一覧で表示")
 
@@ -145,6 +147,11 @@ private struct ContentView: View {
                 .help("音声認識モデル、保存先、マイクの設定を表示")
             }
         }
+    }
+
+    private func openSavedRecordings() {
+        appState.refreshSavedSessions()
+        openWindow(id: SavedSessionsWindow.id)
     }
 
     private var importHelp: String {
@@ -257,9 +264,11 @@ private struct ContentView: View {
     @ViewBuilder
     private func micInputStatusRows(_ status: MicInputStatus) -> some View {
         if appState.isRecording, status.speechMonitoringUnavailable {
-            Text(MicInputStatus.speechMonitoringUnavailableText)
+            Text(appState.isRecordingWithoutLiveText
+                 ? MicInputStatus.speechMonitoringWaitsForModelsText
+                 : MicInputStatus.speechMonitoringUnavailableText)
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(appState.isRecordingWithoutLiveText ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         if appState.isRecording, let warning = status.warning {

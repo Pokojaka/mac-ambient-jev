@@ -21,6 +21,21 @@ func catalogSortsSessionsNewestFirstAndReportsMissingAudio() throws {
 }
 
 
+@Test
+func hasSessionsCountsFoldersOnly() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let catalog = SavedSessionCatalog(fileManager: .default)
+    #expect(try !catalog.hasSessions(sessionsRoot: root))
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data().write(to: root.appending(path: ".DS_Store"))
+    #expect(try !catalog.hasSessions(sessionsRoot: root))
+    try writeCatalogSession(
+        id: UUID(), createdAt: 1_700_000_000, source: .recording(.microphone), root: root, includeAudio: false
+    )
+    #expect(try catalog.hasSessions(sessionsRoot: root))
+}
+
 @Test(arguments: [0.0, -1.0, Double.nan, Double.infinity, -Double.infinity, 48_000.0])
 func catalogRejectsNoncanonicalCheckpointSampleRate(_ sampleRate: Double) throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

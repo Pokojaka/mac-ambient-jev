@@ -170,7 +170,8 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
     func liveSessionStartDidFail(sessionID: UUID, error: any Error) {
         if error is LiveModelsNotFetched {
             liveTranscription.vadFailureText = "発話検出モデルが未取得でした"
-            processingStatusText = modelPreparation.waitingText
+            markRecordingWithoutLiveText(sessionID)
+            processingStatusText = "録音中は文字が出ません。停止後に全文を文字起こしします"
             reportMicSpeechMonitoringUnavailable(sessionID: sessionID)
             return
         }
@@ -291,6 +292,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
     }
 
     func recordingDidFinish(_ outcome: RecordingFinishOutcome) {
+        let hadNoLiveText = isRecordingWithoutLiveText
         recording.finish()
         endMicInputSession()
         captureWarningText = nil
@@ -318,7 +320,7 @@ extension AppState: RecordingFinishEffects, RecordingStartEffects {
                     "録音は保存しましたが、一部の音声が欠落した可能性があります。",
                     tone: .warning
                 )
-            } else if let vadFailureText {
+            } else if let vadFailureText, !hadNoLiveText {
                 setCaptureStatus(
                     "録音を保存しました。発話検出を後で再実行します: \(vadFailureText)",
                     tone: .warning

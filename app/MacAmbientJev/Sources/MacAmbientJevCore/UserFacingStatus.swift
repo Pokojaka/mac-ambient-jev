@@ -60,6 +60,9 @@ extension MicInputWarning {
 extension MicInputStatus {
     public static let speechMonitoringUnavailableText =
         "発話検出が使えないため、声の大きさを確認できません。マイクの位置と入力音量を確認してください。"
+    /// The models are not on disk yet, so the microphone is not the cause.
+    public static let speechMonitoringWaitsForModelsText =
+        "声が小さいときの注意は、次の録音から表示します。"
 }
 
 extension MicInputAdjustment {
