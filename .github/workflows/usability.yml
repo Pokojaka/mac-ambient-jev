@@ -12,29 +12,30 @@ permissions:
   contents: read
 
 jobs:
-  hang:
+  new-tests:
     runs-on: macos-26
-    timeout-minutes: 58
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        variant: [main, fixes]
-        attempt: [1, 2]
+        code: [fixed, defective]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
-          ref: ${{ matrix.variant == 'main' && 'main' || format('claude/blissful-bell-ynxn3o-{0}', matrix.variant) }}
+          ref: claude/blissful-bell-ynxn3o-fixes
           path: src
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Repeat the suite and sample it when it stops
+      - name: Put the three defects back under the new tests
+        if: matrix.code == 'defective'
+        run: python3 usability/restore_defects.py src
+      - name: Run the new tests
         working-directory: src
-        run: bash ../usability/repeat.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: hang-${{ matrix.variant }}-${{ matrix.attempt }}
-          path: src/hang
-          retention-days: 7
+        run: |
+          python3 -B scripts/fetch_onnxruntime.py
+          swift build --build-tests --package-path app/MacAmbientJev 2>&1 | tail -3
+          for run in $(seq ${{ matrix.code == 'fixed' && 30 || 1 }}); do
+            swift test --skip-build --package-path app/MacAmbientJev --filter 'releaseFailureAfterASavedRecordingIsAWarning|quitInterruptionIsNotReportedAsHeat|heatHoldIsReportedAsHeat' 2>&1 | grep -E '✘|Test run with'
+          done
