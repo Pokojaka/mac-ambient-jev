@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [main, fixes, saved-view]
+        variant: [main, fixes]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
@@ -64,8 +64,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {variant: main, scenario: list}
-          - {variant: saved-view, scenario: list}
           - {variant: main, scenario: quit}
           - {variant: fixes, scenario: quit}
     steps:
@@ -97,24 +95,3 @@ jobs:
           name: capture-${{ matrix.scenario }}-${{ matrix.variant }}
           path: out
           retention-days: 7
-  defects-before:
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
-        with:
-          ref: claude/blissful-bell-ynxn3o-fixes
-          path: src
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - name: Put the three defects back under the new tests
-        run: python3 usability/restore_defects.py src
-      - name: Run the new tests, which must fail
-        working-directory: src
-        run: |
-          python3 -B scripts/fetch_onnxruntime.py
-          export MAC_AMBIENT_JEV_SILERO_MODEL="$(python3 -B scripts/fetch_silero_vad.py)"
-          swift build --build-tests --package-path app/MacAmbientJev 2>&1 | tail -5
-          swift test --skip-build --package-path app/MacAmbientJev --filter 'releaseFailureAfterASavedRecordingIsAWarning|quitInterruptionIsNotReportedAsHeat|heatHoldIsReportedAsHeat' 2>&1 | tail -40

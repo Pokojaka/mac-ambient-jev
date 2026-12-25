@@ -26,16 +26,13 @@ wait	0.3
 shot	q03-quitting
 wait	8
 sh	open run/MacAmbientJev.app
-wait	2
-front
+waitfor	保存済み録音	20
 click	保存済み録音	AXButton
-wait	1
 shot	q04-relaunched
-wait	4
 shot	q05
-wait	5
+wait	1
 shot	q06
-wait	8
+wait	3
 shot	q07
-wait	10
+wait	6
 shot	q08
