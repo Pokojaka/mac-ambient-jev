@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [finder]
+        scenario: [second, finder]
     steps:
       - uses: actions/checkout@v5
       - name: Restore the built app
@@ -64,6 +64,11 @@ jobs:
           path: usability-app.tar
           fail-on-cache-miss: true
           key: usability-app-${{ hashFiles('app/**', 'scripts/build_app.sh', 'scripts/app_info_plist.sh') }}
+      - name: Make room for a recording
+        run: |
+          df -h /
+          rm -rf /Users/runner/Library/Android/sdk
+          df -h /
       - name: Install a loopback microphone
         run: |
           brew install --quiet blackhole-2ch switchaudio-osx

@@ -1,0 +1,19 @@
+sh	cp usability/speech.wav "$HOME/Desktop/lecture.wav"
+wait	4
+click	音声ファイルを読み込む	AXButton
+wait	3
+clickxy	200	254
+wait	2
+click	lecture.wav
+wait	2
+click	読み込む	AXButton
+waitfor	文字起こしが完了しました	240
+click	設定	AXButton
+wait	2
+click	Finderで表示	AXButton
+wait	4
+shot	f01-finder-sessions
+sh	find "$HOME/Library/Containers/app.mac-ambient-jev/Data/Library/Application Support/mac-ambient-jev/sessions" | head -40
+sh	osascript -e 'tell application "Finder" to set target of front Finder window to (first folder of (target of front Finder window))'
+wait	3
+shot	f02-finder-session
