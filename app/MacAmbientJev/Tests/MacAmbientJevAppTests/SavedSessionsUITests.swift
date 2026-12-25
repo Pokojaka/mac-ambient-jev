@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import MacAmbientJev
 import MacAmbientJevCore
@@ -363,6 +365,7 @@ private func helpView(
     let heldIDs: Set<UUID> = isModelHeld ? [session.sessionID] : []
     return SavedSessionsView(
         sessions: [.readable(session)], selectedSessionURL: session.sessionURL,
+        transcript: LiveTranscriptViewModel(),
         isRecordingOrImporting: false, isStoppingForQuit: isStoppingForQuit,
         isMaintainingStorage: isMaintainingStorage, queuedSessionIDs: heldIDs, modelHeldSessionIDs: heldIDs,
         modelWaitingText: modelPreparation.waitingText, sessionExports: [:], exportProbeFailures: [:], hasExportDestination: true,
@@ -546,4 +549,63 @@ func staleBookmarkRefreshDiscardsInFlightWritesToTheOldPath() async throws {
         Issue.record("expected the export that triggered the refresh to stay cached")
         return
     }
+}
+
+@MainActor
+private func emptyTranscriptText(_ state: AppState, isQueued: Bool = false, modelHoldText: String? = nil) -> String {
+    SavedTranscriptView(viewModel: state.transcriptViewModel, isQueued: isQueued, modelHoldText: modelHoldText).emptyText
+}
+
+@MainActor
+@Test("selecting a recording shows its saved rows in the detail", .timeLimit(.minutes(10)))
+func selectedRecordingShowsItsTranscriptRows() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (_, url) = try await completeImportedSession(paths: paths, root: root)
+    state.refreshSavedSessions()
+
+    state.selectSavedSession(sessionURL: url)
+
+    #expect(state.transcriptViewModel.rows.map(\.text) == ["書き出しテスト"])
+    let withRows = NSHostingView(rootView: SavedTranscriptView(
+        viewModel: state.transcriptViewModel, isQueued: false, modelHoldText: nil
+    ))
+    let headingOnly = NSHostingView(rootView: Text("文字起こし").font(.headline))
+    #expect(withRows.fittingSize.height > headingOnly.fittingSize.height + 10)
+}
+
+@MainActor
+@Test("a recording without rows explains why", .timeLimit(.minutes(10)))
+func selectedRecordingWithoutRowsExplainsWhy() async throws {
+    let root = tempRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let (state, paths) = try makeState(root: root)
+    let (_, unreadable) = try await completeImportedSession(paths: paths, root: root)
+    try Data("broken\n".utf8).write(to: SessionLayout(sessionURL: unreadable).eventsURL)
+    let source = root.appending(path: "b.wav")
+    try wavBytes(frames: 16_000).write(to: source)
+    let unprocessed = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: UUID(), source: .imported(originalFilename: "b.wav"),
+        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    _ = try AudioImporter().importFile(source, into: unprocessed)
+    let withoutAudio = try SessionBootstrapper(fileManager: .default).createSession(
+        paths: paths, sessionID: UUID(), source: .recording(.microphone),
+        createdAt: Date(), timeZone: TimeZone(secondsFromGMT: 0)!
+    )
+    state.refreshSavedSessions()
+
+    state.selectSavedSession(sessionURL: unreadable)
+    #expect(state.transcriptViewModel.rows.isEmpty)
+    #expect(emptyTranscriptText(state).hasPrefix("保存済み文字起こしを読み込めませんでした: "))
+
+    state.selectSavedSession(sessionURL: withoutAudio)
+    #expect(emptyTranscriptText(state) == "保存済み音声を使えないため、文字起こしを表示できません")
+
+    state.selectSavedSession(sessionURL: unprocessed)
+    #expect(emptyTranscriptText(state) == "この録音には文字起こしがありません")
+    #expect(emptyTranscriptText(state, isQueued: true) == "処理が進むと、できた行からここに表示します。")
+    #expect(emptyTranscriptText(state, isQueued: true, modelHoldText: "モデルの取得後に文字起こしします")
+        == "モデルの取得後に文字起こしします")
 }

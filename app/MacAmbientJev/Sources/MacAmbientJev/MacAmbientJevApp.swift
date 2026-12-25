@@ -357,6 +357,7 @@ private struct SavedSessionsWindow: View {
         SavedSessionsView(
             sessions: appState.savedSessions,
             selectedSessionURL: appState.selectedSavedSessionURL,
+            transcript: appState.transcriptViewModel,
             isRecordingOrImporting: appState.recordingPhase != .idle,
             isStoppingForQuit: appState.isStoppingForQuit,
             isMaintainingStorage: appState.processingQueue.isMaintainingStorage,
