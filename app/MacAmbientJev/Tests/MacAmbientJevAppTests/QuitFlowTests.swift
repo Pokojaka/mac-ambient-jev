@@ -611,16 +611,19 @@ func quitInterruptionIsNotReportedAsHeat() async throws {
     #expect(first.readableSavedSession(sessionID)?.processingStatus == .paused)
     #expect(try listedStatus(sessionID, in: first) == "一時停止中")
 
-    let secondGate = QuitGate()
+    // The list is read while the recovered session waits for the models, and not again when processing resumes.
+    let secondGate = QuitGate(), modelGate = QuitGate()
     await secondGate.arm()
-    let second = gatedState(engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults, asrGate: secondGate)
+    await modelGate.arm()
+    let second = gatedState(
+        engine: FakeAppCaptureEngine(), paths: paths, defaults: defaults, asrGate: secondGate, modelGate: modelGate
+    )
     await second.startupMaintenanceTask?.value
-    // The recovered session is parked until the models are ready.
     await second.processingCoordinator.waitUntilIdle()
     second.refreshSavedSessions()
-    #expect(try listedStatus(sessionID, in: second) == "一時停止中")
-    second.prepareModels()
+    await modelGate.release()
     await secondGate.waitUntilSuspended()
+    #expect(second.readableSavedSession(sessionID)?.processingStatus == .paused)
     #expect(try listedStatus(sessionID, in: second) == "処理中")
 
     await secondGate.release()
