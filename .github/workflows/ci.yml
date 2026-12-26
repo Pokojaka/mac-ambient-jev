@@ -4,29 +4,64 @@ on:
 jobs:
   mac:
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
-      - run: |
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; system_profiler SPDisplaysDataType
-          pip install -q coremltools==9.0 numpy soundfile onnxruntime==1.31.0 onnxruntime-ep-webgpu==0.5.0 huggingface_hub
-          git clone -q https://github.com/third-intelligence/Haas-ASR haas && git -C haas checkout -q e8764a8b01a3db66b1260eb43b424c3a3536828a
+      - name: Build
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          python3 -B scripts/fetch_onnxruntime.py
+          swift build -c release --build-tests --package-path app/MacAmbientJev -Xswiftc -enable-testing 2>&1 | tail -40
+      - name: Data
+        run: |
+          pip install -q soundfile numpy huggingface_hub
           python - <<'P'
+          import glob, os, shutil, soundfile as sf, numpy as np
           from huggingface_hub import snapshot_download as d
-          side = ['*/config.json', '*/mel*', '*/decoder.bin', '*/tokenizer.json', '*/vocab.json']
-          d('third-intelligence/Haas-ja-v1.5-ONNX', revision='c456bae7792f550169e40c6141ce311f112795c7', allow_patterns=['*/encoder.onnx', '*/encoder_weights.bin', *side], local_dir='models/onnx')
-          d('third-intelligence/Haas-ja-v1.5-CoreML', revision='d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061', allow_patterns=['*/encoder.mlpackage/*', *side], local_dir='models/coreml')
+          d('third-intelligence/Haas-ja-v1.5-ONNX', revision='c456bae7792f550169e40c6141ce311f112795c7', allow_patterns=['Haas-ja-v1.5-int8/*'], local_dir='t/models/onnx')
+          d('third-intelligence/Haas-ja-v1.5-CoreML', revision='d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061', allow_patterns=['*/encoder.mlpackage/*'], local_dir='t/cml')
+          os.makedirs('t/models/int8'); os.makedirs('t/models/fp16')
+          shutil.move('t/cml/Haas-ja-v1.5-int8', 't/models/int8/Haas-ja-v1.5-int8')
+          shutil.move('t/cml/Haas-ja-v1.5-fp16', 't/models/fp16/Haas-ja-v1.5-int8')
           P
-          mkdir wavs; cp app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_{short,long}.wav wavs/
+          mkdir t/wavs; cp app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_{short,long}.wav t/wavs/
           curl -sL https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/audio/test.tar.gz | tar xz
           python - <<'P'
-          import glob, soundfile as sf
-          for f in sorted(glob.glob('test/*.wav'))[:30]:
-              a, r = sf.read(f, dtype='float32'); sf.write('wavs/' + f.split('/')[-1], a, r)
+          import glob, soundfile as sf, numpy as np
+          fs = sorted(glob.glob('test/*.wav')); A = [sf.read(f, dtype='float32')[0] for f in fs[:120]]
+          for f, a in zip(fs[:100], A):
+              if len(a) <= 480000: sf.write('t/wavs/' + f.split('/')[-1], a, 16000)
+          # overlapping speech: the second speaker starts 2 s later, 5 dB quieter
+          for i in range(100, 120, 2):
+              a, b = A[i], A[i+1]; b = b * np.sqrt(np.mean(a**2)/np.mean(b**2)) * 10**(-5/20)
+              n = min(480000, max(len(a), 32000+len(b))); m = np.zeros(n, 'float32'); m[:min(n,len(a))] += a[:n]; e = min(n, 32000+len(b)); m[32000:e] += b[:e-32000]
+              sf.write(f't/wavs/overlap_{fs[i].split("/")[-1][:-4]}+{fs[i+1].split("/")[-1]}', m/max(1, abs(m).max()), 16000)
           P
-      - run: |
-          for b in cpu coreml-cpu-fp16 coreml-gpu-fp16 coreml-gpu-int8 coreml-ane-int8 webgpu; do
-            echo "== $b"; perl -e 'alarm 600; exec @ARGV' python trial/gpu.py $b haas models wavs out 2>&1 | grep -vE "^\s*$|Running|Converting" | tail -15 || true
+          ls t/wavs | wc -l
+      - name: Compare
+        run: |
+          run() { echo "== $1 out=$2 windows=$3"; TRIAL_BACKEND=$1 TRIAL_OUT=$2 TRIAL_WINDOWS=$3 TRIAL_ROOT=$PWD/t swift test -c release --skip-build --package-path app/MacAmbientJev -Xswiftc -enable-testing --filter gpuTrial 2>&1 | grep -vE "^(\[|Building|Build)" | tail -8; }
+          W=512,1008,2000,3008
+          run cpu cpu $W; run int8 int8 $W; run fp16 fp16 $W; run int8 int8-one 3008; run int8 int8-b $W; run cpu cpu-b $W
+          python - <<'P'
+          import json, glob
+          b = json.load(open('t/cpu.json'))['clips']
+          for f in sorted(glob.glob('t/*.json')):
+              r = json.load(open(f)); c = r['clips']
+              x = [round(sum(k['seconds'] for k in c if k['round']==n)*1000/sum(k['ms'] for k in c if k['round']==n), 1) for n in range(3)]
+              print(f, {k: round(v) for k, v in r.items() if k.endswith(('_ms', '_mb'))}, 'RTFx', x, 'same text', sum(p['text']==q['text'] for p, q in zip(c, b)), len(c))
+          P
+      - name: Production path
+        if: always()
+        run: |
+          export RUN_MODEL_TESTS=1 MAC_AMBIENT_JEV_TEST_APP_SUPPORT="$HOME/Library/Application Support"
+          swift test -c release --skip-build --package-path app/MacAmbientJev -Xswiftc -enable-testing --filter RealModelFetchIntegrationTests 2>&1 | tail -40
+          mkdir -p /tmp/s; for f in "" --asr-gpu; do
+            app/MacAmbientJev/.build/release/MacAmbientJevProcessRecording --sessions-root /tmp/s --keep-session $f t/wavs/voicevox_long.wav /tmp/out$f.json 2>&1 | tail -4; cat "/tmp/out$f.json" | head -c 1500; echo
           done
+          grep -rhoE '"engine":"(coreml|onnxruntime)-haas-tdt"[^}]{0,400}' /tmp/s | sort | uniq -c | head
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: trial, path: t/*.json}
