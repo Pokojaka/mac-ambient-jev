@@ -1,7 +1,7 @@
 /// The joint network's greedy choice at one encoder frame.
 struct TDTPrediction: Equatable {
     let token: Int
-    /// Encoder frames to advance.
+    /// Encoder frames the model predicts to advance.
     let duration: Int
 }
 
@@ -17,6 +17,9 @@ protocol TDTJoint {
     func emit(_ token: Int, frame: Int, state: State) throws -> (state: State, prediction: TDTPrediction)
 }
 
+/// A token advances by its predicted duration. A blank always advances one frame: the model can predict
+/// blanks longer than the gap to the next token, and skipping that token's frames can leave the rest of
+/// the speech blank.
 enum TDTGreedyDecoder {
     static let blank = 3072
     static let maxSymbolsPerFrame = 10
@@ -32,7 +35,7 @@ enum TDTGreedyDecoder {
 
         while true {
             if prediction.token == blank {
-                frame += max(1, prediction.duration)
+                frame += 1
                 guard frame < frameCount else { return tokens }
                 prediction = try joint.predict(frame: frame, state: state)
                 continue

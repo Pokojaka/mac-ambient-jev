@@ -57,16 +57,26 @@ struct TDTGreedyDecoderTests {
     }
 
     @Test(arguments: 0...4)
-    func blankDurationsAdvanceByDurationOrOne(_ duration: Int) throws {
-        let nextFrame = max(1, duration)
-        let joint = ScriptedJoint([
-            ScriptKey(frame: 0, previousToken: blank): TDTPrediction(token: blank, duration: duration),
-            ScriptKey(frame: nextFrame, previousToken: blank): TDTPrediction(token: blank, duration: 4)
-        ])
+    func aBlankAdvancesOneFrameWhateverItsDuration(_ duration: Int) throws {
+        let joint = ScriptedJoint(Dictionary(uniqueKeysWithValues: (0..<5).map {
+            (ScriptKey(frame: $0, previousToken: blank), TDTPrediction(token: blank, duration: duration))
+        }))
         #expect(try TDTGreedyDecoder.decode(frameCount: 5, joint: joint).isEmpty)
-        #expect(joint.calls == [
-            Call(kind: .start, frame: 0, emitted: []), Call(kind: .predict, frame: nextFrame, emitted: [])
-        ])
+        #expect(joint.calls.map(\.frame) == [0, 1, 2, 3, 4])
+    }
+
+    @Test(arguments: 1...3)
+    func aTokenOnOneFrameInsideALongBlankIsKept(_ tokenFrame: Int) throws {
+        // Every frame but one predicts a four-frame blank. After the token, its duration of 3 applies.
+        var script: [ScriptKey: TDTPrediction] = [:]
+        for frame in 0..<10 {
+            script[ScriptKey(frame: frame, previousToken: blank)] = TDTPrediction(token: blank, duration: 4)
+            script[ScriptKey(frame: frame, previousToken: 42)] = TDTPrediction(token: blank, duration: 4)
+        }
+        script[ScriptKey(frame: tokenFrame, previousToken: blank)] = TDTPrediction(token: 42, duration: 3)
+        let joint = ScriptedJoint(script)
+        #expect(try TDTGreedyDecoder.decode(frameCount: 10, joint: joint) == [42])
+        #expect(joint.calls.map(\.frame) == Array(0...tokenFrame) + Array((tokenFrame + 3)..<10))
     }
 
     @Test(arguments: [0, 1])
@@ -97,6 +107,7 @@ struct TDTGreedyDecoderTests {
         let joint = ScriptedJoint([
             ScriptKey(frame: 0, previousToken: blank): TDTPrediction(token: 7, duration: 1),
             ScriptKey(frame: 1, previousToken: 7): TDTPrediction(token: blank, duration: 2),
+            ScriptKey(frame: 2, previousToken: 7): TDTPrediction(token: blank, duration: 1),
             ScriptKey(frame: 3, previousToken: 7): TDTPrediction(token: 8, duration: 0),
             ScriptKey(frame: 3, previousToken: 8): TDTPrediction(token: blank, duration: 1)
         ])
@@ -104,6 +115,7 @@ struct TDTGreedyDecoderTests {
         #expect(joint.calls == [
             Call(kind: .start, frame: 0, emitted: []),
             Call(kind: .emit(7), frame: 1, emitted: []),
+            Call(kind: .predict, frame: 2, emitted: [7]),
             Call(kind: .predict, frame: 3, emitted: [7]),
             Call(kind: .emit(8), frame: 3, emitted: [7])
         ])

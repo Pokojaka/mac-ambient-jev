@@ -73,6 +73,18 @@ def load_speech(name: str):
     return audio[:MAX_SAMPLES]
 
 
+def advance_blanks_one_frame(session_type) -> None:
+    """Give the reference decoder the app's rule: a blank advances one frame, whatever duration the
+    model predicts."""
+    pick = session_type._pick
+
+    def pick_with_app_rule(self, *outputs):
+        token, duration = pick(self, *outputs)
+        return token, 1 if token == self.blank_id else duration
+
+    session_type._pick = pick_with_app_rule
+
+
 def write(name: str, value: dict) -> None:
     path = OUTPUT / name
     path.write_text(
@@ -98,7 +110,10 @@ def main() -> None:
 
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(args.reference_repository.resolve()))
+    from ondevice.onnx.decoder import OrtDecoderSession
     from ondevice.onnx.run import OnnxTranscriber
+
+    advance_blanks_one_frame(OrtDecoderSession)
 
     reference = OnnxTranscriber(
         args.model_dir, provider="cpu", threads=4, decoder_backend="onnx"
