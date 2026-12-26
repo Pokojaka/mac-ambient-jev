@@ -418,6 +418,11 @@ targets += [
         swiftSettings: onnxRuntimeIncludeSwiftSettings
     ),
     .executableTarget(
+        name: "GPUTrial",
+        dependencies: ["MacAmbientJevCore", "MacAmbientJevHaasASR", "MacAmbientJevRuntime"],
+        swiftSettings: onnxRuntimeIncludeSwiftSettings
+    ),
+    .executableTarget(
         name: "MacAmbientJev",
         dependencies: [
             "MacAmbientJevCore",

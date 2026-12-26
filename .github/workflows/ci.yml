@@ -13,7 +13,9 @@ jobs:
         run: |
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
           python3 -B scripts/fetch_onnxruntime.py
-          swift build -c release --build-tests --package-path app/MacAmbientJev -Xswiftc -enable-testing 2>&1 | tail -40
+          set -o pipefail
+          for p in GPUTrial MacAmbientJevProcessRecording; do swift build -c release --product $p --package-path app/MacAmbientJev -Xswiftc -enable-testing 2>&1 | grep -E "error|Compiling|Build" | tail -30; done
+          ls app/MacAmbientJev/.build/release/GPUTrial
       - name: Data
         run: |
           pip install -q soundfile numpy huggingface_hub
@@ -42,7 +44,7 @@ jobs:
           ls t/wavs | wc -l
       - name: Compare
         run: |
-          run() { echo "== $1 out=$2 windows=$3"; TRIAL_BACKEND=$1 TRIAL_OUT=$2 TRIAL_WINDOWS=$3 TRIAL_ROOT=$PWD/t swift test -c release --skip-build --package-path app/MacAmbientJev -Xswiftc -enable-testing --filter gpuTrial 2>&1 | grep -vE "^(\[|Building|Build)" | tail -8; }
+          run() { echo "== $1 out=$2 windows=$3"; TRIAL_BACKEND=$1 TRIAL_OUT=$2 TRIAL_WINDOWS=$3 TRIAL_ROOT=$PWD/t app/MacAmbientJev/.build/release/GPUTrial 2>&1 | tail -8; }
           W=512,1008,2000,3008
           run cpu cpu $W; run int8 int8 $W; run fp16 fp16 $W; run int8 int8-one 3008; run int8 int8-b $W; run cpu cpu-b $W
           python - <<'P'
@@ -57,7 +59,7 @@ jobs:
         if: always()
         run: |
           export RUN_MODEL_TESTS=1 MAC_AMBIENT_JEV_TEST_APP_SUPPORT="$HOME/Library/Application Support"
-          swift test -c release --skip-build --package-path app/MacAmbientJev -Xswiftc -enable-testing --filter RealModelFetchIntegrationTests 2>&1 | tail -40
+          swift test --package-path app/MacAmbientJev --filter 'RealModelFetchIntegrationTests|CoreMLHaas|Provenance|Manifest' 2>&1 | grep -vE '^\[|warning' | tail -50
           mkdir -p /tmp/s; for f in "" --asr-gpu; do
             app/MacAmbientJev/.build/release/MacAmbientJevProcessRecording --sessions-root /tmp/s --keep-session $f t/wavs/voicevox_long.wav /tmp/out$f.json 2>&1 | tail -4; cat "/tmp/out$f.json" | head -c 1500; echo
           done

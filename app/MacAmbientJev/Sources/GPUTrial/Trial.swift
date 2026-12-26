@@ -1,7 +1,6 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import CoreML
 import Foundation
-import Testing
 import MacAmbientJevCore
 import MacAmbientJevHaasASR
 @testable import MacAmbientJevRuntime
@@ -15,8 +14,7 @@ private func footprint() -> (now: Double, peak: Double) {
     return (Double(info.phys_footprint) / 1e6, Double(info.ledger_phys_footprint_peak) / 1e6)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["TRIAL_BACKEND"] != nil))
-func gpuTrial() async throws {
+@main struct Trial { static func main() async throws {
     let env = ProcessInfo.processInfo.environment
     let backend = env["TRIAL_BACKEND"]!, root = URL(fileURLWithPath: env["TRIAL_ROOT"]!, isDirectory: true)
     let files = HaasASRModelFiles(verifiedDirectory: root.appending(path: "models/onnx", directoryHint: .isDirectory))
@@ -55,4 +53,5 @@ func gpuTrial() async throws {
     let result: [String: Any] = ["backend": backend, "load_ms": load, "reload_ms": ms(clock.now - t), "loaded_mb": loaded.now,
                                  "end_mb": end.now, "peak_mb": end.peak, "clips": clips]
     try JSONSerialization.data(withJSONObject: result, options: [.withoutEscapingSlashes]).write(to: root.appending(path: "\(env["TRIAL_OUT"]!).json"))
+}
 }
