@@ -6,6 +6,7 @@ import MacAmbientJevPipeline
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
 
+    @AppStorage var usesGPUForASR: Bool
     @AppStorage var automaticMicInputVolume: Bool
     @AppStorage var isAutoExportEnabled: Bool
     @State private var statusMessage: String?
@@ -17,12 +18,20 @@ struct SettingsView: View {
     @State private var microphoneAccess = AVCaptureDevice.authorizationStatus(for: .audio)
 
     init(userDefaults: UserDefaults) {
+        _usesGPUForASR = AppStorage(
+            wrappedValue: ASRComputePreference.initialValue, ASRComputePreference.key, store: userDefaults
+        )
         _automaticMicInputVolume = AppStorage(
             wrappedValue: MicInputVolumePreference.initialValue, MicInputVolumePreference.key, store: userDefaults
         )
         _isAutoExportEnabled = AppStorage(
             wrappedValue: ExportDestinationStore.autoExportInitialValue, ExportDestinationStore.autoExportKey, store: userDefaults
         )
+    }
+
+    /// The download size of the models this run of the app uses.
+    private var modelSizeText: String {
+        appState.modelPreparation.requiredModels.contains(.asrGPUEncoder) ? "約1.33 GB" : "約690 MB"
     }
 
     private func modelStateColor(_ state: MacModelState) -> Color {
@@ -38,7 +47,7 @@ struct SettingsView: View {
             }
 
             Section("モデル") {
-                ForEach(MacModel.allCases, id: \.self) { model in
+                ForEach(appState.modelPreparation.requiredModels, id: \.self) { model in
                     LabeledContent(model.displayName) {
                         Text(appState.modelPreparation.state(model).text)
                             .foregroundStyle(modelStateColor(appState.modelPreparation.state(model)))
@@ -63,10 +72,16 @@ struct SettingsView: View {
                         || appState.modelPreparation.phase == .loading)
                     .help(appState.isStoppingForQuit
                         ? AppState.quitStoppingMessage("モデルの取得を開始")
-                        : "音声認識・発話区間検出のモデル（合計約690 MB）をダウンロードして確認する。失敗したときの再試行にも使う")
+                        : "音声認識・発話区間検出のモデル（合計\(modelSizeText)）をダウンロードして確認する。失敗したときの再試行にも使う")
                 }
 
-                Text("モデルは合計約690 MBで、アプリ内にダウンロードします。モデルがなくても録音は保存され、そろった時点で文字起こしが自動で始まります。")
+                Text("モデルは合計\(modelSizeText)で、アプリ内にダウンロードします。モデルがなくても録音は保存され、そろった時点で文字起こしが自動で始まります。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("音声認識に GPU を使う", isOn: $usesGPUForASR)
+                    .help("音声認識の計算の大部分を GPU で行う。切ると CPU だけで行う")
+                Text("切り替えは、アプリを開き直すと反映されます。使うには約640 MBのモデルを追加でダウンロードします。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -28,11 +28,11 @@
 
 `LiveTranscriptionState.enqueue` の前提条件は、区間が空でなく、失敗が記録されていないことです。VAD が空の終端区間を返す場合、coordinator は enqueue 前に空を除外します。`await registerLiveSegments` の待機中に ASR 認識失敗が記録されることがあり、登録完了後に coordinator は失敗状態を再確認し、失敗済みならキューへ追加しません。認識失敗が記録されると、既存の待機バッチも破棄します。一方、区間登録の永続化失敗は失敗を記録しても既存の未処理キューを空にせず保持します。未処理キューが残る間はアイドル時のモデル解放条件を満たさず、セッション処理または取消時の後始末までモデルは解放されません。
 
-Mac の ASR は日本語専用 Haas-ja-v1.5 を ONNX Runtime の CPU で実行し、演算スレッド数は固定 4 です。実エンジン名は `onnxruntime-haas-tdt`、モデル ID は [third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8](https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8) です。このモデルへの Mac の呼び出しに言語引数はありません。[Haas ASR manifest](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) は commit `c456bae7792f550169e40c6141ce311f112795c7` の5ファイルを固定し、model store が全ファイルの byte 数と SHA-256 を検証したディレクトリから読み込みます。
+Mac の ASR は日本語専用 Haas-ja-v1.5 を ONNX Runtime の CPU で実行し、演算スレッド数は固定 4 です。設定の「音声認識に GPU を使う」を選んだときは encoder だけを Core ML の `cpuAndGPU` で計算し、engine 名は `coreml-haas-tdt` になります（[architecture.md](architecture.md)）。実エンジン名は `onnxruntime-haas-tdt`、モデル ID は [third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8](https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8) です。このモデルへの Mac の呼び出しに言語引数はありません。[Haas ASR manifest](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) は commit `c456bae7792f550169e40c6141ce311f112795c7` の5ファイルを固定し、model store が全ファイルの byte 数と SHA-256 を検証したディレクトリから読み込みます。
 
 ### モデルが揃うまで
 
-モデルが app に同梱されていなくても、録音は始められて保存されます。ライブ文字起こしは、2つのモデル（ASR、VAD）の取得・照合・読み込みが終わった状態（ready）でだけ動きます。
+モデルが app に同梱されていなくても、録音は始められて保存されます。ライブ文字起こしは、必要なモデル（ASR、VAD、GPU を選んだときは GPU 用の encoder）の取得・照合・読み込みが終わった状態（ready）でだけ動きます。
 
 - 取得中・未取得・取得に失敗した間はライブ ASR を実行せず、表示は「モデルの取得後に文字起こしします」（失敗したときは理由）です。モデルが揃う前の音声も保存され、停止後の処理は既存 generation を続けるか、generation がなければ新規開始し、未完了 segmentation / 未成功 ASR を処理します。保存済み成功 ASR 行は再認識しません。
 - 照合と読み込みの間（毎回の起動後は ASR の SHA-256 照合に数秒かかります）だけは、読み込み中の既存バッチを保持します。ready になれば処理し、失敗に終わればその attempt を停止します。未処理区間の durable 登録は残り、ASR failure が発生した generation は起動時に自動再試行せず、明示 CLI resume または利用者の新 generation 再処理を待ちます。

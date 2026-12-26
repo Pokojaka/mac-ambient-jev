@@ -175,7 +175,7 @@ internal enum TranscribeFileCommand {
         }
 
         let engine = HaasASREngine(
-            modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: options.threads) {
+            modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: options.threads, encoder: .onnxCPU) {
             HaasASRModelFiles(verifiedDirectory: options.asrModelDirectory)
         }
         var pipelineResult: FileTranscriptionResult?

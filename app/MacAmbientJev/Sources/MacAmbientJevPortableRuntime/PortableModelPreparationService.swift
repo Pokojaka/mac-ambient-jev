@@ -118,7 +118,7 @@ public struct PortableModelPreparationService: Sendable {
                 load: {
                     try await Self.load(.asr, path: haas.path) {
                         let engine = HaasASREngine(
-                            modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: threads) {
+                            modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: threads, encoder: .onnxCPU) {
                             HaasASRModelFiles(verifiedDirectory: haas)
                         }
                         try await engine.prepare()

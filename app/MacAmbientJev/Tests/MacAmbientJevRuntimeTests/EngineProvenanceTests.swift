@@ -39,7 +39,7 @@ func productionEngineProvenanceNamesHaasAndResolvedFluidAudioPin() throws {
     )
 
     let models = try MacModelStore(paths: paths)
-    let production = SessionProcessingEngines.production(models: models)
+    let production = SessionProcessingEngines.production(models: models, compute: .cpu)
     #expect(production.asr.provenance == RunProvenance(
         engine: "onnxruntime-haas-tdt",
         model: "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8",
@@ -55,4 +55,12 @@ func productionEngineProvenanceNamesHaasAndResolvedFluidAudioPin() throws {
         ]
     ))
     #expect(production.sessionVAD.provenance.version == "FluidAudio@\(fluidAudio)")
+
+    let gpu = SessionProcessingEngines.production(models: models, compute: .gpu)
+    #expect(gpu.asr.provenance == RunProvenance(
+        engine: "coreml-haas-tdt",
+        model: "third-intelligence/Haas-ja-v1.5-CoreML/Haas-ja-v1.5-int8",
+        version: "haas-ja-v1.5@d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061+decoder@c456bae7792f550169e40c6141ce311f112795c7+onnxruntime@1.31.0",
+        configuration: production.asr.provenance.configuration.merging(["encoder_compute_units": "cpuAndGPU"]) { $1 }
+    ))
 }

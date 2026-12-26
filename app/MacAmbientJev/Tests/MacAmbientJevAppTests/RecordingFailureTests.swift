@@ -155,7 +155,7 @@ func temporaryDefaults() throws -> (defaults: UserDefaults, suiteName: String) {
 
 /// The production engines over a models root that has no models.
 func productionEngines(paths: AppPaths) -> SessionProcessingEngines {
-    .production(models: try! MacModelStore(paths: paths))
+    .production(models: try! MacModelStore(paths: paths), compute: .cpu)
 }
 
 @MainActor

@@ -11,7 +11,7 @@ import Testing
 func productionASRRejectsNoncanonicalRateBeforeModelLoading() async throws {
     let paths = AppPaths(applicationSupportURL: URL(fileURLWithPath: "/tmp/unused-support"),
         cacheURL: URL(fileURLWithPath: "/tmp/unused-cache"), sessionsRootOverride: nil)
-    let engine = SessionProcessingEngines.production(models: try MacModelStore(paths: paths)).asr
+    let engine = SessionProcessingEngines.production(models: try MacModelStore(paths: paths), compute: .cpu).asr
     await #expect(throws: CanonicalAudioError.self) {
         _ = try await engine.transcribe(ASRAudioInput(samples: [0], sampleRate: 48000))
     }

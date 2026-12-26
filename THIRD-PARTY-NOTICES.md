@@ -18,6 +18,10 @@ FluidAudio 0.15.8 は Apache License, Version 2.0 です（<https://www.apache.o
 
 The app downloads five files from that pinned snapshot: `encoder.onnx`, `encoder_weights.bin`, `decoder_step.onnx`, `decoder_joint.onnx`, and `tokenizer.json` in `Haas-ja-v1.5-int8`. It runs them unmodified with the CPU Execution Provider in ONNX Runtime 1.31.0.
 
+## Haas-ja-v1.5 Core ML encoder
+
+When the user turns on GPU speech recognition, the macOS app also downloads the three files of `Haas-ja-v1.5-int8/encoder.mlpackage` from Third Intelligence's own Core ML build, [third-intelligence/Haas-ja-v1.5-CoreML](https://huggingface.co/third-intelligence/Haas-ja-v1.5-CoreML/tree/d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061), at commit `d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061`, under the Apache License, Version 2.0. It runs the encoder unmodified in Core ML.
+
 The test resources contain a copy of `tokenizer.json` as [`haas_tokenizer.json`](app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer.json), with the license text from the [Haas-ASR](https://github.com/third-intelligence/Haas-ASR) repository as [`haas_tokenizer.LICENSE.txt`](app/MacAmbientJev/Tests/MacAmbientJevHaasASRTests/Resources/haas_tokenizer.LICENSE.txt). The speech recognition fixtures in the same directory were generated with that repository's ONNX runner.
 
 ## meeting-transcriber
@@ -65,7 +69,7 @@ SOFTWARE.
 サイズ: `159626085` bytes; SHA-256: `7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b`
 展開先 root の `LICENSE` と `ThirdPartyNotices.txt` は保持します。固定情報と取得手順は [docs/windows.md#onnx-runtime](docs/windows.md#onnx-runtime) を参照してください。
 
-macOS app と Linux / Windows portable engine の Haas-ja-v1.5 int8 ASR、Silero VAD、clause tagger は ONNX Runtime C API の CPU Execution Provider を使います。
+macOS app と Linux / Windows portable engine の Haas-ja-v1.5 int8 ASR（macOS で GPU を選んだときの encoder を除く）、Silero VAD、clause tagger は ONNX Runtime C API の CPU Execution Provider を使います。
 
 macOS app は Microsoft ONNX Runtime 1.31.0 の `Contents/Frameworks/libonnxruntime.1.dylib` を同梱します。SDK root の `LICENSE` と `ThirdPartyNotices.txt` は `Contents/Resources/onnxruntime/` に変更せずコピーし、SDK original は変更しません。app 内の dylib copy は app signing 前に local identity で再署名します。ONNX Runtime の attribution と license はこれらの同梱 notices を参照してください。
 

@@ -15,6 +15,31 @@ typealias LiveVADFactory = @MainActor (
     _ segmentationRunID: String
 ) async throws -> any LiveVADProcessing
 
+/// Whether the Mac computes speech recognition on the GPU. The app reads it once, when it starts.
+enum ASRComputePreference {
+    static let key = "asr.usesGPU"
+    static let initialValue = false
+
+    static func register(in defaults: UserDefaults) {
+        defaults.register(defaults: [key: initialValue])
+    }
+
+    static func read(from defaults: UserDefaults) throws(ASRComputePreferenceError) -> MacASRCompute {
+        guard let usesGPU = defaults.object(forKey: key) as? Bool else {
+            throw .unreadable
+        }
+        return usesGPU ? .gpu : .cpu
+    }
+}
+
+enum ASRComputePreferenceError: LocalizedError {
+    case unreadable
+
+    var errorDescription: String? {
+        "音声認識に GPU を使う設定（\(ASRComputePreference.key)）を読み込めません"
+    }
+}
+
 enum MicInputVolumePreference {
     static let key = "capture.automaticMicInputVolume"
     static let initialValue = true
@@ -99,7 +124,7 @@ final class AppState: ObservableObject {
     @Published var micInputStatus: MicInputStatus?
     @Published var isMicrophoneSilent = false
     @Published var dropoutCount: UInt64 = 0
-    @Published var modelPreparation = ModelPreparationStatus.initial
+    @Published var modelPreparation: ModelPreparationStatus
     @Published var processingState: ProcessingState = .idle
     @Published var processingStatusText: String?
     @Published private(set) var processingQueue = ProcessingQueueSnapshot.empty
@@ -214,7 +239,9 @@ final class AppState: ObservableObject {
 
         self.paths = paths
         self.modelProvisioning = modelProvisioning
-        self.modelPreparer = ModelPreparer(provisioning: modelProvisioning, asr: engines.asr)
+        let modelPreparer = ModelPreparer(provisioning: modelProvisioning, asr: engines.asr)
+        self.modelPreparer = modelPreparer
+        self.modelPreparation = modelPreparer.status
         self.decisionUsageCounter = decisionUsageCounter
         self.captureEngine = captureEngine
         self.microphoneAccess = microphoneAccess

@@ -7,7 +7,8 @@ import MacAmbientJevVADFixtures
 
 /// Downloads the pinned Haas ASR and VAD models from Hugging Face into the
 /// application-support root named by the environment, verifies and loads them,
-/// transcribes a short committed clip, and exercises VAD. Run it once by hand:
+/// transcribes a short committed clip, and exercises VAD. The GPU case also downloads the Core ML
+/// encoder and runs it on the GPU. Run it once by hand:
 ///
 ///     RUN_MODEL_TESTS=1 MAC_AMBIENT_JEV_TEST_APP_SUPPORT=/absolute/folder \
 ///       swift test --package-path app/MacAmbientJev --filter RealModelFetchIntegrationTests
@@ -16,17 +17,18 @@ import MacAmbientJevVADFixtures
 /// downloads into the app's own folder. Files already in the folder are kept: kill a run and start
 /// it again to see a real Range resume through the CDN. The throughput printed at the end counts only
 /// the bytes this run downloaded.
-@Suite("RealModelFetchIntegrationTests")
+@Suite("RealModelFetchIntegrationTests", .serialized)
 struct RealModelFetchIntegrationTests {
     @Test(
         .enabled(
             if: realModelTestsEnabled && testApplicationSupportIsSet,
             "RUN_MODEL_TESTS=1 と MAC_AMBIENT_JEV_TEST_APP_SUPPORT（絶対パス）があるときだけ実行する"
         ),
-        .timeLimit(.minutes(10))
+        .timeLimit(.minutes(10)),
+        arguments: MacASRCompute.allCases
     )
     @MainActor
-    func fetchesVerifiesLoadsAndRunsHaasAndVADModels() async throws {
+    func fetchesVerifiesLoadsAndRunsHaasAndVADModels(compute: MacASRCompute) async throws {
         let environment = ProcessInfo.processInfo.environment
         _ = try #require(
             environment["MAC_AMBIENT_JEV_TEST_APP_SUPPORT"],
@@ -42,13 +44,13 @@ struct RealModelFetchIntegrationTests {
         ].sorted())
         // Bytes already on disk for the models this run has to fetch (finished files and `.partial`
         // files). They are not downloaded again, so they stay out of the throughput.
-        let alreadyOnDisk = MacModel.allCases
+        let alreadyOnDisk = compute.models
             .filter { !store.isFetched($0) }
             .reduce(Int64(0)) { $0 + Self.bytesOnDisk(in: store.directory($1)) }
 
-        let asr = SessionProcessingEngines.production(models: store).asr
+        let asr = SessionProcessingEngines.production(models: store, compute: compute).asr
         let preparer = ModelPreparer(
-            provisioning: MacModelProvisioning(store: store, transport: URLSessionModelTransport()),
+            provisioning: MacModelProvisioning(store: store, compute: compute, transport: URLSessionModelTransport()),
             asr: asr
         )
         let clock = ContinuousClock()
@@ -70,8 +72,7 @@ struct RealModelFetchIntegrationTests {
         let finished = clock.now
 
         #expect(preparer.status.phase == .ready)
-        #expect(store.isFetched(.asr))
-        #expect(store.isFetched(.vad))
+        #expect(compute.models.allSatisfy(store.isFetched))
         let downloadSeconds = (downloadEnd ?? finished) - start
         let elapsed = finished - start
         let seconds = Double(downloadSeconds.components.seconds) + Double(downloadSeconds.components.attoseconds) / 1e18
