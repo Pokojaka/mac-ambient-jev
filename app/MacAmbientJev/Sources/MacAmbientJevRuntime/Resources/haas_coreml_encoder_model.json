@@ -1,0 +1,24 @@
+{
+  "repository": "third-intelligence/Haas-ja-v1.5-CoreML",
+  "commit": "d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061",
+  "files": [
+    {
+      "name": "Haas-ja-v1.5-int8/encoder.mlpackage/Manifest.json",
+      "role": "encoder_manifest",
+      "byteCount": 617,
+      "sha256": "1c975d88700f7a8e5c8da44ff991174a18965684f75346c3c2a593cc8b8aa7b6"
+    },
+    {
+      "name": "Haas-ja-v1.5-int8/encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel",
+      "role": "encoder_model",
+      "byteCount": 4522092,
+      "sha256": "05536687edd6169dc6dc263e6e1ec9db129a6dc62a6e07a5e4c35a4f29c00c52"
+    },
+    {
+      "name": "Haas-ja-v1.5-int8/encoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin",
+      "role": "encoder_weights",
+      "byteCount": 635690510,
+      "sha256": "b45ac06e13e2e069ece599b3d7843116289e23652cb005340ef5b84886963420"
+    }
+  ]
+}

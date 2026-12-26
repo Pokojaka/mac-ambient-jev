@@ -11,6 +11,13 @@ struct MacAmbientJevApp: App {
 
     init() {
         MicInputVolumePreference.register(in: .standard)
+        ASRComputePreference.register(in: .standard)
+        let compute: MacASRCompute
+        do {
+            compute = try ASRComputePreference.read(from: .standard)
+        } catch {
+            preconditionFailure("起動できません: \(error.localizedDescription)")
+        }
         let paths: AppPaths
         do {
             paths = try AppPaths.systemDefault(fileManager: .default)
@@ -29,8 +36,8 @@ struct MacAmbientJevApp: App {
             microphoneAccess: AppState.requestSystemMicrophoneAccess,
             pausesProcessing: false,
             userDefaults: .standard,
-            engines: .production(models: models),
-            modelProvisioning: MacModelProvisioning(store: models, transport: URLSessionModelTransport()),
+            engines: .production(models: models, compute: compute),
+            modelProvisioning: MacModelProvisioning(store: models, compute: compute, transport: URLSessionModelTransport()),
             makeLiveVADSession: AppState.fluidLiveVADFactory(models: models),
             thermalMonitor: MacThermalMonitor(),
             liveTranscriptionSleep: { try await Task.sleep(for: $0) }

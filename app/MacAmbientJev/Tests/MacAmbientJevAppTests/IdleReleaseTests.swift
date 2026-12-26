@@ -78,7 +78,7 @@ func releasesWhenQueueDrains() async throws {
     await state.idleReleaseTask?.value
 
     #expect(await asr.unloadCount == 1)
-    #expect(state.modelPreparation == .initial)
+    #expect(state.modelPreparation == .initial(models: MacASRCompute.cpu.models))
     #expect(!state.processingCoordinator.isDraining)
 }
 
@@ -173,7 +173,7 @@ func reloadAfterRelease() async throws {
     await release.value
     #expect(await asr.loadCount == 1)
     #expect(await asr.unloadCount == 1)
-    #expect(state.modelPreparation == .initial)
+    #expect(state.modelPreparation == .initial(models: MacASRCompute.cpu.models))
 
     state.prepareModels()
     let preparation = try #require(state.modelPreparer.runTask)
@@ -184,6 +184,7 @@ func reloadAfterRelease() async throws {
 
 /// Models that are missing until `fetch` runs, which waits for the test to let it finish.
 private final class MissingModels: ModelProvisioning, @unchecked Sendable {
+    let models = MacASRCompute.cpu.models
     private let fetched = OneShotFlag()
     let gate = ModelFetchGate()
     func byteCount(_ model: MacModel) -> Int64 { 10 }
@@ -254,7 +255,7 @@ func processingWaitsForModelsAndStartsOnReady() async throws {
     await state.modelPreparer.runTask?.value
     await state.processingCoordinator.waitUntilIdle()
 
-    #expect(state.modelPreparation.phase == .ready || state.modelPreparation == .initial)
+    #expect(state.modelPreparation.phase == .ready || state.modelPreparation == .initial(models: MacASRCompute.cpu.models))
     #expect(state.processingQueue.summaries.isEmpty)
     #expect(await asr.loadCount == 1)
 }

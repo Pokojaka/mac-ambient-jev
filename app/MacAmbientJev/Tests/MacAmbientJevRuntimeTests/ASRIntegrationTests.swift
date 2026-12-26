@@ -50,7 +50,7 @@ struct ASRIntegrationTests {
             )
         )
 
-        let engine = SessionProcessingEngines.production(models: models).asr
+        let engine = SessionProcessingEngines.production(models: models, compute: .cpu).asr
         try await engine.prepare()
         let result = try await engine.transcribe(
             ASRAudioInput(samples: samples, sampleRate: Int(format.sampleRate))

@@ -3,10 +3,12 @@ import MacAmbientJevPipeline
 
 /// Connects `ModelPreparer` to the pinned Mac model files and the network.
 public struct MacModelProvisioning: ModelProvisioning {
+    public let models: [MacModel]
     private let store: MacModelStore
     private let transport: any ModelDownloadTransport
 
-    public init(store: MacModelStore, transport: any ModelDownloadTransport) {
+    public init(store: MacModelStore, compute: MacASRCompute, transport: any ModelDownloadTransport) {
+        self.models = compute.models
         self.store = store
         self.transport = transport
     }

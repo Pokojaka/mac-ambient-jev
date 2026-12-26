@@ -12,7 +12,7 @@ struct HaasParityTests {
         let directory = try haasModelDirectory()
         let goldenURL = try #require(Bundle.module.url(forResource: "haas_parity_golden", withExtension: "json", subdirectory: "Resources"))
         let golden = try JSONDecoder().decode(HaasParityGolden.self, from: Data(contentsOf: goldenURL))
-        let engine = HaasASREngine(modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: 4, locateModel: { HaasASRModelFiles(verifiedDirectory: directory) })
+        let engine = HaasASREngine(modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: 4, encoder: .onnxCPU, locateModel: { HaasASRModelFiles(verifiedDirectory: directory) })
         do {
             try await engine.prepare()
             let clock = ContinuousClock()
@@ -66,7 +66,7 @@ struct HaasParityTests {
         try manager.createDirectory(at: modelDirectory, withIntermediateDirectories: false)
         try manager.copyItem(at: source.appendingPathComponent("decoder_joint.onnx"), to: modelDirectory.appendingPathComponent("encoder.onnx"))
         do {
-            _ = try HaasONNXGraphs(files: HaasASRModelFiles(verifiedDirectory: temporary), environment: ONNXEnvironment.shared(), intraOpThreads: 4)
+            _ = try HaasONNXEncoder(modelURL: HaasASRModelFiles(verifiedDirectory: temporary).encoder, environment: ONNXEnvironment.shared(), intraOpThreads: 4)
             Issue.record("Expected HaasASRError.unexpectedGraph for decoder at encoder path")
         } catch let error as HaasASRError {
             if case .unexpectedGraph = error { return }

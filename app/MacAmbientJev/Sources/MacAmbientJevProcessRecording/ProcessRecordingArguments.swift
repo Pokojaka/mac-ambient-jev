@@ -46,6 +46,8 @@ struct ProcessRecordingInvocation: Sendable {
     let measurement: ProcessRecordingMeasurement?
     let withDecisions: Bool
     let threads: Int?
+    /// macOS only: where the speech recognition encoder runs.
+    let compute: MacASRCompute
 
     /// The `--threads` upper bound; the engine protocol and `PortableProcessingConfiguration` state the same value.
     static let maximumThreads = 4
@@ -60,6 +62,7 @@ extension ProcessRecordingCommand {
         try validateValueOptions(in: originalArguments)
         var arguments = originalArguments
         let withDecisions = try removeFlag("--with-decisions", from: &arguments)
+        let compute: MacASRCompute = try removeFlag("--asr-gpu", from: &arguments) ? .gpu : .cpu
         let rawThreads = try removeOption("--threads", from: &arguments)
         let threads = try rawThreads.map(parseThreads)
         let runID = try removeOption("--run-id", from: &arguments)
@@ -92,7 +95,7 @@ extension ProcessRecordingCommand {
 
         let input = try parseInput(arguments, measured: measurement != nil)
         if case .inspect = input {
-            guard !withDecisions, threads == nil else {
+            guard !withDecisions, threads == nil, compute == .cpu else {
                 throw ProcessRecordingError.invalidArguments
             }
         }
@@ -100,7 +103,7 @@ extension ProcessRecordingCommand {
         case .macOS:
             guard threads == nil else { throw ProcessRecordingError.invalidArguments }
         case .portable:
-            guard measurement == nil else { throw ProcessRecordingError.invalidArguments }
+            guard measurement == nil, compute == .cpu else { throw ProcessRecordingError.invalidArguments }
             switch input {
             case .inspect:
                 break
@@ -117,7 +120,8 @@ extension ProcessRecordingCommand {
             input: input,
             measurement: measurement,
             withDecisions: withDecisions,
-            threads: threads
+            threads: threads,
+            compute: compute
         )
     }
 

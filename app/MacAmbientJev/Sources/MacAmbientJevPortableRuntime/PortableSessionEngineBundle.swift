@@ -20,7 +20,7 @@ public struct PortableSessionEngineBundle: Sendable {
         let vadEnvironment = try ONNXEnvironment.shared()
         let engines = SessionProcessingEngines(
             asr: HaasASREngine(
-                modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: configuration.threads) {
+                modelCommit: try HaasASRModel.manifest().commit, intraOpThreads: configuration.threads, encoder: .onnxCPU) {
                 HaasASRModelFiles(verifiedDirectory: configuration.haasModelDirectory)
             },
             sessionVAD: SileroSessionVADSegmenter(

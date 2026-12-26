@@ -41,7 +41,7 @@ private struct RefusingTransport: ModelDownloadTransport {
 @Test
 func missingModelIsATypedErrorAndNothingIsCreated() async throws {
     let root = temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
-    let store = MacModelStore(modelsRoot: root, manifest: standInManifest, verify: { try ModelVerifier.verify(directory: $0, entry: $1) })
+    let store = MacModelStore(modelsRoot: root, compiledModelsRoot: root.appending(path: "compiled"), manifest: standInManifest, verify: { try ModelVerifier.verify(directory: $0, entry: $1) })
 
     for model in MacModel.allCases {
         await #expect(throws: MacModelError.notInstalled(model)) { _ = try await store.verifiedDirectory(model) }
@@ -52,7 +52,7 @@ func missingModelIsATypedErrorAndNothingIsCreated() async throws {
 @Test
 func wrongFileIsAVerificationError() async throws {
     let root = temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
-    let store = MacModelStore(modelsRoot: root, manifest: standInManifest, verify: { try ModelVerifier.verify(directory: $0, entry: $1) })
+    let store = MacModelStore(modelsRoot: root, compiledModelsRoot: root.appending(path: "compiled"), manifest: standInManifest, verify: { try ModelVerifier.verify(directory: $0, entry: $1) })
     try writeStandIn(.asr, in: store, data: Data("model bytes!".utf8))
     try writeStandIn(.vad, in: store, data: Data("model BYTES".utf8))
 
@@ -68,7 +68,7 @@ func wrongFileIsAVerificationError() async throws {
 func verificationRunsOncePerProcessAndAgainAfterFetch() async throws {
     let root = temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let runs = Counter()
-    let store = MacModelStore(modelsRoot: root, manifest: standInManifest, verify: { directory, entry in
+    let store = MacModelStore(modelsRoot: root, compiledModelsRoot: root.appending(path: "compiled"), manifest: standInManifest, verify: { directory, entry in
         runs.increment()
         try ModelVerifier.verify(directory: directory, entry: entry)
     })
@@ -92,7 +92,7 @@ func verificationRunsOncePerProcessAndAgainAfterFetch() async throws {
 func concurrentCallersShareOneVerification() async throws {
     let root = temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let runs = Counter()
-    let store = MacModelStore(modelsRoot: root, manifest: standInManifest, verify: { _, _ in
+    let store = MacModelStore(modelsRoot: root, compiledModelsRoot: root.appending(path: "compiled"), manifest: standInManifest, verify: { _, _ in
         runs.increment()
         Thread.sleep(forTimeInterval: 0.2)
     })
@@ -108,7 +108,7 @@ func concurrentCallersShareOneVerification() async throws {
 func failedVerificationIsNotRemembered() async throws {
     let root = temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let runs = Counter()
-    let store = MacModelStore(modelsRoot: root, manifest: standInManifest, verify: { directory, entry in
+    let store = MacModelStore(modelsRoot: root, compiledModelsRoot: root.appending(path: "compiled"), manifest: standInManifest, verify: { directory, entry in
         runs.increment()
         try ModelVerifier.verify(directory: directory, entry: entry)
     })
@@ -125,7 +125,7 @@ func enginesWithoutModelsFailWithTheTypedErrorBeforeLoading() async throws {
     let paths = AppPaths(applicationSupportURL: root, cacheURL: root, sessionsRootOverride: nil)
     let store = try MacModelStore(paths: paths)
 
-    await #expect(throws: MacModelError.notInstalled(.asr)) { try await SessionProcessingEngines.production(models: store).asr.prepare() }
+    await #expect(throws: MacModelError.notInstalled(.asr)) { try await SessionProcessingEngines.production(models: store, compute: .cpu).asr.prepare() }
     await #expect(throws: MacModelError.notInstalled(.vad)) {
         _ = try await FluidVADSegmentationEngine.make(
             models: store, segmentationRunID: "seg", canonicalSampleRate: 16_000, measureMicInputLevels: false

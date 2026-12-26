@@ -1,9 +1,11 @@
 import Foundation
 import MacAmbientJevCore
 
-/// How the preparer reaches both model directories. The Mac app implements it over its
+/// How the preparer reaches the model directories. The Mac app implements it over its
 /// model store; tests use stand-ins.
 public protocol ModelProvisioning: Sendable {
+    /// The models to prepare; always contains `.asr`.
+    var models: [MacModel] { get }
     func byteCount(_ model: MacModel) -> Int64
     /// A cheap check: every manifest file exists with its byte count. It does not hash.
     func isFetched(_ model: MacModel) -> Bool
@@ -12,15 +14,15 @@ public protocol ModelProvisioning: Sendable {
     func verify(_ model: MacModel) async throws
 }
 
-/// Owns fetching, verifying and loading both models. One run at a time; callers that arrive
+/// Owns fetching, verifying and loading the models. One run at a time; callers that arrive
 /// while a run is going join it.
 ///
 /// A run fetches the models that are not on disk, smallest first and one at a time, and only then
-/// verifies each model and loads the ASR model. A failure stops the run and is kept in `status`.
+/// verifies each model and, last, loads the ASR engine, which uses the other ASR models too. A failure stops the run and is kept in `status`.
 /// After a failure only `retry` starts a run again, so queued work and new recordings never loop.
 @MainActor
 public final class ModelPreparer {
-    public private(set) var status = ModelPreparationStatus.initial {
+    public private(set) var status: ModelPreparationStatus {
         didSet { if status != oldValue { onChange?(status) } }
     }
     public var onChange: (@MainActor (ModelPreparationStatus) -> Void)?
@@ -33,6 +35,7 @@ public final class ModelPreparer {
 
     public init(provisioning: any ModelProvisioning, asr: any ASREngine) {
         self.provisioning = provisioning
+        self.status = .initial(models: provisioning.models)
         self.asr = asr
     }
 
@@ -53,14 +56,14 @@ public final class ModelPreparer {
 
     /// The ASR model was unloaded, so the next run loads it again. A failure stays visible.
     public func didUnload() {
-        if status.phase == .ready { status = .initial }
+        if status.phase == .ready { status = .initial(models: provisioning.models) }
     }
 
     private func start(after earlierRelease: Task<Void, Never>?) {
         guard runTask == nil, status.phase != .ready else { return }
-        let order = MacModel.allCases.sorted { provisioning.byteCount($0) < provisioning.byteCount($1) }
+        let order = provisioning.models.sorted { provisioning.byteCount($0) < provisioning.byteCount($1) }
         let toFetch = order.filter { refetch.contains($0) || !provisioning.isFetched($0) }
-        var next = ModelPreparationStatus.initial
+        var next = ModelPreparationStatus.initial(models: provisioning.models)
         for model in toFetch { next.models[model] = .downloading }
         if toFetch.isEmpty {
             for model in order { next.models[model] = .verifying }
@@ -88,21 +91,21 @@ public final class ModelPreparer {
                 status.bytesDone = max(status.bytesDone, done)
                 status.models[model] = .idle
             }
-            for model in order {
+            for model in order where model != .asr {
                 current = model
                 status.models[model] = .verifying
-                if model == .asr {
-                    try await asr.prepare()
-                } else {
-                    try await provisioning.verify(model)
-                }
+                try await provisioning.verify(model)
                 status.models[model] = .ready
             }
+            current = .asr
+            status.models[.asr] = .verifying
+            try await asr.prepare()
+            status.models[.asr] = .ready
             runTask = nil
         } catch {
             runTask = nil
             if Task.isCancelled || error is CancellationError {
-                status = .initial
+                status = .initial(models: provisioning.models)
                 return
             }
             failedSinceRetry = true

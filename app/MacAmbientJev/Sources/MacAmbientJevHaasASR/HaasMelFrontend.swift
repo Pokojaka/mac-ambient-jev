@@ -1,10 +1,17 @@
 import Foundation
 import MacAmbientJevCore
 
-struct HaasMelFeatures: Equatable {
-    /// 128 bin-major rows of `frameCount` values.
-    let values: [Float]
-    let frameCount: Int
+public struct HaasMelFeatures: Equatable {
+    public static let bins = 128
+    /// `bins` bin-major rows of `frameCount` values.
+    public let values: [Float]
+    public let frameCount: Int
+
+    public init(values: [Float], frameCount: Int) {
+        precondition(values.count == Self.bins * frameCount)
+        self.values = values
+        self.frameCount = frameCount
+    }
 }
 
 enum HaasMelFrontend {
@@ -12,7 +19,7 @@ enum HaasMelFrontend {
     static let fftSize = 512
     static let windowLength = 400
     static let hop = 160
-    static let melBins = 128
+    static let melBins = HaasMelFeatures.bins
 
     static let window: [Float] = {
         var result = [Float](repeating: 0, count: fftSize)

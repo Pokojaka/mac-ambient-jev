@@ -30,6 +30,7 @@ extension MacModel {
     var relativeDirectory: String {
         switch self {
         case .asr: "haas-ja-v1.5-onnx-int8"
+        case .asrGPUEncoder: "haas-ja-v1.5-coreml-int8"
         case .vad: "fluidaudio-silero-vad"
         }
     }
@@ -38,6 +39,8 @@ extension MacModel {
 /// Owns where each Mac model lives under `modelsRoot` and whether its files match the manifest.
 /// Engines load only from `verifiedDirectory`; only `fetch` writes model files.
 public final class MacModelStore: Sendable {
+    /// Where Core ML models are kept after this Mac has compiled them.
+    let compiledModelsRoot: URL
     private let modelsRoot: URL
     private let manifest: [MacModel: ModelManifestEntry]
     private let verifyFiles: @Sendable (URL, ModelManifestEntry) throws -> Void
@@ -46,6 +49,7 @@ public final class MacModelStore: Sendable {
     public convenience init(paths: AppPaths) throws {
         try self.init(
             modelsRoot: paths.modelsRoot,
+            compiledModelsRoot: paths.cachesRoot.appending(path: "coreml", directoryHint: .isDirectory),
             manifest: MacModelManifest.bundled(),
             verify: { try ModelVerifier.verify(directory: $0, entry: $1) }
         )
@@ -53,10 +57,12 @@ public final class MacModelStore: Sendable {
 
     init(
         modelsRoot: URL,
+        compiledModelsRoot: URL,
         manifest: [MacModel: ModelManifestEntry],
         verify: @escaping @Sendable (URL, ModelManifestEntry) throws -> Void
     ) {
         self.modelsRoot = modelsRoot
+        self.compiledModelsRoot = compiledModelsRoot
         self.manifest = manifest
         self.verifyFiles = verify
     }

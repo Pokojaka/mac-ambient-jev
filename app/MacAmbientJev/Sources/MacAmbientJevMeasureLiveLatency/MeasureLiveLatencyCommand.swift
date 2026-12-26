@@ -240,7 +240,7 @@ struct MeasureLiveLatencyCommand {
         var checkpoint = try await writer.checkpoint()
         let processor = NativeSessionProcessor(
             paths: replayPaths,
-            engines: .production(models: models),
+            engines: .production(models: models, compute: .cpu),
             audioHandling: SessionProcessingAudio(timelineBuilder: AudioFileTimelineBuilder()),
             contentPriority: .disabled,
             sleep: { try await Task.sleep(for: $0) }

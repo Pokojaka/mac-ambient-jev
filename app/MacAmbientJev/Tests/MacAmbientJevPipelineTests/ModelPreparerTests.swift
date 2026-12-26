@@ -5,6 +5,7 @@ import Testing
 @testable import MacAmbientJevPipeline
 
 private final class FakeProvisioning: ModelProvisioning {
+    let models: [MacModel]
     private struct State {
         var fetched: Set<MacModel> = []
         var failures: [MacModel: Int] = [:]
@@ -13,9 +14,12 @@ private final class FakeProvisioning: ModelProvisioning {
         var holdFirstFetch = false
     }
     private let state = Mutex(State())
-    let sizes: [MacModel: Int64] = [.asr: 2_400, .vad: 3]
+    let sizes: [MacModel: Int64] = [.asr: 2_400, .asrGPUEncoder: 2_000, .vad: 3]
 
-    init(fetched: Set<MacModel> = []) { state.withLock { $0.fetched = fetched } }
+    init(fetched: Set<MacModel> = [], compute: MacASRCompute = .cpu) {
+        models = compute.models
+        state.withLock { $0.fetched = fetched }
+    }
 
     var calls: [String] { state.withLock { $0.calls } }
     func failNextFetch(of model: MacModel) { state.withLock { $0.failures[model, default: 0] += 1 } }
@@ -71,6 +75,21 @@ func missingModelsAreFetchedSmallestFirstThenVerified() async {
     #expect(preparer.status.bytesDone == 2_403)
     #expect(phases.contains(.loading))
     #expect(!preparer.isRunning)
+}
+
+@MainActor
+@Test
+func theGPUChoiceAlsoPreparesItsEncoderBeforeLoadingTheEngine() async {
+    let provisioning = FakeProvisioning(fetched: [.asr, .vad], compute: .gpu)
+    let preparer = ModelPreparer(provisioning: provisioning, asr: RecordingASR())
+    #expect(preparer.status.requiredModels == [.asr, .asrGPUEncoder, .vad])
+
+    preparer.ensurePrepared(after: nil)
+    #expect(preparer.status.bytesTotal == 2_000)
+    await preparer.runTask?.value
+
+    #expect(provisioning.calls == ["fetch:asr_gpu_encoder", "verify:vad", "verify:asr_gpu_encoder"])
+    #expect(preparer.status.phase == .ready)
 }
 
 @MainActor

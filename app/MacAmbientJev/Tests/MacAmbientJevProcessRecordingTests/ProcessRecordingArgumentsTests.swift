@@ -163,6 +163,7 @@ func inspectAcceptsWithoutProcessingOptionsAndRejectsDisallowedOptions() throws 
         for disallowed in [
             ["--threads", "1"],
             ["--with-decisions"],
+            ["--asr-gpu"],
             ["--low-heat"],
             ["--keep-session"],
             measurementArguments(under: temporaryPath("inspect-measurement")),
@@ -172,6 +173,16 @@ func inspectAcceptsWithoutProcessingOptionsAndRejectsDisallowedOptions() throws 
                 _ = try parse(inspect + disallowed, platform: platform)
             }
         }
+    }
+}
+
+@Test
+func onlyTheMacAcceptsTheGPUFlag() throws {
+    let arguments = importArguments(root: temporaryPath("sessions"), audio: temporaryPath("input.wav"))
+    #expect(try parse(arguments, platform: .macOS).compute == .cpu)
+    #expect(try parse(["--asr-gpu"] + arguments, platform: .macOS).compute == .gpu)
+    #expect(throws: ProcessRecordingError.self) {
+        _ = try parse(["--asr-gpu", "--threads", "1"] + arguments, platform: .portable)
     }
 }
 

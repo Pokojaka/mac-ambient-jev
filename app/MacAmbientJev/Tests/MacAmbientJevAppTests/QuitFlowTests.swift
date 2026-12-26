@@ -402,6 +402,7 @@ private struct OneSegmentVAD: SessionVADSegmenter {
 }
 
 private struct GatedModelProvisioning: ModelProvisioning {
+    let models = MacASRCompute.cpu.models
     let gate: QuitGate
     func byteCount(_ model: MacModel) -> Int64 { 1 }
     func isFetched(_ model: MacModel) -> Bool { true }

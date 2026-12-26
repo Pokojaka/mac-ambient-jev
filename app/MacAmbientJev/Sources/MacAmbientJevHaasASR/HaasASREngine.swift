@@ -3,7 +3,8 @@ import MacAmbientJevCore
 import MacAmbientJevONNX
 
 internal struct LoadedHaasModel {
-    let graphs: HaasONNXGraphs
+    let encoder: any HaasEncoder
+    let decoder: HaasONNXDecoder
     let tokenizer: HaasTokenizer
 }
 
@@ -13,6 +14,7 @@ public actor HaasASREngine: ASREngine {
 
     private nonisolated let provenanceValue: RunProvenance
     private let intraOpThreads: Int
+    private let encoderSource: HaasEncoderSource
     private let locateModel: @Sendable () async throws -> HaasASRModelFiles
     private var loaded: LoadedHaasModel?
     private var preparationTask: Task<Void, Error>?
@@ -25,14 +27,33 @@ public actor HaasASREngine: ASREngine {
     public init(
         modelCommit: String,
         intraOpThreads: Int,
+        encoder: HaasEncoderSource,
         locateModel: @escaping @Sendable () async throws -> HaasASRModelFiles
     ) {
         self.intraOpThreads = intraOpThreads
+        self.encoderSource = encoder
         self.locateModel = locateModel
+        let runtime = "onnxruntime@\(ONNXEnvironment.runtimeVersion)"
+        let engineName: String
+        let model: String
+        let version: String
+        let encoderConfiguration: [String: String]
+        switch encoder {
+        case .onnxCPU:
+            engineName = "onnxruntime-haas-tdt"
+            model = "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8"
+            version = "haas-ja-v1.5@\(modelCommit)+\(runtime)"
+            encoderConfiguration = [:]
+        case let .external(external):
+            engineName = "\(external.runtime)-haas-tdt"
+            model = external.model
+            version = "haas-ja-v1.5@\(external.modelCommit)+decoder@\(modelCommit)+\(runtime)"
+            encoderConfiguration = external.configuration
+        }
         self.provenanceValue = RunProvenance(
-            engine: "onnxruntime-haas-tdt",
-            model: "third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8",
-            version: "haas-ja-v1.5@\(modelCommit)+onnxruntime@\(ONNXEnvironment.runtimeVersion)",
+            engine: engineName,
+            model: model,
+            version: version,
             configuration: [
                 "language": "ja",
                 "decoding": "tdt-greedy",
@@ -41,7 +62,7 @@ public actor HaasASREngine: ASREngine {
                 "intra_op_threads": String(intraOpThreads),
                 "minimum_input_seconds": String(ASRAudioInput.minimumDurationSeconds),
                 "maximum_input_seconds": String(ASRAudioInput.maximumDurationSeconds),
-            ]
+            ].merging(encoderConfiguration) { _, _ in preconditionFailure("encoder configuration repeats an engine key") }
         )
     }
 
@@ -63,14 +84,17 @@ public actor HaasASREngine: ASREngine {
             try Task.checkCancellation()
             let files = try await locateModel()
             try Task.checkCancellation()
-            let graphs = try HaasONNXGraphs(
-                files: files,
-                environment: ONNXEnvironment.shared(),
-                intraOpThreads: intraOpThreads
-            )
+            let environment = try ONNXEnvironment.shared()
+            let encoder: any HaasEncoder = switch encoderSource {
+            case .onnxCPU:
+                try HaasONNXEncoder(modelURL: files.encoder, environment: environment, intraOpThreads: intraOpThreads)
+            case let .external(external):
+                try await external.load()
+            }
+            let decoder = try HaasONNXDecoder(files: files, environment: environment, intraOpThreads: intraOpThreads)
             let tokenizer = try HaasTokenizer(json: Data(contentsOf: files.tokenizer))
             guard preparationGeneration == generation else { throw CancellationError() }
-            loaded = LoadedHaasModel(graphs: graphs, tokenizer: tokenizer)
+            loaded = LoadedHaasModel(encoder: encoder, decoder: decoder, tokenizer: tokenizer)
             state = .ready
         }
         preparationTask = task
@@ -109,10 +133,10 @@ public actor HaasASREngine: ASREngine {
         state = .transcribing(segmentID: "")
         do {
             let features = HaasMelFrontend.features(of: input.samples)
-            let encoded = try loaded.graphs.encode(features)
+            let encoded = try loaded.encoder.encode(features)
             let tokenIDs = try TDTGreedyDecoder.decode(
                 frameCount: encoded.frameCount,
-                joint: try loaded.graphs.joint(encoded)
+                joint: try loaded.decoder.joint(encoded)
             )
             let text = loaded.tokenizer.decode(tokenIDs)
             state = .ready

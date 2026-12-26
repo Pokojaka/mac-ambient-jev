@@ -375,7 +375,7 @@ private func helpView(
 @Test(arguments: [false, true])
 func modelHeldSessionHelpExplainsModelPreparation(failed: Bool) {
     let session = exportableSession(status: .notProcessed)
-    var modelPreparation = ModelPreparationStatus.initial
+    var modelPreparation = ModelPreparationStatus.initial(models: MacASRCompute.cpu.models)
     if failed { modelPreparation.models[.asr] = .failed("テスト") }
     let view = helpView(session, isMaintainingStorage: false, isModelHeld: true, modelPreparation: modelPreparation, isStoppingForQuit: false)
     let expected = failed ? "モデルを準備できませんでした: テスト。設定の「モデルを取得」で再試行できます" : "モデルの取得後に文字起こしします"

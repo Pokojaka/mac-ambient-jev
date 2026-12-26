@@ -54,6 +54,7 @@ struct ProcessRecordingCommand {
             paths: paths,
             protectedRoots: defaults.protectedSessionsRoots,
             threads: invocation.threads,
+            compute: invocation.compute,
             logicalCPUCount: ProcessInfo.processInfo.processorCount
         )
         let eventRenderer = ProcessRecordingEventRenderer()
@@ -136,6 +137,7 @@ struct ProcessRecordingCommand {
             paths: paths,
             protectedRoots: defaults.protectedSessionsRoots,
             threads: nil,
+            compute: .cpu,
             logicalCPUCount: ProcessInfo.processInfo.processorCount
         )
         let inspection = try service.inspect(sessionID: sessionID)
@@ -194,13 +196,14 @@ struct ProcessRecordingCommand {
         paths: AppPaths,
         protectedRoots: [URL],
         threads: Int?,
+        compute: MacASRCompute,
         logicalCPUCount: Int
     ) -> SessionFileProcessingService {
         #if os(macOS)
         let timelineBuilder: any ImportedAudioTimelineBuilding = AudioFileTimelineBuilder()
         let makeResources: @Sendable (Bool) throws -> SessionFileProcessingResources = { withDecisions in
             try checkStart()
-            let engines = SessionProcessingEngines.production(models: try MacModelStore(paths: paths))
+            let engines = SessionProcessingEngines.production(models: try MacModelStore(paths: paths), compute: compute)
             let contentPriority: ContentPriorityAccess
             let decisionProviderFactory: DecisionProviderFactory?
             if withDecisions {
@@ -302,15 +305,16 @@ struct ProcessRecordingCommand {
         FileHandle.standardError.write(Data(
             """
             使い方:
-              MacAmbientJevProcessRecording --sessions-root <path> [--keep-session] [--low-heat] [--with-decisions] [--threads N] <audio-file> [segments.json]
+              MacAmbientJevProcessRecording --sessions-root <path> [--keep-session] [--low-heat] [--with-decisions] [--asr-gpu] [--threads N] <audio-file> [segments.json]
               MacAmbientJevProcessRecording --inspect-session <UUID> --sessions-root <path>
-              MacAmbientJevProcessRecording --resume-session <UUID> --sessions-root <path> [--low-heat] [--with-decisions] [--threads N] <segments.json>
+              MacAmbientJevProcessRecording --resume-session <UUID> --sessions-root <path> [--low-heat] [--with-decisions] [--asr-gpu] [--threads N] <segments.json>
               UUID は session.json の完全 ID。保存 root 直下の実フォルダーを検索します。
               resume の出力先は解決したセッションフォルダーの外に指定してください。
 
             Portable platform では import/resume に --threads N が必須です（1 から最大\(ProcessRecordingInvocation.maximumThreads)、論理 CPU 数以下）。
             macOS では --threads は指定できません。--with-decisions は Mac と Portable で利用できます。
             macOS の decisions は MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY を必要とします。
+            --asr-gpu は macOS だけで使え、音声認識の encoder を GPU（Core ML）で計算します。
             Portable の decisions は portable model environment variables を必要とします。
             計測は macOS の import/resume のみ対応し、--run-id、--metrics-output、
             --thermal-output、--memory-output を全て指定してください。

@@ -1,33 +1,15 @@
 import Foundation
 import MacAmbientJevONNX
 
-internal struct HaasEncodedAudio {
-    /// Frame-major values: `frameCount` rows of `width`.
-    let frames: [Float]
-    let frameCount: Int
-    static let width = 640
-}
-
-internal final class HaasONNXGraphs {
+internal final class HaasONNXEncoder: HaasEncoder {
     private static let speakerEmbeddingSize = 192
 
-    private let environment: ONNXEnvironment
-    private let encoder: ONNXSession
-    private let decoderStep: ONNXSession
-    private let decoderJoint: ONNXSession
+    private let session: ONNXSession
 
-    init(files: HaasASRModelFiles, environment: ONNXEnvironment, intraOpThreads: Int) throws {
-        func session(_ url: URL) throws -> ONNXSession {
-            try ONNXSession(
-                environment: environment, modelURL: url, intraOpThreads: intraOpThreads, cpuMemoryArenaEnabled: true
-            )
-        }
-        let encodedWidth = Int64(HaasEncodedAudio.width)
-        let stateSize = Int64(HaasDecoderJoint.stateSize)
-
-        let encoder = try session(files.encoder)
+    init(modelURL: URL, environment: ONNXEnvironment, intraOpThreads: Int) throws {
+        let session = try openSession(modelURL, environment: environment, intraOpThreads: intraOpThreads)
         try validateMetadata(
-            encoder,
+            session,
             context: "encoder",
             inputs: [
                 ONNXTensorMetadata(name: "mel", elementType: .float32, shape: [1, 128, -1]),
@@ -35,51 +17,16 @@ internal final class HaasONNXGraphs {
                 ONNXTensorMetadata(name: "speaker_weight", elementType: .float32, shape: [1])
             ],
             outputs: [
-                ONNXTensorMetadata(name: "encoded_projected", elementType: .float32, shape: [-1, -1, encodedWidth]),
+                ONNXTensorMetadata(name: "encoded_projected", elementType: .float32, shape: [-1, -1, Int64(HaasEncodedAudio.width)]),
                 ONNXTensorMetadata(name: "encoded_length", elementType: .int32, shape: [1])
             ]
         )
-        let decoderStep = try session(files.decoderStep)
-        try validateMetadata(
-            decoderStep,
-            context: "decoder_step",
-            inputs: [
-                ONNXTensorMetadata(name: "label", elementType: .int32, shape: [1]),
-                ONNXTensorMetadata(name: "decoder_state", elementType: .float32, shape: [1, stateSize]),
-                ONNXTensorMetadata(name: "mode", elementType: .int32, shape: [1]),
-                ONNXTensorMetadata(name: "encoded_projected", elementType: .float32, shape: [1, encodedWidth])
-            ],
-            outputs: [
-                ONNXTensorMetadata(name: "decoder_projected", elementType: .float32, shape: [1, encodedWidth]),
-                ONNXTensorMetadata(name: "next_decoder_state", elementType: .float32, shape: [1, stateSize]),
-                ONNXTensorMetadata(name: "token", elementType: .int32, shape: [1]),
-                ONNXTensorMetadata(name: "duration", elementType: .int32, shape: [1]),
-                ONNXTensorMetadata(name: "label_logits", elementType: .float32, shape: [1, 3073])
-            ]
-        )
-        let decoderJoint = try session(files.decoderJoint)
-        try validateMetadata(
-            decoderJoint,
-            context: "decoder_joint",
-            inputs: [
-                ONNXTensorMetadata(name: "encoded_projected", elementType: .float32, shape: [1, encodedWidth]),
-                ONNXTensorMetadata(name: "decoder_projected", elementType: .float32, shape: [1, encodedWidth])
-            ],
-            outputs: [
-                ONNXTensorMetadata(name: "token", elementType: .int32, shape: [1]),
-                ONNXTensorMetadata(name: "duration", elementType: .int32, shape: [1]),
-                ONNXTensorMetadata(name: "label_logits", elementType: .float32, shape: [1, 3073])
-            ]
-        )
-        self.environment = environment
-        self.encoder = encoder
-        self.decoderStep = decoderStep
-        self.decoderJoint = decoderJoint
+        self.session = session
     }
 
     /// Encodes without a target speaker: the zero `speaker_weight` turns the graph's speaker condition off.
     func encode(_ mel: HaasMelFeatures) throws -> HaasEncodedAudio {
-        let outputs = try encoder.run(
+        let outputs = try session.run(
             inputs: [
                 (name: "mel", tensor: .float32(shape: [1, 128, Int64(mel.frameCount)], values: mel.values)),
                 (name: "speaker_embedding", tensor: .float32(
@@ -101,10 +48,61 @@ internal final class HaasONNXGraphs {
             frames: Array(encoded.prefix(frameCount * HaasEncodedAudio.width)), frameCount: frameCount
         )
     }
+}
+
+internal final class HaasONNXDecoder {
+    private let environment: ONNXEnvironment
+    private let decoderStep: ONNXSession
+    private let decoderJoint: ONNXSession
+
+    init(files: HaasASRModelFiles, environment: ONNXEnvironment, intraOpThreads: Int) throws {
+        let encodedWidth = Int64(HaasEncodedAudio.width)
+        let stateSize = Int64(HaasDecoderJoint.stateSize)
+
+        let decoderStep = try openSession(files.decoderStep, environment: environment, intraOpThreads: intraOpThreads)
+        try validateMetadata(
+            decoderStep,
+            context: "decoder_step",
+            inputs: [
+                ONNXTensorMetadata(name: "label", elementType: .int32, shape: [1]),
+                ONNXTensorMetadata(name: "decoder_state", elementType: .float32, shape: [1, stateSize]),
+                ONNXTensorMetadata(name: "mode", elementType: .int32, shape: [1]),
+                ONNXTensorMetadata(name: "encoded_projected", elementType: .float32, shape: [1, encodedWidth])
+            ],
+            outputs: [
+                ONNXTensorMetadata(name: "decoder_projected", elementType: .float32, shape: [1, encodedWidth]),
+                ONNXTensorMetadata(name: "next_decoder_state", elementType: .float32, shape: [1, stateSize]),
+                ONNXTensorMetadata(name: "token", elementType: .int32, shape: [1]),
+                ONNXTensorMetadata(name: "duration", elementType: .int32, shape: [1]),
+                ONNXTensorMetadata(name: "label_logits", elementType: .float32, shape: [1, 3073])
+            ]
+        )
+        let decoderJoint = try openSession(files.decoderJoint, environment: environment, intraOpThreads: intraOpThreads)
+        try validateMetadata(
+            decoderJoint,
+            context: "decoder_joint",
+            inputs: [
+                ONNXTensorMetadata(name: "encoded_projected", elementType: .float32, shape: [1, encodedWidth]),
+                ONNXTensorMetadata(name: "decoder_projected", elementType: .float32, shape: [1, encodedWidth])
+            ],
+            outputs: [
+                ONNXTensorMetadata(name: "token", elementType: .int32, shape: [1]),
+                ONNXTensorMetadata(name: "duration", elementType: .int32, shape: [1]),
+                ONNXTensorMetadata(name: "label_logits", elementType: .float32, shape: [1, 3073])
+            ]
+        )
+        self.environment = environment
+        self.decoderStep = decoderStep
+        self.decoderJoint = decoderJoint
+    }
 
     func joint(_ encoded: HaasEncodedAudio) throws -> HaasDecoderJoint {
         try HaasDecoderJoint(step: decoderStep, joint: decoderJoint, environment: environment, encoded: encoded)
     }
+}
+
+private func openSession(_ url: URL, environment: ONNXEnvironment, intraOpThreads: Int) throws -> ONNXSession {
+    try ONNXSession(environment: environment, modelURL: url, intraOpThreads: intraOpThreads, cpuMemoryArenaEnabled: true)
 }
 
 private func validateMetadata(
