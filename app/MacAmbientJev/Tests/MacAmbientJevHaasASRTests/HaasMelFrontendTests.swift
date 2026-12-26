@@ -6,7 +6,6 @@ import Testing
 
 private struct HaasMelGolden: Decodable {
     let shape: [Int]
-    let validLength: Int
     let values: [Float]
 }
 
@@ -28,18 +27,10 @@ struct HaasMelFrontendTests {
             return Float(Int16(bitPattern: bits)) / 32_768
         }
         let features = HaasMelFrontend.features(of: samples)
-        #expect(golden.shape == [1, 128, 112])
-        #expect(golden.validLength == 100)
-        #expect(features.validFrames == golden.validLength)
-        #expect(features.paddedFrames == golden.shape[2])
+        #expect(golden.shape == [128, 100])
+        #expect(features.frameCount == golden.shape[1])
         #expect(features.values.count == golden.values.count)
         #expect(features.values.allSatisfy { $0.isFinite })
-        try #require(features.paddedFrames >= features.validFrames)
-        #expect((0..<128).allSatisfy { mel in
-            (features.validFrames..<features.paddedFrames).allSatisfy {
-                features.values[mel * features.paddedFrames + $0] == 0
-            }
-        })
         let maxAbsError = try #require(zip(features.values, golden.values)
             .map { abs($0 - $1) }.max())
         print("HaasMelFrontendTests max-abs error = \(maxAbsError)")

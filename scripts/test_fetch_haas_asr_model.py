@@ -25,19 +25,17 @@ class FetchTests(unittest.TestCase):
 
     def test_bundled_manifest_repository_commit_and_files(self) -> None:
         metadata = fetcher.MODEL_METADATA
-        self.assertEqual(metadata["repository"], "Sanami/haas-ja-onnx")
-        self.assertEqual(metadata["commit"], "354baedfd9612b00e74cc1ae87dff7f2c558db6f")
+        self.assertEqual(metadata["repository"], "third-intelligence/Haas-ja-v1.5-ONNX")
+        self.assertEqual(metadata["commit"], "c456bae7792f550169e40c6141ce311f112795c7")
         files = metadata["files"]
         self.assertEqual(
             [file["name"] for file in files],
             [
-                "int8dyn/encoder.onnx",
-                "int8dyn/encoder.onnx.data",
-                "int8dyn/decoder_joint.onnx",
-                "int8dyn/decoder_joint.onnx.data",
-                "tokenizer.model",
-                "LICENSE",
-                "NOTICE",
+                "Haas-ja-v1.5-int8/encoder.onnx",
+                "Haas-ja-v1.5-int8/encoder_weights.bin",
+                "Haas-ja-v1.5-int8/decoder_step.onnx",
+                "Haas-ja-v1.5-int8/decoder_joint.onnx",
+                "Haas-ja-v1.5-int8/tokenizer.json",
             ],
         )
         for file in files:
@@ -47,7 +45,7 @@ class FetchTests(unittest.TestCase):
 
     def test_downloads_nested_files_and_reuses_verified_files(self) -> None:
         repository, commit = "test/repository", "test-commit"
-        payloads = (("encoder/model.onnx", b"encoder"), ("tokenizer.model", b"tokens"))
+        payloads = (("encoder/model.onnx", b"encoder"), ("tokenizer.json", b"tokens"))
         metadata = {
             "repository": repository,
             "commit": commit,

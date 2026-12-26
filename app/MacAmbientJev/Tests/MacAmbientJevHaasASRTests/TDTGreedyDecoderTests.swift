@@ -1,9 +1,12 @@
 import Testing
 @testable import MacAmbientJevHaasASR
 
-private struct DecoderState: Equatable {
-    let previousToken: Int
-    let generation: Int
+private struct Call: Equatable {
+    enum Kind: Equatable { case start, predict, emit(Int) }
+    let kind: Kind
+    let frame: Int
+    /// The tokens the prediction network had seen before this call.
+    let emitted: [Int]
 }
 
 private struct ScriptKey: Hashable {
@@ -13,115 +16,123 @@ private struct ScriptKey: Hashable {
 
 private enum ScriptError: Error { case missing }
 
+/// Answers with the scripted prediction for a frame and the last emitted token. The state is the emitted tokens.
 private final class ScriptedJoint: TDTJoint {
-    typealias State = DecoderState
-    let script: [ScriptKey: [Float]]
-    private(set) var committedTokens: [Int] = []
-    private(set) var received: [(Int, DecoderState)] = []
+    private let script: [ScriptKey: TDTPrediction]
+    private(set) var calls: [Call] = []
 
-    init(_ script: [ScriptKey: [Float]]) { self.script = script }
-    func initialState() throws -> DecoderState {
-        DecoderState(previousToken: TDTGreedyDecoder.blank, generation: 0)
+    init(_ script: [ScriptKey: TDTPrediction]) { self.script = script }
+
+    func start(frame: Int) throws -> (state: [Int], prediction: TDTPrediction) {
+        calls.append(Call(kind: .start, frame: frame, emitted: []))
+        return ([], try answer(frame, []))
     }
-    func step(frame: Int, state: DecoderState) throws -> (logits: [Float], stateAfterEmitting: (Int) -> DecoderState) {
-        received.append((frame, state))
-        guard let logits = script[ScriptKey(frame: frame, previousToken: state.previousToken)] else {
+
+    func predict(frame: Int, state: [Int]) throws -> TDTPrediction {
+        calls.append(Call(kind: .predict, frame: frame, emitted: state))
+        return try answer(frame, state)
+    }
+
+    func emit(_ token: Int, frame: Int, state: [Int]) throws -> (state: [Int], prediction: TDTPrediction) {
+        calls.append(Call(kind: .emit(token), frame: frame, emitted: state))
+        return (state + [token], try answer(frame, state + [token]))
+    }
+
+    private func answer(_ frame: Int, _ emitted: [Int]) throws -> TDTPrediction {
+        guard let prediction = script[ScriptKey(frame: frame, previousToken: emitted.last ?? blank)] else {
             throw ScriptError.missing
         }
-        return (logits, { token in
-            self.committedTokens.append(token)
-            return DecoderState(previousToken: token, generation: state.generation + 1)
-        })
+        return prediction
     }
 }
 
-private func decision(_ token: Int, _ duration: Int) -> [Float] {
-    var logits = [Float](repeating: -1, count: 3078)
-    logits[token] = 1
-    logits[3073 + duration] = 1
-    return logits
-}
+private let blank = TDTGreedyDecoder.blank
 
 struct TDTGreedyDecoderTests {
+    @Test
+    func noFramesRunNothing() throws {
+        let joint = ScriptedJoint([:])
+        #expect(try TDTGreedyDecoder.decode(frameCount: 0, joint: joint).isEmpty)
+        #expect(joint.calls.isEmpty)
+    }
+
     @Test(arguments: 0...4)
-    func blankDurationsAdvanceByDurationOrOne(_ duration: Int) throws {
-        let nextFrame = max(1, duration)
-        let blank = TDTGreedyDecoder.blank
-        let joint = ScriptedJoint([
-            ScriptKey(frame: 0, previousToken: blank): decision(blank, duration),
-            ScriptKey(frame: nextFrame, previousToken: blank): decision(blank, 4)
-        ])
+    func aBlankAdvancesOneFrameWhateverItsDuration(_ duration: Int) throws {
+        let joint = ScriptedJoint(Dictionary(uniqueKeysWithValues: (0..<5).map {
+            (ScriptKey(frame: $0, previousToken: blank), TDTPrediction(token: blank, duration: duration))
+        }))
         #expect(try TDTGreedyDecoder.decode(frameCount: 5, joint: joint).isEmpty)
-        #expect(joint.received.map { $0.0 } == [0, nextFrame])
-        #expect(joint.committedTokens.isEmpty)
+        #expect(joint.calls.map(\.frame) == [0, 1, 2, 3, 4])
+    }
+
+    @Test(arguments: 1...3)
+    func aTokenOnOneFrameInsideALongBlankIsKept(_ tokenFrame: Int) throws {
+        // Every frame but one predicts a four-frame blank. After the token, its duration of 3 applies.
+        var script: [ScriptKey: TDTPrediction] = [:]
+        for frame in 0..<10 {
+            script[ScriptKey(frame: frame, previousToken: blank)] = TDTPrediction(token: blank, duration: 4)
+            script[ScriptKey(frame: frame, previousToken: 42)] = TDTPrediction(token: blank, duration: 4)
+        }
+        script[ScriptKey(frame: tokenFrame, previousToken: blank)] = TDTPrediction(token: 42, duration: 3)
+        let joint = ScriptedJoint(script)
+        #expect(try TDTGreedyDecoder.decode(frameCount: 10, joint: joint) == [42])
+        #expect(joint.calls.map(\.frame) == Array(0...tokenFrame) + Array((tokenFrame + 3)..<10))
     }
 
     @Test(arguments: [0, 1])
     func tenEmissionsRespectDurationAdvanceAtFrameCap(_ tenthDuration: Int) throws {
-        var script: [ScriptKey: [Float]] = [:]
-        var previous = TDTGreedyDecoder.blank
+        var script: [ScriptKey: TDTPrediction] = [:]
+        var previous = blank
         for token in 1...20 {
-            let frame = token <= 10 ? 0 : 1
-            let duration = token == 10 ? tenthDuration : 0
-            script[ScriptKey(frame: frame, previousToken: previous)] = decision(token, duration)
+            script[ScriptKey(frame: token <= 10 ? 0 : 1, previousToken: previous)] =
+                TDTPrediction(token: token, duration: token == 10 ? tenthDuration : 0)
             previous = token
         }
         let joint = ScriptedJoint(script)
         #expect(try TDTGreedyDecoder.decode(frameCount: 2, joint: joint) == Array(1...20))
-        #expect(joint.received.map { $0.0 } == Array(repeating: 0, count: 10) + Array(repeating: 1, count: 10))
+        #expect(joint.calls.map(\.frame) == Array(repeating: 0, count: 10) + Array(repeating: 1, count: 10))
     }
 
     @Test
-    func emittedStateCommitsEvenWhenDurationJumpsPastEnd() throws {
-        let blank = TDTGreedyDecoder.blank
-        let joint = ScriptedJoint([ScriptKey(frame: 0, previousToken: blank): decision(42, 4)])
-        #expect(try TDTGreedyDecoder.decode(frameCount: 2, joint: joint) == [42])
-        #expect(joint.committedTokens == [42])
-        #expect(joint.received.map { $0.0 } == [0])
-    }
-
-    @Test
-    func tokenAndDurationTiesChooseLowestIndex() throws {
-        var tied = [Float](repeating: -1, count: 3078)
-        tied[3] = 8
-        tied[4] = 8
-        tied[3073] = 8
-        tied[3075] = 8
+    func tokenIsKeptWhenItsDurationPassesTheEnd() throws {
         let joint = ScriptedJoint([
-            ScriptKey(frame: 0, previousToken: TDTGreedyDecoder.blank): tied,
-            ScriptKey(frame: 0, previousToken: 3): decision(8, 1)
+            ScriptKey(frame: 0, previousToken: blank): TDTPrediction(token: 42, duration: 4)
         ])
-        #expect(try TDTGreedyDecoder.decode(frameCount: 1, joint: joint) == [3, 8])
-        #expect(joint.received.map { $0.0 } == [0, 0])
+        #expect(try TDTGreedyDecoder.decode(frameCount: 2, joint: joint) == [42])
+        #expect(joint.calls.count == 1)
     }
 
     @Test
-    func blankKeepsStateAndLabelsResetCountAfterFrameSkip() throws {
-        let blank = TDTGreedyDecoder.blank
-        var script: [ScriptKey: [Float]] = [:]
+    func blankKeepsThePredictionStateAndEmissionAdvancesIt() throws {
+        let joint = ScriptedJoint([
+            ScriptKey(frame: 0, previousToken: blank): TDTPrediction(token: 7, duration: 1),
+            ScriptKey(frame: 1, previousToken: 7): TDTPrediction(token: blank, duration: 2),
+            ScriptKey(frame: 2, previousToken: 7): TDTPrediction(token: blank, duration: 1),
+            ScriptKey(frame: 3, previousToken: 7): TDTPrediction(token: 8, duration: 0),
+            ScriptKey(frame: 3, previousToken: 8): TDTPrediction(token: blank, duration: 1)
+        ])
+        #expect(try TDTGreedyDecoder.decode(frameCount: 4, joint: joint) == [7, 8])
+        #expect(joint.calls == [
+            Call(kind: .start, frame: 0, emitted: []),
+            Call(kind: .emit(7), frame: 1, emitted: []),
+            Call(kind: .predict, frame: 2, emitted: [7]),
+            Call(kind: .predict, frame: 3, emitted: [7]),
+            Call(kind: .emit(8), frame: 3, emitted: [7])
+        ])
+    }
+
+    @Test
+    func emissionCountRestartsAtANewFrame() throws {
+        var script: [ScriptKey: TDTPrediction] = [:]
         var previous = blank
-        for token in 40...48 {
-            script[ScriptKey(frame: 0, previousToken: previous)] = decision(token, 0)
+        for token in 1...13 {
+            // Nine tokens at frame 0, then four at frame 1: neither frame reaches the cap.
+            script[ScriptKey(frame: token <= 9 ? 0 : 1, previousToken: previous)] =
+                TDTPrediction(token: token, duration: token == 9 || token == 13 ? 1 : 0)
             previous = token
         }
-        script[ScriptKey(frame: 0, previousToken: previous)] = decision(blank, 1)
-        for token in 49...50 {
-            script[ScriptKey(frame: 1, previousToken: previous)] = decision(token, 0)
-            previous = token
-        }
-        script[ScriptKey(frame: 1, previousToken: previous)] = decision(51, 1)
         let joint = ScriptedJoint(script)
-        #expect(try TDTGreedyDecoder.decode(frameCount: 2, joint: joint) == Array(40...51))
-        let expectedStates = (0..<9).map { generation in
-            DecoderState(previousToken: generation == 0 ? blank : 39 + generation, generation: generation)
-        } + [
-            DecoderState(previousToken: 48, generation: 9),
-            DecoderState(previousToken: 48, generation: 9),
-            DecoderState(previousToken: 49, generation: 10),
-            DecoderState(previousToken: 50, generation: 11)
-        ]
-        #expect(joint.received.map { $0.0 } == Array(repeating: 0, count: 10) + Array(repeating: 1, count: 3))
-        #expect(joint.received.map { $0.1 } == expectedStates)
-        #expect(joint.committedTokens == Array(40...51))
+        #expect(try TDTGreedyDecoder.decode(frameCount: 2, joint: joint) == Array(1...13))
+        #expect(joint.calls.map(\.frame) == Array(repeating: 0, count: 9) + Array(repeating: 1, count: 4))
     }
 }

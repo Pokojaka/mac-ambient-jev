@@ -25,3 +25,5 @@
 - [nemotron3-diarization-test-2026-09-27.md](records/nemotron3-diarization-test-2026-09-27.md): 話者交代検出の測定記録。
 - [windows-mp3-length-scan-2026-12-21.md](records/windows-mp3-length-scan-2026-12-21.md): Windows で Xing のない MP3 の長さ走査にかかる時間の測定記録。
 - [vad-comparison-2026-12-21.md](records/vad-comparison-2026-12-21.md): Silero v6.2.3 / v6.3 / TEN VAD / FireRedVAD を VOICEVOX と講義の区間で比べた記録。
+- [haas-v1.5-2026-12-25.md](records/haas-v1.5-2026-12-25.md): Haas-ja v1.0 と v1.5 の精度、速さ、メモリを同じ音声で比べた記録。
+- [haas-blank-advance-2026-12-26.md](records/haas-blank-advance-2026-12-26.md): 復号で空白を1フレームずつ進めたときの、精度と処理時間の前後比較。

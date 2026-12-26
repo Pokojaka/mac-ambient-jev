@@ -100,7 +100,7 @@ session 作成後に graph の入出力 metadata を完全一致で検証しま�
 
 `DecisionProviderFactory` は loaded provider と identity を一度だけ cache し、`localModelIdentity()` は同じ cache の identity を返して推論を行いません。[ProcessRecording CLI](../app/MacAmbientJev/Sources/MacAmbientJevProcessRecording/main.swift) の portable path は `PortableSessionEngineBundle` を使い、判定無効の bundle は tagger を構築しません。
 
-PortableRuntime の `PortableProcessingConfiguration.resolve` は環境変数（`MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` は判定を要求したときだけ必須）と `--threads` の値を型付きの設定にします。変数の欠落・空・相対パス・存在しないパス・範囲外のスレッド数は明確なエラーで、モデルは読みません。`PortableSessionEngineBundle` は設定から Silero VAD（1スレッド）と共通の Haas-ja-v1.0 ASR を構成し、判定要求時だけ `ONNXClauseTagger` を `DecisionProviderFactory` に包んで作り、`SessionProcessingEngines` と `ContentPriorityAccess` として渡します。ASR と tagger のモデルは初回利用時にロードされます。
+PortableRuntime の `PortableProcessingConfiguration.resolve` は環境変数（`MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY` は判定を要求したときだけ必須）と `--threads` の値を型付きの設定にします。変数の欠落・空・相対パス・存在しないパス・範囲外のスレッド数は明確なエラーで、モデルは読みません。`PortableSessionEngineBundle` は設定から Silero VAD（1スレッド）と共通の Haas-ja-v1.5 ASR を構成し、判定要求時だけ `ONNXClauseTagger` を `DecisionProviderFactory` に包んで作り、`SessionProcessingEngines` と `ContentPriorityAccess` として渡します。ASR と tagger のモデルは初回利用時にロードされます。
 
 ### 符号化と推論
 

@@ -18,7 +18,7 @@ MODE_VARIABLE = "FAKE_PROCESS_RECORDING_MODE"
 DURATION_MS = 18_464
 FRAMES = 295_424
 MODEL, MODEL_COMMIT = acceptance.expected_asr_model().rsplit("@", 1)
-MODEL_VERSION = f"haas-ja-v1.0@{MODEL_COMMIT}+onnxruntime@1.31.0"
+MODEL_VERSION = f"haas-ja-v1.5@{MODEL_COMMIT}+onnxruntime@1.31.0"
 WRONG_TEXT = "あいうえおかきくけこさしすせそたちつてと" * 3
 
 

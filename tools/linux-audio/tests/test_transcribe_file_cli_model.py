@@ -134,8 +134,8 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
     model_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     repository = model_manifest["repository"]
     commit = model_manifest["commit"]
-    model = f"{repository}/int8dyn"
-    version = f"haas-ja-v1.0@{commit}+onnxruntime@1.31.0"
+    model = f"{repository}/Haas-ja-v1.5-int8"
+    version = f"haas-ja-v1.5@{commit}+onnxruntime@1.31.0"
 
     assert primary["schema_version"] == 1
     assert primary["asr"]["engine"] == "onnxruntime-haas-tdt"
@@ -149,6 +149,7 @@ def test_transcribe_file_cli_model(tmp_path: Path) -> None:
     assert artifact["engine"]["revision"] == version
     assert artifact["engine"]["inference_config"]["intra_op_threads"] == 2
     assert artifact["engine"]["inference_config"]["decoding"] == "tdt-greedy"
+    assert artifact["engine"]["inference_config"]["output_style"] == "verbatim"
     assert artifact["runtime"]["audio_seconds"] == 18.464
     assert primary["runtime"] == artifact["runtime"]
 

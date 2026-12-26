@@ -93,7 +93,7 @@ Linux での実行例です。path と `N` は実在する環境に合わせて�
 
 ```bash
 export MAC_AMBIENT_JEV_SILERO_MODEL="/absolute/path/to/silero_vad_16k_op15.onnx"
-export HAAS_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/haas-ja-onnx-int8dyn"
+export HAAS_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/haas-ja-v1.5-onnx-int8"
 export MAC_AMBIENT_JEV_CLAUSE_TAGGER_MODEL_DIRECTORY="/absolute/path/to/models/clause-tagger"
 swift run --package-path app/MacAmbientJev MacAmbientJevProcessRecording \
   --sessions-root "/absolute/path/to/sessions" \
@@ -126,7 +126,7 @@ MacAmbientJevTranscribeFile <audio-file> --silero-model <path> --asr-model-direc
 
 認識言語は日本語 (`ja`) 固定で、detected-language field は出力しません。5 個の option に default や環境変数 override はありません。不明・重複・欠落 option、余分な引数、不正な値は非 0 で失敗します。入力、Silero model、ASR model directory は読み取り可能な既存の通常ファイル / directory でなければなりません。出力先の親 directory は事前に存在する必要があります。`--output` と `--artifact-output` は既存 path を指定すると、処理開始前に非 0 で拒否されます。入力、primary 出力、artifact 出力は、path 標準化と symlink 解決後に互いに異なる必要があります。
 
-音声 import と VAD の前に、CLI は Silero model の pinned SHA-256 と、`HaasASRModel.manifest()` に列挙された Haas-ja model の7ファイルを検証します。`ModelVerifier.verify` は通常ファイルと directory path、正確な byte 数、SHA-256 を確認します。この preflight は VAD 区間が空の場合も実行され、測定時間に含まれません。VAD が空の区間一覧を返した場合も処理は成功し、primary の `segments` は空、artifact の hypothesis は空文字です。この場合 ASR model の load / inference は行いません。
+音声 import と VAD の前に、CLI は Silero model の pinned SHA-256 と、`HaasASRModel.manifest()` に列挙された Haas-ja model の5ファイルを検証します。`ModelVerifier.verify` は通常ファイルと directory path、正確な byte 数、SHA-256 を確認します。この preflight は VAD 区間が空の場合も実行され、測定時間に含まれません。VAD が空の区間一覧を返した場合も処理は成功し、primary の `segments` は空、artifact の hypothesis は空文字です。この場合 ASR model の load / inference は行いません。
 
 `MacAmbientJevTranscribeFile` は PortableRuntime の [`PortableAudioFileImporter.open(inputURL:sessionURL:)`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableAudioFileImporter.swift) を呼びます。Core の [`AudioImporter`](../app/MacAmbientJev/Sources/MacAmbientJevCore/AudioImporter.swift) が入力を一度だけ `sessionURL/audio/original.*` にコピーし、[`PortableImportedAudioTimelineBuilder`](../app/MacAmbientJev/Sources/MacAmbientJevPortableRuntime/PortableImportedAudioTimelineBuilder.swift) は保存済み original を再コピーせず、[`SessionLayout.processingDirectory`](../app/MacAmbientJev/Sources/MacAmbientJevCore/SessionLayout.swift)（audio directory 内の processing subdirectory）に processing timeline を作ります。共通 Core の [`ImportedAudioTimelineBuilding`](../app/MacAmbientJev/Sources/MacAmbientJevCore/ImportedAudioTimelineBuilding.swift) contract を使い、読み込み buffer は最大 8,192 frame、processing timeline は5秒単位の durable chunk に保存します。Linux は [`CMiniaudio`](../app/MacAmbientJev/Sources/CMiniaudio/README.md) 0.11.23 で WAV / FLAC / MP3 を読み、入力がすでに16 kHz mono であることを要求します。Linux では channel mixing と sample-rate conversion をせず、非対応形式・非 canonical 入力・decoder error は既存の明示エラーとして返し、別 decoder へ fallback しません。Windows は既存の WindowsSupport [`AudioFileTimelineBuilder`](../app/MacAmbientJev/Sources/MacAmbientJevWindowsSupport/AudioFileTimelineBuilder.swift) に decode と SRC を委譲し、WAV / FLAC / MP3 / M4A / AAC を扱います。AAC encoder priming と canonical frame boundary の規則は [音声 import API](windows.md#音声-import-api) を参照してください。
 
@@ -156,7 +156,7 @@ Python 3.12 以上、Swift 6.2 系、ONNX Runtime SDK、Silero model が必要�
 set -eu
 python3.12 scripts/fetch_onnxruntime.py
 SILERO_MODEL="$(python3.12 scripts/fetch_silero_vad.py)"
-HAAS_MODEL="$(python3.12 scripts/fetch_haas_asr_model.py --destination /absolute/path/to/models/haas-ja-onnx-int8dyn)"
+HAAS_MODEL="$(python3.12 scripts/fetch_haas_asr_model.py --destination /absolute/path/to/models/haas-ja-v1.5-onnx-int8)"
 swift build --package-path app/MacAmbientJev -c release --product MacAmbientJevTranscribeFile
 BIN_DIR="$(swift build --package-path app/MacAmbientJev -c release --show-bin-path)"
 "$BIN_DIR/MacAmbientJevTranscribeFile" \
@@ -193,7 +193,7 @@ swift run --package-path app/MacAmbientJev MacAmbientJevEvaluateASR \
 set -eu
 cd tools/linux-audio
 export RUN_MODEL_TESTS=1
-export HAAS_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/haas-ja-onnx-int8dyn"
+export HAAS_ASR_ONNX_MODEL_DIRECTORY="/absolute/path/to/models/haas-ja-v1.5-onnx-int8"
 SILERO_MODEL="$(python3.12 ../../scripts/fetch_silero_vad.py)"
 export MAC_AMBIENT_JEV_SILERO_MODEL="$SILERO_MODEL"
 uv run --python 3.12 --with pytest python -m pytest -q tests/test_transcribe_file_cli_model.py
@@ -203,7 +203,7 @@ CLI の unit tests は引数・path・import decode に加え、モデル不要�
 
 ## 評価 artifact のスキーマ v2
 
-厳密な Python validator は `tools/linux-audio/common/artifact.py` にあり、固定キー以外を拒否します。artifact は pinned Haas-ja CPU engine（`name: onnxruntime-haas-tdt`、model ID [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn)、`backend: onnxruntime`、`device: cpu`、ONNX Runtime 1.31.0）だけを受け付けます。`engine.revision` は `haas-ja-v1.0@<commit>+onnxruntime@1.31.0` の形式で、`<commit>` は [haas_asr_model.json](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の `commit` と一致しなければなりません。
+厳密な Python validator は `tools/linux-audio/common/artifact.py` にあり、固定キー以外を拒否します。artifact は pinned Haas-ja CPU engine（`name: onnxruntime-haas-tdt`、model ID [third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8](https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8)、`backend: onnxruntime`、`device: cpu`、ONNX Runtime 1.31.0）だけを受け付けます。`engine.revision` は `haas-ja-v1.5@<commit>+onnxruntime@1.31.0` の形式で、`<commit>` は [haas_asr_model.json](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) の `commit` と一致しなければなりません。
 
 `engine.inference_config` は `language: ja`、20 ms 以上・30 秒以下の入力、`tdt-greedy` decoding、frame ごとの最大10 symbol、正の `intra_op_threads`、`silero-final-transcript` segmentation を記録します。`runtime` は `audio_seconds`、`model_load_seconds`、`inference_seconds`、`rtf` のみです。有限の非負値で、audio length は正、`rtf` は `inference_seconds / audio_seconds` と一致します。CUDA / VRAM の値や Transformers backend はありません。
 

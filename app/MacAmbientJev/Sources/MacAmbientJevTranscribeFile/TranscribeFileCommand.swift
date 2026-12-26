@@ -329,6 +329,7 @@ internal enum TranscribeFileCommand {
             "minimum_input_seconds": try requiredDoubleConfiguration("minimum_input_seconds", from: configuration),
             "maximum_input_seconds": try requiredDoubleConfiguration("maximum_input_seconds", from: configuration),
             "decoding": try requiredConfiguration("decoding", from: configuration),
+            "output_style": try requiredConfiguration("output_style", from: configuration),
             "max_symbols_per_frame": try requiredIntConfiguration("max_symbols_per_frame", from: configuration),
             "intra_op_threads": try requiredIntConfiguration("intra_op_threads", from: configuration),
             "segmentation": "silero-final-transcript"

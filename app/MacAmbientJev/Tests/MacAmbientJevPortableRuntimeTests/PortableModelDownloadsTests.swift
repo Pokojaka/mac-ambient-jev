@@ -65,7 +65,7 @@ struct PortableModelDownloadsTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let layout = PortableInstalledModelLayout(bundledRoot: root, downloadedRoot: root)
         let configuration = try PortableProcessingConfiguration.installed(layout: layout, threads: 1, logicalCPUCount: 4, withDecisions: false)
-        let blocked = configuration.haasModelDirectory.appending(path: "int8dyn/encoder.onnx.data", directoryHint: .isDirectory)
+        let blocked = configuration.haasModelDirectory.appending(path: "Haas-ja-v1.5-int8/encoder_weights.bin", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
         let transport = FakeTransport([:])
         do {

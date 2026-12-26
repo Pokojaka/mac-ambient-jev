@@ -15,7 +15,7 @@
 - 追加した range の終了が segment 先頭 range の開始から30秒を超えると、追加前の segment を閉じて新しい segment を開きます。release 後に報告された range は次の segment に入ります。音声末尾では `finish` が開いた segment を閉じます。
 - 4096 sample chunk ごとの `settledFrame` heuristic は、`settledFrame` の値が先頭 range 開始 + 30秒以上になった時点で開いた segment を release します。0.75秒の無音終了と2 chunk 分の余裕、および静かな分割位置を見込む実用上の判定であり、遅れて届く発話終了時刻を保証しません。
 - 長い連続発話では、最初の speech frame から segment release まで約31〜32秒を見込みますが、普遍的な保証ではありません。表示には ASR・checkpoint overhead が加わります。短い発話も蓄積または無音終了による release まで待つことがあり、残りは停止時に flush します。
-- 0.5 秒未満で独立した speech range は ASR に送りません。Haas-ja-v1.0 は連結後の ASR 入力が 20 ms 未満なら推論せず空本文を返します。この 20 ms 条件は各 speech range ではなく、結合した ASR 入力に対するものです。
+- 0.5 秒未満で独立した speech range は ASR に送りません。Haas-ja-v1.5 は連結後の ASR 入力が 20 ms 未満なら推論せず空本文を返します。この 20 ms 条件は各 speech range ではなく、結合した ASR 入力に対するものです。
 
 ファイル replay は capture device を開かず、ファイルまたは指定した device 相当形式を原速で ingress に投入します。replay input と保存形式は別で、durable timeline とイベント frame 座標は常に 16 kHz mono です。詳細は[原速 replay のライブ遅延計測](testing.md#原速-replay-のライブ遅延計測)を参照してください。
 - 検出した区間は ASR の待ち行列に入れる前に `segment.created` として保存します。ライブ経路は `asr.pending` を書きません。このイベントはセッション処理の ASR 待ち状態に使います。
@@ -28,7 +28,7 @@
 
 `LiveTranscriptionState.enqueue` の前提条件は、区間が空でなく、失敗が記録されていないことです。VAD が空の終端区間を返す場合、coordinator は enqueue 前に空を除外します。`await registerLiveSegments` の待機中に ASR 認識失敗が記録されることがあり、登録完了後に coordinator は失敗状態を再確認し、失敗済みならキューへ追加しません。認識失敗が記録されると、既存の待機バッチも破棄します。一方、区間登録の永続化失敗は失敗を記録しても既存の未処理キューを空にせず保持します。未処理キューが残る間はアイドル時のモデル解放条件を満たさず、セッション処理または取消時の後始末までモデルは解放されません。
 
-Mac の ASR は日本語専用 Haas-ja-v1.0 を ONNX Runtime の CPU で実行し、演算スレッド数は固定 4 です。実エンジン名は `onnxruntime-haas-tdt`、モデル ID は [Sanami/haas-ja-onnx/int8dyn](https://huggingface.co/Sanami/haas-ja-onnx/tree/354baedfd9612b00e74cc1ae87dff7f2c558db6f/int8dyn) です。このモデルへの Mac の呼び出しに言語引数はありません。[Haas ASR manifest](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) は commit `354baedfd9612b00e74cc1ae87dff7f2c558db6f` の7ファイルを固定し、model store が全ファイルの byte 数と SHA-256 を検証したディレクトリから読み込みます。
+Mac の ASR は日本語専用 Haas-ja-v1.5 を ONNX Runtime の CPU で実行し、演算スレッド数は固定 4 です。実エンジン名は `onnxruntime-haas-tdt`、モデル ID は [third-intelligence/Haas-ja-v1.5-ONNX/Haas-ja-v1.5-int8](https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/tree/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8) です。このモデルへの Mac の呼び出しに言語引数はありません。[Haas ASR manifest](../app/MacAmbientJev/Sources/MacAmbientJevHaasASR/Resources/haas_asr_model.json) は commit `c456bae7792f550169e40c6141ce311f112795c7` の5ファイルを固定し、model store が全ファイルの byte 数と SHA-256 を検証したディレクトリから読み込みます。
 
 ### モデルが揃うまで
 

@@ -51,7 +51,9 @@ struct WinHTTPModelTransportTests {
             head.append(chunk.prefix(Int(offset) - head.count))
             if Int64(head.count) == offset { break }
         }
-        try head.write(to: directory.appending(path: "\(fixture.file.name).partial"))
+        let partial = directory.appending(path: "\(fixture.file.name).partial")
+        try FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try head.write(to: partial)
 
         let resumed = try await transport.open(ModelDownloadRequest(url: fixture.url, startOffset: offset))
         #expect(resumed.statusCode == 206)
