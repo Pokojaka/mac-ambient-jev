@@ -1,7 +1,6 @@
 name: GPU trial
 on:
-  push:
-    branches: [claude/blissful-bell-ynxn3o-gpu-trial]
+  workflow_dispatch:
 jobs:
   mac:
     runs-on: macos-26
