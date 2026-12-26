@@ -1,0 +1,43 @@
+name: GPU trial
+on:
+  push:
+    branches: [claude/blissful-bell-ynxn3o-gpu-trial]
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: |
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; system_profiler SPDisplaysDataType
+          pip install -q coremltools==9.0 numpy soundfile onnxruntime==1.31.0 onnxruntime-ep-webgpu==0.5.0 huggingface_hub
+          git clone -q https://github.com/third-intelligence/Haas-ASR haas && git -C haas checkout -q e8764a8b01a3db66b1260eb43b424c3a3536828a
+          hf download third-intelligence/Haas-ja-v1.5-ONNX --revision c456bae7792f550169e40c6141ce311f112795c7 --include "*/encoder.onnx" "*/encoder_weights.bin" "*int8/config.json" "*int8/mel*" "*int8/decoder.bin" "*int8/tokenizer.json" "*int8/vocab.json" --local-dir models/onnx >/dev/null
+          hf download third-intelligence/Haas-ja-v1.5-CoreML --revision d94a9ea278fe0b23d2e4fcc3c4d5e11d547ee061 --include "*/encoder.mlpackage/*" "*/config.json" "*/mel*" "*/decoder.bin" "*/tokenizer.json" "*/vocab.json" --local-dir models/coreml >/dev/null
+          mkdir wavs; cp app/MacAmbientJev/Tests/MacAmbientJevSpeechFixtures/Resources/voicevox_{short,long}.wav wavs/
+          curl -sL https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/audio/test.tar.gz | tar xz
+          python - <<'P'
+          import glob, soundfile as sf
+          for f in sorted(glob.glob('test/*.wav'))[:30]:
+              a, r = sf.read(f, dtype='float32'); sf.write('wavs/' + f.split('/')[-1], a, r)
+          P
+      - run: |
+          for b in cpu coreml-cpu-fp16 coreml-gpu-fp16 coreml-gpu-int8 coreml-ane-int8 webgpu; do
+            echo "== $b"; perl -e 'alarm 600; exec @ARGV' python trial/gpu.py $b haas models wavs out 2>&1 | grep -vE "^\s*$|Running|Converting" | tail -15 || true
+          done
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - shell: bash
+        run: |
+          pip install -q onnxruntime==1.31.0 onnxruntime-ep-webgpu==0.5.0 numpy
+          python - <<'P'
+          import onnxruntime as o, onnxruntime_ep_webgpu as G
+          o.register_execution_provider_library('webgpu_ep', G.get_library_path())
+          for d in o.get_ep_devices(): print(d.ep_name, d.device.type, d.device.vendor, dict(d.device.metadata))
+          P
